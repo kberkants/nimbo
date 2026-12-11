@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="i8bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C084FC"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <radialGradient id="i8aura" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.75"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i8halo" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="50%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+    <linearGradient id="i8body" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E0F2FE"/>
+    </linearGradient>
+    <filter id="i8glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="g"/>
+      <feMerge>
+        <feMergeNode in="g"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#i8bg)"/>
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="none" stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="2"/>
+  <circle cx="128" cy="124" r="96" fill="url(#i8aura)"/>
+  <g transform="rotate(-5 128 66)" filter="url(#i8glow)">
+    <ellipse cx="128" cy="66" rx="46" ry="13" fill="none" stroke="url(#i8halo)" stroke-width="12"/>
+  </g>
+  <g fill="#FFFFFF" opacity="0.92" filter="url(#i8glow)">
+    <circle cx="52" cy="140" r="22"/>
+    <circle cx="64" cy="158" r="19"/>
+    <circle cx="204" cy="140" r="22"/>
+    <circle cx="192" cy="158" r="19"/>
+  </g>
+  <g filter="url(#i8glow)">
+    <rect x="64" y="102" width="128" height="84" rx="42" fill="url(#i8body)"/>
+  </g>
+  <ellipse cx="90" cy="154" rx="11" ry="7" fill="#FDA4AF" opacity="0.8"/>
+  <ellipse cx="166" cy="154" rx="11" ry="7" fill="#FDA4AF" opacity="0.8"/>
+  <g fill="none" stroke="#0EA5E9" stroke-width="7.5" stroke-linecap="round">
+    <path d="M92 140 Q102 128 112 140"/>
+    <path d="M144 140 Q154 128 164 140"/>
+    <path d="M118 156 Q128 165 138 156" stroke-width="6"/>
+  </g>
+</svg>

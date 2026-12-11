@@ -1,0 +1,139 @@
+<p align="center"><img src="simgeler/nimbo-256.png" width="128" alt="Nimbo"></p>
+
+<h1 align="center">Nimbo</h1>
+
+<p align="center">A small, native "dynamic island" for Windows 11, written in Rust.<br>
+Music, volume, brightness, device batteries, clipboard, timer, weather and system stats in one strip at the top of your screen.</p>
+
+<p align="center"><a href="https://github.com/kberkants/nimbo/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
+
+<p align="center"><b>~12 MB RAM</b> &nbsp;·&nbsp; <b>~0.1% CPU</b> while playing music &nbsp;·&nbsp; <b>1 MB</b> exe &nbsp;·&nbsp; no installer, no Electron, no WebView</p>
+
+<p align="center"><img src="docs/muzik.png" width="640" alt="Nimbo showing the music tab"></p>
+
+---
+
+## What it is
+
+Nimbo lives as a tiny strip at the top center of your screen. Hover it and it smoothly opens into a panel with tabs; move the mouse away and it folds back. While music plays the strip turns into a mini player, and short alerts (low battery, timer done, song changed) pop out of it.
+
+<p align="center"><img src="docs/kisa.png" width="420" alt="Folded island as a mini player"></p>
+
+It is a single ~1 MB exe with no installer, no background services and no browser engine, written in Rust on top of plain Win32 and Direct2D.
+
+| | Nimbo |
+| --- | --- |
+| Memory (Task Manager) | about **12 MB**, island open with music playing |
+| CPU | about **0.1%** with the mini player and waveform running, close to 0% when idle |
+| Download size | under 1 MB zipped |
+
+<sub>Measured on Windows 11 with a Ryzen 7 5800X.</sub>
+
+## Features
+
+### Music
+- Shows what is playing in any app that reports to Windows: Spotify, YouTube in a browser, desktop players and so on.
+- Album art, play / pause / next / previous, drag the progress bar to seek, mute button.
+- A live waveform under the song. It listens only to the app that plays the music, so Discord calls and notification sounds don't move it.
+- Long titles scroll. The accent color can follow the album cover.
+
+### Sound
+- System volume slider (drag or scroll the mouse wheel anywhere on the island), mute.
+- Microphone mute with one click.
+- Switch the output device (speakers, headset, monitor) without opening Windows settings.
+
+### Brightness
+- Change the brightness of external monitors right from the island over DDC/CI, the same way the monitor's own buttons do.
+- One slider per monitor, shown with the monitor's real name, plus an "All" slider.
+
+### Batteries
+- Any Bluetooth device that reports its battery to Windows (headphones, mice, keyboards, controllers).
+- Game controllers through Windows (Xbox and compatible).
+- Laptop battery.
+- Direct readers for some wireless receivers that Windows can't read: Razer BlackShark V2 HyperSpeed, ATK A9 SE, Lenovo Legion M410.
+- Alerts when a device connects, starts charging, is full, gets low or critical. Optional reminder to charge low devices when you finish a game.
+- Optional per-device battery icons in the taskbar tray.
+
+### Clipboard
+- The last 50 texts you copied. Click one to copy it again; it stays in place.
+- Search, pin important items, drag pinned items to reorder, delete one or clear all.
+- History stays in memory; only pinned items are saved.
+
+### Clock
+- Timer: type the time, use the arrows or the mouse wheel. Can alert you even in full-screen games.
+- Stopwatch.
+- Clock with date; click it for a month calendar.
+
+### Weather
+- Current weather and the next hours for any city in the world (built-in city search).
+- Feels-like temperature, humidity and wind.
+
+### System
+- CPU, GPU and memory usage with a 60-second CPU graph.
+- GPU temperature, and CPU temperature with the optional helper (AMD Ryzen, see below).
+
+### Everything else
+- Put the island on any monitor, or just drag it to another screen.
+- Hides in full-screen games (optional), but still shows critical alerts.
+- Change background, text and accent colors and the transparency.
+- Every tab can be hidden, every feature can be turned off; settings that belong to a tab live inside that tab.
+- 8 languages: English, Türkçe, 中文, हिन्दी, Español, العربية, Français, বাংলা. Follows the Windows language by default.
+- Starts with Windows if you want (tray menu).
+
+## Screenshots
+
+| | |
+| :---: | :---: |
+| <img src="docs/muzik.png" alt="Music"><br>Music | <img src="docs/ses.png" alt="Sound"><br>Sound |
+| <img src="docs/parlaklik.png" alt="Brightness"><br>Brightness | <img src="docs/pil.png" alt="Batteries"><br>Batteries |
+| <img src="docs/pano.png" alt="Clipboard"><br>Clipboard | <img src="docs/saat.png" alt="Clock"><br>Timer, stopwatch, clock |
+| <img src="docs/hava.png" alt="Weather"><br>Weather | <img src="docs/sistem.png" alt="System"><br>System |
+| <img src="docs/takvim.png" alt="Calendar"><br>Calendar (click the clock) | <img src="docs/pil-ayar.png" alt="Tab settings"><br>Settings inside each tab |
+| <img src="docs/gorunus.png" alt="Colors"><br>Colors and transparency | <img src="docs/kisa.png" alt="Mini player"><br>Folded: mini player |
+
+## Install
+
+1. Download `Nimbo-x.y.z-windows-x64.zip` from [Releases](https://github.com/kberkants/nimbo/releases/latest).
+2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
+3. Right-click the tray icon for options: start with Windows, screen, tabs, language.
+
+No installer and no admin rights are needed. Settings are kept in a `veri` folder next to the exe, so the whole folder is portable. The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway".
+
+Requirements: Windows 10 or 11, 64-bit.
+
+### CPU temperature (optional)
+
+Windows does not let normal programs read the CPU temperature, so this part is a separate helper that needs a signed kernel driver ([PawnIO](https://pawnio.eu)). Nimbo itself never runs as admin.
+
+Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-sicaklik.exe` to start at log-on. Run it with `-Remove` to undo. Currently AMD Ryzen CPUs are supported. Everything else works without it.
+
+## Privacy
+
+- No account, no telemetry, no analytics, no auto-update calls.
+- The only network requests go to [Open-Meteo](https://open-meteo.com) for weather and city search; they contain the chosen city's coordinates and nothing else.
+- Clipboard history is kept in memory; only pinned items are written to disk.
+- Everything is stored next to the program in `veri\`.
+
+## Build from source
+
+Requirements: [Rust](https://rustup.rs) 1.85 or newer. The Windows SDK is optional (only used to embed the icon).
+
+```powershell
+git clone https://github.com/kberkants/nimbo
+cd nimbo
+cargo build --release
+powershell -File kur.ps1            # copies the exe to program\ and adds a Start menu shortcut
+powershell -File kur.ps1 -Baslangic # same, and start with Windows
+```
+
+The source code and its comments are in Turkish. Adding a new wireless receiver means adding one entry to `src/cihazlar.rs`.
+
+## Credits
+
+- Battery icons: [Battery Hub](simgeler/LISANS-battery-hub.txt) (MIT)
+- CPU temperature method based on LibreHardwareMonitor; module from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1+)
+- Weather data: [Open-Meteo](https://open-meteo.com)
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party parts keep their own licenses.

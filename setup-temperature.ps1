@@ -1,0 +1,64 @@
+# Nimbo: optional CPU temperature setup (AMD Ryzen).
+# Reading the CPU temperature needs the signed PawnIO kernel driver, so it lives in a small helper,
+# nimbo-sicaklik.exe, that runs with admin rights. This script, run once:
+#   1. installs PawnIO (namazso.PawnIO via winget) if it is missing,
+#   2. registers the helper as a scheduled task that starts at log-on with the highest privileges.
+# The helper only writes the temperature to veri\sicaklik.txt next to nimbo.exe; Nimbo itself never runs as admin.
+#
+# Usage (right-click > Run with PowerShell, or from a terminal):
+#   powershell -ExecutionPolicy Bypass -File setup-temperature.ps1           install
+#   powershell -ExecutionPolicy Bypass -File setup-temperature.ps1 -Remove   remove the scheduled task
+param([switch]$Remove)
+
+$ErrorActionPreference = 'Stop'
+$folder = Split-Path $MyInvocation.MyCommand.Path
+$task = 'Nimbo Temperature'
+
+# ask for admin rights (UAC) if we do not have them
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) {
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"")
+    if ($Remove) { $argList += '-Remove' }
+    Start-Process powershell -Verb RunAs -ArgumentList $argList
+    exit
+}
+
+if ($Remove) {
+    Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+    Get-Process nimbo-sicaklik -ErrorAction SilentlyContinue | Stop-Process -Force
+    Write-Host "Removed the '$task' task. (PawnIO stays installed; remove it from Apps if you like.)"
+    Read-Host 'Press Enter to close'
+    exit
+}
+
+$helper = Join-Path $folder 'nimbo-sicaklik.exe'
+if (-not (Test-Path $helper)) {
+    Write-Host "nimbo-sicaklik.exe was not found next to this script ($folder)."
+    Read-Host 'Press Enter to close'
+    exit 1
+}
+
+$pawnio = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO' -ErrorAction SilentlyContinue
+if ($pawnio) {
+    Write-Host "PawnIO is already installed ($($pawnio.DisplayVersion))."
+} else {
+    Write-Host 'Installing PawnIO (signed driver by namazso) with winget...'
+    winget install --id namazso.PawnIO -e --accept-package-agreements --accept-source-agreements
+    if (-not (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO' -ErrorAction SilentlyContinue)) {
+        Write-Host 'PawnIO could not be installed. Install it from https://pawnio.eu and run this script again.'
+        Read-Host 'Press Enter to close'
+        exit 1
+    }
+}
+
+$user = "$env:USERDOMAIN\$env:USERNAME"
+$action = New-ScheduledTaskAction -Execute $helper -WorkingDirectory $folder
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+Start-ScheduledTask -TaskName $task
+Write-Host "Done. The CPU temperature shows up in Nimbo's System tab within a few seconds."
+Write-Host 'If you move the Nimbo folder later, run this script again.'
+Read-Host 'Press Enter to close'

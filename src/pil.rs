@@ -1,0 +1,190 @@
+//! Pil okuma is parcacigi. 60 saniyede bir (ya da istenince hemen) cihazlari okur, son durumu
+//! ortak listeye koyar, olaylari (baglandi, sarj basladi, doldu, azaldi) kuyruga ekler ve
+//! pencereye haber verir.
+
+use crate::cihazlar::{self, Durum};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::Mutex;
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hal {
+    Acik { seviye: u8, sarj: bool },
+    /// Alicisi takili ama cihaz cevap vermiyor (kapali ya da uykuda).
+    Kapali { son: Option<u8> },
+}
+
+#[derive(Clone, Debug)]
+pub struct Cihaz {
+    pub id: &'static str,
+    pub ad: &'static str,
+    /// headset, mouse, keyboard
+    pub tur: &'static str,
+    pub hal: Hal,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OlayTur {
+    Baglandi,
+    SarjBasladi,
+    Doldu,
+    Azaldi,
+    /// %5'in altina indi: oyundayken de gosterilir
+    Kritik,
+}
+
+#[derive(Clone, Debug)]
+pub struct Olay {
+    pub tur: OlayTur,
+    pub ad: &'static str,
+    pub cihaz_tur: &'static str,
+    pub seviye: u8,
+}
+
+/// Alicisi takili olan cihazlar (son tur).
+pub static CIHAZLAR: Mutex<Vec<Cihaz>> = Mutex::new(Vec::new());
+pub static OLAYLAR: Mutex<VecDeque<Olay>> = Mutex::new(VecDeque::new());
+pub const KRITIK: u8 = 5;
+/// Dusuk pil siniri (%).
+pub static SINIR: AtomicU8 = AtomicU8::new(20);
+static TETIK: Mutex<Option<Sender<()>>> = Mutex::new(None);
+
+pub fn kilit<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Okuma turunu hemen baslatir.
+pub fn simdi_oku() {
+    if let Some(t) = kilit(&TETIK).as_ref() {
+        let _ = t.send(());
+    }
+}
+
+pub fn baslat(haber: fn()) {
+    let (tx, rx) = mpsc::channel::<()>();
+    *kilit(&TETIK) = Some(tx);
+    std::thread::Builder::new()
+        .name("pil".into())
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            // oyun kolu pil raporu (WinRT) icin
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            }
+            let mut api = loop {
+                match hidapi::HidApi::new() {
+                    Ok(a) => break a,
+                    Err(e) => {
+                        crate::ayarlar::gunluk(&format!("hidapi acilamadi: {e}"));
+                        std::thread::sleep(Duration::from_secs(10));
+                    }
+                }
+            };
+            let mut ilk = true;
+            loop {
+                tur_yap(&mut api, ilk);
+                ilk = false;
+                haber();
+                match rx.recv_timeout(Duration::from_secs(60)) {
+                    Ok(()) | Err(RecvTimeoutError::Timeout) => {
+                        // ust uste gelen istekleri tek tura indir
+                        while rx.try_recv().is_ok() {}
+                    }
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        })
+        .ok();
+}
+
+fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
+    let sonuclar = cihazlar::tara(api);
+    let sinir = SINIR.load(Ordering::Relaxed);
+    let mut yeni: Vec<Cihaz> = Vec::new();
+    let mut olaylar: Vec<Olay> = Vec::new();
+    {
+        let eski = kilit(&CIHAZLAR);
+        for (s, durum) in sonuclar {
+            let hal = match durum {
+                Durum::Yok => continue,
+                Durum::Okundu(o) => Hal::Acik { seviye: o.seviye, sarj: o.sarj },
+                Durum::Sessiz => {
+                    let son = eski.iter().find(|c| c.id == s.id).and_then(|c| match c.hal {
+                        Hal::Acik { seviye, .. } => Some(seviye),
+                        Hal::Kapali { son } => son,
+                    });
+                    Hal::Kapali { son }
+                }
+            };
+            let onceki = eski.iter().find(|c| c.id == s.id).map(|c| c.hal);
+            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk) {
+                if let Hal::Acik { seviye, .. } = hal {
+                    olaylar.push(Olay { tur, ad: s.urun, cihaz_tur: s.tur, seviye });
+                }
+            }
+            yeni.push(Cihaz { id: s.id, ad: s.urun, tur: s.tur, hal });
+        }
+        // Markadan bagimsiz: Bluetooth, oyun kollari, laptop pili
+        for g in crate::genel::tara() {
+            if yeni.iter().any(|c| c.id == g.id) {
+                continue;
+            }
+            let hal = Hal::Acik { seviye: g.okuma.seviye, sarj: g.okuma.sarj };
+            let onceki = eski.iter().find(|c| c.id == g.id).map(|c| c.hal);
+            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk) {
+                olaylar.push(Olay { tur, ad: g.ad, cihaz_tur: g.tur, seviye: g.okuma.seviye });
+            }
+            yeni.push(Cihaz { id: g.id, ad: g.ad, tur: g.tur, hal });
+        }
+    }
+    *kilit(&CIHAZLAR) = yeni;
+    if !olaylar.is_empty() {
+        kilit(&OLAYLAR).extend(olaylar);
+    }
+}
+
+/// Pil Paneli'ndeki kurallarin adaya uyarlanmis hali.
+fn olay_bul(onceki: Option<Hal>, simdi: Hal, sinir: u8, ilk: bool) -> Option<OlayTur> {
+    let Hal::Acik { seviye, sarj } = simdi else { return None };
+    let (eski_acik, eski_seviye, eski_sarj) = match onceki {
+        Some(Hal::Acik { seviye, sarj }) => (true, Some(seviye), sarj),
+        Some(Hal::Kapali { son }) => (false, son, false),
+        None => (false, None, false),
+    };
+    if !eski_acik && !ilk {
+        return Some(OlayTur::Baglandi);
+    }
+    if sarj && !eski_sarj && eski_acik {
+        return Some(OlayTur::SarjBasladi);
+    }
+    if sarj && seviye >= 100 && eski_seviye.is_some_and(|e| e < 100) {
+        return Some(OlayTur::Doldu);
+    }
+    if !sarj && seviye <= KRITIK && eski_seviye.is_none_or(|e| e > KRITIK) {
+        return Some(OlayTur::Kritik);
+    }
+    if sinir > 0 && !sarj && seviye <= sinir && eski_seviye.is_none_or(|e| e > sinir) {
+        return Some(OlayTur::Azaldi);
+    }
+    None
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+
+    #[test]
+    fn kurallar() {
+        let a = |s, c| Hal::Acik { seviye: s, sarj: c };
+        assert_eq!(olay_bul(None, a(50, false), 20, true), None);
+        assert_eq!(olay_bul(None, a(15, false), 20, true), Some(OlayTur::Azaldi));
+        assert_eq!(olay_bul(Some(Hal::Kapali { son: Some(50) }), a(50, false), 20, false), Some(OlayTur::Baglandi));
+        assert_eq!(olay_bul(Some(a(50, false)), a(50, true), 20, false), Some(OlayTur::SarjBasladi));
+        assert_eq!(olay_bul(Some(a(99, true)), a(100, true), 20, false), Some(OlayTur::Doldu));
+        assert_eq!(olay_bul(Some(a(21, false)), a(20, false), 20, false), Some(OlayTur::Azaldi));
+        assert_eq!(olay_bul(Some(a(19, false)), a(18, false), 20, false), None);
+        assert_eq!(olay_bul(Some(a(6, false)), a(5, false), 20, false), Some(OlayTur::Kritik));
+    }
+}

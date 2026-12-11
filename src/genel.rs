@@ -1,0 +1,217 @@
+//! Markadan bagimsiz pil okuma: Windows'un kendisinin bildigi piller.
+//! - Bluetooth cihazlar (klasik ve BLE): Windows pil seviyesini aygitin
+//!   {104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2 ozelligine yazar (Ayarlar > Bluetooth'ta gorunen yuzde).
+//! - Oyun kollari (Xbox ve Windows'un tanidigi digerleri): Windows.Gaming.Input pil raporu.
+//! - Laptop pili: GetSystemPowerStatus.
+//! Hicbir cihaza bir sey gonderilmez; sadece Windows'un zaten bildigi okunur.
+
+use crate::cihazlar::Okuma;
+use std::collections::HashSet;
+use std::sync::Mutex;
+use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    DIGCF_ALLCLASSES, DIGCF_PRESENT, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
+    SetupDiGetClassDevsW, SetupDiGetDevicePropertyW,
+};
+use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPKEY_Device_FriendlyName, DEVPKEY_NAME, DEVPROPTYPE};
+use windows::Win32::Foundation::DEVPROPKEY;
+use windows::core::{GUID, HSTRING};
+
+/// Windows'un Bluetooth pil seviyesi ozelligi (0-100, tek bayt).
+const BT_PIL: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104EA319_6EE2_4701_BD47_8DDBF425BBE5), pid: 2 };
+/// Cihaz su an bagli mi (DEVPKEY_Device_IsConnected). Bluetooth kapaninca aygit kaydi ve son pil degeri
+/// kalir; bunu okumadan bakilirsa kapali kulaklik eski yuzdesiyle gorunmeye devam eder.
+const BAGLI: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x83DA6326_97A6_4088_9453_A1923F573B29), pid: 15 };
+
+pub struct Genel {
+    /// "bt:<kap kimligi>", "kol:<ad>", "laptop"
+    pub id: &'static str,
+    pub ad: &'static str,
+    pub tur: &'static str,
+    pub okuma: Okuma,
+}
+
+/// Cihaz kimlik ve adlari pil listesinde &'static str olarak tutuluyor; her biri bir kez saklanir.
+fn sabitle(s: String) -> &'static str {
+    static HAVUZ: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    let mut h = HAVUZ.lock().unwrap_or_else(|e| e.into_inner());
+    let h = h.get_or_insert_with(HashSet::new);
+    if let Some(&v) = h.get(s.as_str()) {
+        return v;
+    }
+    let v: &'static str = Box::leak(s.into_boxed_str());
+    h.insert(v);
+    v
+}
+
+/// Adindan cihaz turunu tahmin et (simge icin).
+fn tur_tahmin(ad: &str) -> &'static str {
+    let k = ad.to_lowercase();
+    let var = |l: &[&str]| l.iter().any(|x| k.contains(x));
+    if var(&["mouse", "fare", "mx ", "trackpad"]) {
+        "mouse"
+    } else if var(&["keyboard", "klavye", "keys", "kbd"]) {
+        "keyboard"
+    } else if var(&["controller", "gamepad", "xbox", "dualsense", "dualshock", "joy-con", "pro controller"]) {
+        "gamepad"
+    } else if var(&["head", "hands-free", "hands free", "a2dp", "blackshark", "kraken", "arctis", "cloud", "bud", "pods", "ear", "kulak", "wh-", "wf-", "jbl", "beats", "speaker", "hoparl", "audio"]) {
+        "headset"
+    } else {
+        "diger"
+    }
+}
+
+pub fn tara() -> Vec<Genel> {
+    let mut liste = bluetooth();
+    liste.extend(kollar());
+    liste.extend(laptop());
+    liste
+}
+
+fn ozellik(h: windows::Win32::Devices::DeviceAndDriverInstallation::HDEVINFO, d: &SP_DEVINFO_DATA, k: &DEVPROPKEY) -> Option<Vec<u8>> {
+    let mut tip = DEVPROPTYPE::default();
+    let mut tampon = vec![0u8; 512];
+    let mut boy = 0u32;
+    unsafe { SetupDiGetDevicePropertyW(h, d, k, &mut tip, Some(&mut tampon), Some(&mut boy), 0).ok()? };
+    tampon.truncate(boy as usize);
+    Some(tampon)
+}
+
+/// Bluetooth servis dugumlerinin eklerini at: "Razer ... BT Hands-Free AG" -> "Razer ... BT".
+fn sade_ad(ad: &str) -> String {
+    let mut s = ad.trim().to_string();
+    for ek in [" Hands-Free AG", " Hands-Free", " Avrcp Transport", " A2DP SNK", " Stereo", " LE", " Audio"] {
+        if s.len() > ek.len() + 2 && s.to_lowercase().ends_with(&ek.to_lowercase()) {
+            s.truncate(s.len() - ek.len());
+            s = s.trim().to_string();
+        }
+    }
+    s
+}
+
+fn yazi(v: &[u8]) -> String {
+    let u: Vec<u16> = v.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+    String::from_utf16_lossy(&u).trim().to_string()
+}
+
+/// Bluetooth cihazlar. Bir cihazin birden cok dugumu olabilir (or. kulaklikta ses ve arama servisleri);
+/// ayni kaptakiler (container) tek cihaz sayilir, adi en kisa olan alinir.
+fn bluetooth() -> Vec<Genel> {
+    // (kap, ad, seviye, tur)
+    let mut bulunan: Vec<(String, String, u8, &'static str)> = Vec::new();
+    // kap -> herhangi bir dugumu bagli mi
+    let mut baglilik: Vec<(String, bool)> = Vec::new();
+    for sayici in ["BTHENUM", "BTHLE", "BTHLEDEVICE"] {
+        unsafe {
+            let Ok(h) = SetupDiGetClassDevsW(None, &HSTRING::from(sayici), None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { continue };
+            let mut i = 0;
+            loop {
+                let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+                if SetupDiEnumDeviceInfo(h, i, &mut d).is_err() {
+                    break;
+                }
+                i += 1;
+                let kap = ozellik(h, &d, &DEVPKEY_Device_ContainerId)
+                    .filter(|v| v.len() >= 16)
+                    .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>());
+                if let (Some(k), Some(b)) = (&kap, ozellik(h, &d, &BAGLI).and_then(|v| v.first().copied())) {
+                    // DEVPROP_BOOLEAN: 0 yanlis, 0xFF dogru
+                    match baglilik.iter_mut().find(|x| &x.0 == k) {
+                        Some(x) => x.1 |= b != 0,
+                        None => baglilik.push((k.clone(), b != 0)),
+                    }
+                }
+                let Some(p) = ozellik(h, &d, &BT_PIL) else { continue };
+                let Some(&seviye) = p.first() else { continue };
+                if seviye > 100 {
+                    continue;
+                }
+                let ad = ozellik(h, &d, &DEVPKEY_Device_FriendlyName)
+                    .or_else(|| ozellik(h, &d, &DEVPKEY_NAME))
+                    .map(|v| yazi(&v))
+                    .unwrap_or_default();
+                // tur ham addan ("... Hands-Free AG" kulaklik demek), gosterilen ad eksiz
+                let tur = tur_tahmin(&ad);
+                let ad = sade_ad(&ad);
+                let kap = kap.unwrap_or_else(|| ad.clone());
+                if ad.is_empty() {
+                    continue;
+                }
+                match bulunan.iter_mut().find(|b| b.0 == kap) {
+                    Some(b) => {
+                        if ad.chars().count() < b.1.chars().count() {
+                            b.1 = ad;
+                        }
+                        if b.3 == "diger" {
+                            b.3 = tur;
+                        }
+                    }
+                    None => bulunan.push((kap, ad, seviye, tur)),
+                }
+            }
+            let _ = SetupDiDestroyDeviceInfoList(h);
+        }
+    }
+    bulunan
+        .into_iter()
+        // bagli olmadigi kesin olanlari at (ozellik hic yoksa bagli say)
+        .filter(|b| baglilik.iter().find(|x| x.0 == b.0).is_none_or(|x| x.1))
+        .map(|(kap, ad, seviye, tur)| Genel {
+            id: sabitle(format!("bt:{kap}")),
+            tur,
+            ad: sabitle(ad),
+            // Bluetooth sarj durumunu bildirmiyor
+            okuma: Okuma { seviye, sarj: false, mv: None },
+        })
+        .collect()
+}
+
+/// Oyun kollari (Windows.Gaming.Input). Kablolu kollar pil raporu vermez, onlar atlanir.
+fn kollar() -> Vec<Genel> {
+    use windows::Gaming::Input::RawGameController;
+    use windows::System::Power::BatteryStatus;
+    let mut liste = Vec::new();
+    let Ok(v) = RawGameController::RawGameControllers() else { return liste };
+    for k in v {
+        let Ok(r) = k.TryGetBatteryReport() else { continue };
+        let kalan = r.RemainingCapacityInMilliwattHours().and_then(|x| x.Value()).ok();
+        let tam = r.FullChargeCapacityInMilliwattHours().and_then(|x| x.Value()).ok();
+        let (Some(kalan), Some(tam)) = (kalan, tam) else { continue };
+        if tam <= 0 {
+            continue;
+        }
+        let durum = r.Status().unwrap_or(BatteryStatus::NotPresent);
+        if durum == BatteryStatus::NotPresent {
+            continue;
+        }
+        let ad = k.DisplayName().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default();
+        let ad = if ad.is_empty() { "Controller".to_string() } else { ad };
+        liste.push(Genel {
+            id: sabitle(format!("kol:{ad}")),
+            ad: sabitle(ad),
+            tur: "gamepad",
+            okuma: Okuma {
+                seviye: ((kalan as f32 / tam as f32) * 100.0).round().clamp(0.0, 100.0) as u8,
+                sarj: durum == BatteryStatus::Charging,
+                mv: None,
+            },
+        });
+    }
+    liste
+}
+
+/// Laptop pili (masaustunde yok).
+fn laptop() -> Option<Genel> {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut d = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut d).ok()? };
+    // 128: pil yok, 255: bilinmiyor
+    if d.BatteryFlag & 128 != 0 || d.BatteryFlag == 255 || d.BatteryLifePercent > 100 {
+        return None;
+    }
+    Some(Genel {
+        id: "laptop",
+        ad: "Laptop",
+        tur: "laptop",
+        okuma: Okuma { seviye: d.BatteryLifePercent, sarj: d.BatteryFlag & 8 != 0, mv: None },
+    })
+}
