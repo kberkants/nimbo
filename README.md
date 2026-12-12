@@ -3,11 +3,11 @@
 <h1 align="center">Nimbo</h1>
 
 <p align="center">A small, native "dynamic island" for Windows 11, written in Rust.<br>
-Music, volume, brightness, device batteries, clipboard, timer, weather and system stats in one strip at the top of your screen.</p>
+Music, volume, brightness, device batteries, clipboard, file shelf, timer, weather and system stats in one strip at the top of your screen.</p>
 
 <p align="center"><a href="https://github.com/kberkants/nimbo/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
 
-<p align="center"><b>~12 MB RAM</b> &nbsp;·&nbsp; <b>~0.1% CPU</b> while playing music &nbsp;·&nbsp; <b>1.5 MB</b> exe &nbsp;·&nbsp; no installer, no Electron, no WebView</p>
+<p align="center"><b>~12 MB RAM</b> &nbsp;·&nbsp; <b>~0.1% CPU</b> while playing music &nbsp;·&nbsp; <b>1.6 MB</b> exe &nbsp;·&nbsp; no installer, no Electron, no WebView</p>
 
 <p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, clock, weather and system tabs"></p>
 
@@ -19,13 +19,13 @@ Nimbo lives as a tiny strip at the top center of your screen. Hover it and it sm
 
 <p align="center"><img src="docs/kisa.png" width="420" alt="Folded island as a mini player"></p>
 
-It is a single ~1.5 MB exe with no installer, no background services and no browser engine, written in Rust on top of plain Win32 and Direct2D.
+It is a single ~1.6 MB exe with no installer, no background services and no browser engine, written in Rust on top of plain Win32 and Direct2D.
 
 | | Nimbo |
 | --- | --- |
 | Memory (Task Manager) | about **12 MB**, island open with music playing |
 | CPU | about **0.1%** with the mini player and waveform running, close to 0% when idle |
-| Download size | under 1 MB zipped |
+| Download size | about **1.1 MB** zipped |
 
 <sub>Measured on Windows 11.</sub>
 
@@ -35,7 +35,8 @@ It is a single ~1.5 MB exe with no installer, no background services and no brow
 - Shows what is playing in any app that reports to Windows: Spotify, YouTube in a browser, desktop players and so on.
 - Album art, play / pause / next / previous, drag the progress bar to seek, mute button.
 - A live waveform under the song. It listens only to the app that plays the music, so Discord calls and notification sounds don't move it.
-- Long titles scroll. The accent color can follow the album cover.
+- Long titles scroll.
+- One theme color for the whole island: it follows the album cover while music plays, or stays a calm blue-violet. You can pick your own color under Settings > Look.
 
 ### Sound
 - System volume slider (drag or scroll the mouse wheel anywhere on the island), mute.
@@ -45,6 +46,7 @@ It is a single ~1.5 MB exe with no installer, no background services and no brow
 ### Brightness
 - Change the brightness of external monitors right from the island over DDC/CI, the same way the monitor's own buttons do.
 - One slider per monitor, shown with the monitor's real name, plus an "All" slider.
+- Blue light filter per monitor (night mode).
 
 ### Batteries
 - Any Bluetooth device that reports its battery to Windows (headphones, mice, keyboards, controllers).
@@ -62,11 +64,17 @@ It is a single ~1.5 MB exe with no installer, no background services and no brow
 ### Clock
 - Timer: type the time, use the arrows or the mouse wheel. Can alert you even in full-screen games.
 - Stopwatch.
+- Pomodoro mode: focus, break and long break lengths are adjustable.
 - Clock with date; click it for a month calendar.
+- 24-hour or 12-hour (AM/PM) display, optional seconds.
+
+### File shelf
+- Drop a file on the island, then drag it out anywhere (a folder, a chat window, an email).
 
 ### Weather
 - Current weather and the next hours for any city in the world (built-in city search).
 - Feels-like temperature, humidity and wind.
+- Optional Fahrenheit and mph.
 
 ### System
 - CPU, GPU and memory usage with a 60-second CPU graph.
@@ -75,10 +83,13 @@ It is a single ~1.5 MB exe with no installer, no background services and no brow
 ### Everything else
 - Put the island on any monitor, or just drag it to another screen.
 - Hides in full-screen games (optional), but still shows critical alerts.
-- Change background, text and accent colors and the transparency.
+- Short pop-ups for song changes, volume changes, Caps Lock / Num Lock, internet drops and returns, plus optional camera and microphone in-use lights and sounds.
+- Pin button keeps the island open.
+- Change background, text and accent colors and the transparency (Settings > Look).
 - Every tab can be hidden, every feature can be turned off; settings that belong to a tab live inside that tab.
 - 8 languages: English, Türkçe, 中文, हिन्दी, Español, العربية, Français, বাংলা. Follows the Windows language by default.
-- Starts with Windows if you want (tray menu).
+- Starts with Windows if you want (Settings > General).
+- Tells you when a new version is out; it is only installed when you click it.
 
 ## Screenshots
 
@@ -95,7 +106,7 @@ It is a single ~1.5 MB exe with no installer, no background services and no brow
 
 1. Download `Nimbo-x.y.z-windows-x64.zip` from [Releases](https://github.com/kberkants/nimbo/releases/latest).
 2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
-3. Right-click the tray icon for options: start with Windows, screen, tabs, language.
+3. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
 
 No installer and no admin rights are needed. Settings are kept in a `veri` folder next to the exe, so the whole folder is portable. The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway".
 
