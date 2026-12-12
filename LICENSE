@@ -23,4 +23,4 @@ SOFTWARE.
 ---
 
 Third-party parts keep their own licenses:
-- modules/AMDFamily17.bin: PawnIO module by namazso (LGPL-2.1+), see modules/COPYING
+- modules/AMDFamily17.bin, modules/IntelMSR.bin: PawnIO modules by namazso (LGPL-2.1+), see modules/COPYING

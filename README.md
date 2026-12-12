@@ -30,7 +30,7 @@ Nimbo lives as a tiny strip at the top center of your screen. Hover it and it sm
 
 1. Download `Nimbo-x.y.z-windows-x64.zip` from [Releases](https://github.com/kberkants/nimbo/releases/latest).
 2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
-3. On the first run a small setup window asks three things: desktop shortcut, start with Windows, show in the Start menu. All of them can be changed later from the tray menu; "Cancel setup" closes Nimbo without saving anything. The setup and remove windows also work with the keyboard: Tab / arrow keys move the focus, Space switches an option or presses a button, Enter confirms, Esc cancels.
+3. On the first run a small setup window asks three things: desktop shortcut, start with Windows, show in the Start menu. "Start with Windows" can be changed later from the tray menu or Settings > General; "Cancel setup" closes Nimbo without saving anything. The setup and remove windows also work with the keyboard: Tab / arrow keys move the focus, Space switches an option or presses a button, Enter confirms, Esc cancels.
 4. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
 
 No installer and no admin rights are needed. Settings are kept in a `data` folder next to the exe, so the whole folder is portable. 
@@ -51,7 +51,7 @@ Right-click the tray icon > **Remove Nimbo…** (or Windows Settings > Apps > In
 
 Windows does not let normal programs read the CPU temperature, so this part is a separate helper that needs a signed kernel driver ([PawnIO](https://pawnio.eu)). Nimbo itself never runs as admin.
 
-Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on. Run it with `-Remove` to undo. If you upgraded from 0.1.3 or older, run it once more so the helper writes to the new `data` folder. AMD Ryzen and Intel Core CPUs are supported (Intel reads the CPU package sensor). If the temperature does not show up, please open an issue and attach `data\temperature.log`. Everything else works without it.
+Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on in `Program Files\Nimbo\`. Run it with `-Remove` to undo. AMD Ryzen and Intel Core CPUs are supported (Intel reads the CPU package sensor). If the temperature does not show up, please open an issue and attach `C:\Program Files\Nimbo\temperature.log`. Everything else works without it.
 
 </details>
 
@@ -113,7 +113,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Short pop-ups for song changes, volume changes, Caps Lock / Num Lock, internet drops and returns, plus optional camera and microphone in-use lights and sounds.
 - Pin button keeps the island open.
 - Do not disturb (tray menu or Settings > General): silences pop-ups, song/volume/lock indicators and camera/microphone lights until you turn it off. Critical battery alerts still show. Resets when Nimbo restarts.
-- Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the strength in `mavi_oto_guc`. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (click one to move it 30 minutes).
+- Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the strength in `mavi_oto_guc`. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (use the left/right arrows to move each by 30 minutes).
 - "Write device list to file" (tray menu) saves every connected HID device's VID/PID/usage to `data\hid-devices.json`, useful for asking for battery support for a new device.
 - Change background, text and accent colors and the transparency (Settings > Look).
 - Island size slider (75–150%, Settings > Look) on top of the automatic per-screen size.
@@ -169,7 +169,7 @@ The source code comments are in Turkish; file names are in English. Adding a new
 
 ## Credits
 
-- CPU temperature method based on LibreHardwareMonitor; module from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1+)
+- CPU temperature method based on LibreHardwareMonitor; modules from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1+)
 - Weather data: [Open-Meteo](https://open-meteo.com)
 
 ## License
