@@ -112,7 +112,6 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Short pop-ups for song changes, volume changes, Caps Lock / Num Lock, internet drops and returns, plus optional camera and microphone in-use lights and sounds.
 - Pin button keeps the island open.
 - Do not disturb (tray menu or Settings > General): silences pop-ups, song/volume/lock indicators and camera/microphone lights until you turn it off. Critical battery alerts still show. Resets when Nimbo restarts.
-- Optional global hotkeys, off by default (Settings > General): Ctrl+Alt+N show the island, V open Clipboard, S mute sound, M mute microphone, D do not disturb.
 - Optional blue light schedule (tray menu > Blue light schedule): switches the blue light filter on at sunset (from the weather data) or between set hours (21:00-07:00 by default; `mavi_bas` / `mavi_bit` in minutes in `data\settings.json`), at the strength in `mavi_oto_guc`.
 - "Write device list to file" (tray menu) saves every connected HID device's VID/PID/usage to `data\hid-devices.json`, useful for asking for battery support for a new device.
 - Change background, text and accent colors and the transparency (Settings > Look).

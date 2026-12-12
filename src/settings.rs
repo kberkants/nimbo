@@ -87,8 +87,6 @@ pub struct Ayarlar {
     pub mavi: std::collections::BTreeMap<String, u8>,
     /// Saat kartinda saniye gorunsun
     pub saat_saniye: bool,
-    /// Genel klavye kisayollari (Ctrl+Alt+N/V/M/D); varsayilan kapali
-    pub kisayollar: bool,
     /// Rahatsiz etme / sunum modu: bildirim, sarki, ses/kilit gostergesi ve gizlilik isiklari susar (kayit edilmez)
     #[serde(skip)]
     pub rahatsiz: bool,
@@ -152,7 +150,6 @@ impl Default for Ayarlar {
             sema: 1,
             mavi: Default::default(),
             saat_saniye: true,
-            kisayollar: false,
             rahatsiz: false,
             mavi_oto: 0,
             mavi_oto_guc: 50,

@@ -1034,15 +1034,6 @@ impl Ada {
         }
     }
 
-    pub fn ses_sessiz_degistir(&mut self) {
-        self.ses.sessiz_degistir();
-    }
-
-    pub fn mik_sessiz_degistir(&mut self) {
-        self.ses.mik_degistir();
-        self.ses_durum.mik_sessiz = self.ses_durum.mik_sessiz.map(|m| !m);
-    }
-
     /// Rahatsiz etme acilinca bekleyen bildirimleri at.
     pub fn bildirimleri_temizle(&mut self) {
         self.bildirimler.clear();
@@ -2841,7 +2832,7 @@ impl Ada {
         match self.sekme {
             Sekme::Muzik => vec![("muzik", "Müzik"), ("sarki", "Şarkı değişince göster")],
             Sekme::Ses => vec![("ses_gosterge", "Ses değişince göster")],
-            Sekme::Pano => vec![("pano_resim", "Panoda resimler"), ("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme")],
+            Sekme::Pano => vec![("pano_resim", "Panoda resimler"), ("pano_sure", "Geçmişi kendiliğinden sil"), ("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme")],
             Sekme::Pil => vec![
                 ("bildirim", "Pil bildirimleri"),
                 ("sinir", "Düşük pil sınırı"),
@@ -2938,7 +2929,6 @@ impl Ada {
             ("oyun", "Oyunda gizle"),
             ("baslangic", "Başlangıçta çalış"),
             ("rahatsiz", "Rahatsız etme"),
-            ("kisayollar", "Genel kısayollar"),
         ];
         unsafe {
             self.secenek_ciz(rt, f, cx, sol, y0 - 2.0, 24.0, liste, a);
@@ -2985,6 +2975,24 @@ impl Ada {
                 let sh = aralik.min(30.0);
                 let dy = (sh - 30.0) / 2.0;
                 let satir = dikdortgen(cx, y, cg, sh);
+                if k == "pano_sure" {
+                    self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 260.0, 30.0), BEYAZ, a);
+                    let secenekler: [(&'static str, u32, String); 4] = [("pano_sure:0", 0, crate::i18n::m("Kapalı").to_string()), ("pano_sure:10", 10, crate::i18n::f("{n} dk", &[("n", "10")])), ("pano_sure:60", 60, crate::i18n::f("{n} sa", &[("n", "1")])), ("pano_sure:480", 480, crate::i18n::f("{n} sa", &[("n", "8")]))];
+                    let n = secenekler.len() as f32;
+                    for (j, (id, v, yz)) in secenekler.into_iter().enumerate() {
+                        let r = dikdortgen(cx + cg - 8.0 - (n - j as f32) * 58.0, y + 2.0, 54.0, 26.0);
+                        let secili = ay.pano_sure_dk == v;
+                        let ust = self.ustunde(&r);
+                        if secili {
+                            self.kutu(rt, f, r, 7.0, self.vurgu(), 0.9 * a);
+                        } else {
+                            self.kutu(rt, f, r, 7.0, BEYAZ, if ust { 0.14 } else { 0.07 } * a);
+                        }
+                        self.yazi(rt, f, &yz, &self.b.merkez, r, if secili || ust { BEYAZ } else { IKINCIL }, a);
+                        self.bolgeler.push((r, Eylem::Secenek(id)));
+                    }
+                    continue;
+                }
                 if k == "sinir" {
                     self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 260.0, 30.0), BEYAZ, a);
                     let n = crate::tray::SINIRLAR.len() as f32;
@@ -3018,7 +3026,6 @@ impl Ada {
                     "oyun" => ay.oyunda_gizle,
                     "baslangic" => ay.baslangicta,
                     "rahatsiz" => ay.rahatsiz,
-                    "kisayollar" => ay.kisayollar,
                     "pano_dislama" => ay.pano_dislama,
                     "pano_resim" => ay.pano_resim,
                     "ag_bildirim" => ay.ag_bildirim,
@@ -4224,6 +4231,25 @@ impl Ada {
             self.kutu(rt, f, r, 13.0, 0xffa040, if ust { 0.3 } else { 0.18 } * a);
             self.yazi(rt, f, yazi, &self.b.merkez, r, BEYAZ, a);
             self.bolgeler.push((r, Eylem::MaviSayfa));
+            // mavi isik otomatigi: tiklayinca Kapali -> Gun batimi -> Saat araligi
+            if mavi_mod {
+                let oto = self.ayar_kopya.as_ref().map(|k| k.mavi_oto).unwrap_or(0);
+                let yz = match oto {
+                    1 => crate::i18n::m("Otomatik: gün batımı"),
+                    2 => crate::i18n::m("Otomatik: 21:00–07:00"),
+                    _ => crate::i18n::m("Otomatik: kapalı"),
+                };
+                let g2 = self.olc(yz, &self.b.kucuk) + 28.0;
+                let r2 = dikdortgen(r.right + 10.0, y, g2, 26.0);
+                let ust2 = self.ustunde(&r2);
+                if oto != 0 {
+                    self.kutu(rt, f, r2, 13.0, 0xffa040, 0.85 * a);
+                } else {
+                    self.kutu(rt, f, r2, 13.0, BEYAZ, if ust2 { 0.2 } else { 0.1 } * a);
+                }
+                self.yazi(rt, f, yz, &self.b.merkez, r2, BEYAZ, a);
+                self.bolgeler.push((r2, Eylem::Secenek("mavi_oto_dongu")));
+            }
         }
     }
 

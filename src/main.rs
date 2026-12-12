@@ -41,15 +41,12 @@ use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetP
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
     MSG, PBT_APMRESUMEAUTOMATIC, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage,
-    WM_APP, WM_HOTKEY, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
     WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 
-/// Genel kisayol tuslari (Ctrl+Alt+ ...): N goster, V pano, S ses sessiz, M mikrofon sessiz, D rahatsiz etme
-const KISAYOL_TUSLARI: [u8; 5] = [b'N', b'V', b'S', b'M', b'D'];
-static KISAYOL_KAYITLI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MAVI_OTO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Otomatik mavi isik su an acik olmali mi?
@@ -170,7 +167,6 @@ impl Uygulama {
         battery::SINIR.store(self.ayar.dusuk_sinir, Ordering::Relaxed);
         media::ACIK.store(self.ayar.muzik, Ordering::Relaxed);
         self.mavi_uygula(true);
-        self.kisayollari_kur();
         updater::ACIK.store(self.ayar.guncelleme_bildirim, Ordering::Relaxed);
         self.ada.ayar_uygula(&self.ayar);
     }
@@ -190,49 +186,6 @@ impl Uygulama {
             }
         }
         blue_light::uygula(&h);
-    }
-
-    /// Genel kisayollar: ayar aciksa Ctrl+Alt+N/V/S/M/D kaydedilir, kapaliysa kaldirilir.
-    fn kisayollari_kur(&mut self) {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
-        let hwnd = self.ada.hwnd;
-        let acik = self.ayar.kisayollar;
-        if KISAYOL_KAYITLI.swap(acik, Ordering::Relaxed) == acik {
-            return;
-        }
-        for (i, tus) in KISAYOL_TUSLARI.into_iter().enumerate() {
-            unsafe {
-                if acik {
-                    if RegisterHotKey(Some(hwnd), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, tus as u32).is_err() {
-                        gunluk(&format!("kisayol Ctrl+Alt+{} baska program tarafindan kullaniliyor", tus as char));
-                    }
-                } else {
-                    let _ = UnregisterHotKey(Some(hwnd), i as i32 + 1);
-                }
-            }
-        }
-    }
-
-    fn kisayol(&mut self, no: usize) {
-        match no {
-            1 => self.ada.bes_saniye_goster(&self.ayar),
-            2 => {
-                self.ada.sekme_sec(island::Sekme::Pano);
-                self.ada.goster(8, &self.ayar);
-            }
-            3 => {
-                self.ada.ses_sessiz_degistir();
-            }
-            4 => {
-                self.ada.mik_sessiz_degistir();
-            }
-            5 => {
-                self.menu_secildi("rahatsiz");
-                return;
-            }
-            _ => return,
-        }
-        self.ada.guncelle(&self.ayar);
     }
 
     /// Ada icinden degisen gorunus ayarlarini kaydet.
@@ -346,12 +299,12 @@ impl Uygulama {
             "guncelleme_bildirim" => a.guncelleme_bildirim = !a.guncelleme_bildirim,
             "saat_12" => a.saat_12 = !a.saat_12,
             "saat_saniye" => a.saat_saniye = !a.saat_saniye,
-            "kisayollar" => a.kisayollar = !a.kisayollar,
             "rahatsiz" => {
                 a.rahatsiz = !a.rahatsiz;
                 // acik bildirimler hemen kalksin
                 self.ada.bildirimleri_temizle();
             }
+            "mavi_oto_dongu" => a.mavi_oto = (a.mavi_oto + 1) % 3,
             "pano_dislama" => a.pano_dislama = !a.pano_dislama,
             "hid_tani" => {
                 self.ada.hid_tani_yaz();
@@ -464,7 +417,6 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             }
             _ => u.ada.raf_birakildi(Vec::new(), &u.ayar),
         }),
-        WM_HOTKEY => ile(|u| u.kisayol(wp.0)),
         WM_MOUSELEAVE => ile(|u| u.ada.fare_cikti()),
         WM_LBUTTONDOWN => ile(|u| u.ada.bas(x, y)),
         WM_LBUTTONUP => ile(|u| {
