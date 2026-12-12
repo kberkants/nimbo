@@ -479,6 +479,14 @@ impl Uygulama {
                     self.ada.pano.deneme_ekle(m);
                     self.ada.ciz();
                     return;
+                } else if id == "olcum" && cfg!(feature = "deneme") {
+                    // deneme kapisi: 2000 kare art arda ciz, suresini gunluge yaz (hiz karsilastirmasi)
+                    let t = std::time::Instant::now();
+                    for _ in 0..2000 {
+                        self.ada.ciz();
+                    }
+                    gunluk(&format!("olcum: 2000 kare {} ms", t.elapsed().as_millis()));
+                    return;
                 } else if let Some(v) = id.strip_prefix("surum:").filter(|_| cfg!(feature = "deneme")) {
                     // deneme kapisi: yeni surum varmis gibi guncelleme hapini goster
                     *battery::kilit(&updater::YENI) = Some(v.to_string());
