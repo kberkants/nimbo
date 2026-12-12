@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_ALPHA_MODE_IGNORE, D2D1_COLOR_F, D2D1_PIXEL_FORMAT};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES,
@@ -15,14 +15,14 @@ use windows::Win32::Graphics::DirectWrite::{
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Gdi::{BeginPaint, CreateSolidBrush, EndPaint, InvalidateRect, PAINTSTRUCT};
+use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HBRUSH, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DI_NORMAL, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawIconEx, GetClientRect, GetMessageW, GetSystemMetrics, IDC_ARROW,
-    IDC_HAND, IMAGE_ICON, LR_DEFAULTCOLOR, LoadCursorW, LoadImageW, MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SetCursor,
-    SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    IDC_HAND, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadCursorW, LoadImageW, MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SetCursor,
+    SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
     WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CAPTION, WS_EX_TOPMOST, WS_SYSMENU,
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -85,6 +85,7 @@ thread_local! {
     static IPTAL: Cell<bool> = const { Cell::new(true) };
     static UZERINDE: Cell<i32> = const { Cell::new(-1) };
     static IZLE: Cell<bool> = const { Cell::new(false) };
+    static BASILAN: Cell<i32> = const { Cell::new(-1) };
 }
 
 fn renk(c: u32, a: f32) -> D2D1_COLOR_F {
@@ -230,7 +231,7 @@ unsafe fn ciz(hwnd: HWND) {
             // ikon (GDI): exe'nin kendi simgesi
             let ornek = GetModuleHandleW(None).unwrap_or_default();
             let boy = (64.0 * olcek) as i32;
-            if let Ok(h) = LoadImageW(Some(ornek.into()), PCWSTR(1 as *const u16), IMAGE_ICON, boy, boy, LR_DEFAULTCOLOR) {
+            if let Ok(h) = LoadImageW(Some(ornek.into()), PCWSTR(1 as *const u16), IMAGE_ICON, boy, boy, LR_DEFAULTCOLOR | LR_SHARED) {
                 let _ = DrawIconEx(hdc, (36.0 * olcek) as i32, (30.0 * olcek) as i32, windows::Win32::UI::WindowsAndMessaging::HICON(h.0), boy, boy, 0, None, DI_NORMAL);
             }
         });
@@ -279,7 +280,15 @@ unsafe extern "system" fn islem(hwnd: HWND, mesaj: u32, wp: WPARAM, lp: LPARAM) 
                 SetCursor(LoadCursorW(None, imlec).ok());
                 LRESULT(1)
             }
+            WM_LBUTTONDOWN => {
+                BASILAN.set(altinda(x, y));
+                LRESULT(0)
+            }
             WM_LBUTTONUP => {
+                // basilan ve birakilan yer ayniysa tikla (baska yerden surukleyip birakma sayilmaz)
+                if BASILAN.replace(-1) != altinda(x, y) {
+                    return LRESULT(0);
+                }
                 let n = SECIM.with(|s| s.borrow().len()) as i32;
                 let i = altinda(x, y);
                 if i >= 0 && i < n {
@@ -298,7 +307,8 @@ unsafe extern "system" fn islem(hwnd: HWND, mesaj: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_KEYDOWN => {
-                if wp.0 == VK_RETURN.0 as usize {
+                let tehlike = ICERIK.with(|i| i.borrow().as_ref().is_some_and(|c| c.tehlike));
+                if wp.0 == VK_RETURN.0 as usize && !tehlike {
                     tamam(false);
                     let _ = DestroyWindow(hwnd);
                 } else if wp.0 == VK_ESCAPE.0 as usize {
@@ -338,7 +348,7 @@ pub fn goster(baslangic: Secim) -> Option<Secim> {
         tamam: m("Bitir"),
         tehlike: false,
     };
-    match pencere(ic, vec![baslangic.masaustu, baslangic.baslangic, baslangic.baslat]) {
+    match pencere(ic, vec![baslangic.masaustu, baslangic.baslangic, baslangic.baslat], false) {
         Some(s) => Some(Secim { masaustu: s[0], baslangic: s[1], baslat: s[2] }),
         None => None,
     }
@@ -357,18 +367,22 @@ pub fn kaldir_sor() -> Option<bool> {
         tamam: m("Kaldır"),
         tehlike: true,
     };
-    pencere(ic, vec![true]).map(|s| s[0])
+    pencere(ic, vec![true], true).map(|s| s[0])
 }
 
-fn pencere(ic: Icerik, ilk: Vec<bool>) -> Option<Vec<bool>> {
+/// hatada_iptal: pencere acilamazsa iptal say (kaldirmada onaysiz silme olmasin); degilse varsayilan secimle devam et (kurulum).
+fn pencere(ic: Icerik, ilk: Vec<bool>, hatada_iptal: bool) -> Option<Vec<bool>> {
+    let hata = |ilk: Vec<bool>| if hatada_iptal { None } else { Some(ilk) };
     let n = ic.kartlar.len();
     let yuk = yukseklik(n, !ic.not.is_empty());
     let baslik = HSTRING::from(ic.pencere);
     SECIM.with(|s| *s.borrow_mut() = ilk.clone());
     ICERIK.with(|i| *i.borrow_mut() = Some(ic));
     UZERINDE.set(-1);
+    IZLE.set(false);
+    BASILAN.set(-1);
     IPTAL.set(true);
-    let Some(durum) = kur() else { return Some(ilk) };
+    let Some(durum) = kur() else { return hata(ilk) };
     DURUM.with(|d| *d.borrow_mut() = Some(durum));
     unsafe {
         let ornek = GetModuleHandleW(None).unwrap_or_default();
@@ -377,7 +391,7 @@ fn pencere(ic: Icerik, ilk: Vec<bool>) -> Option<Vec<bool>> {
             hInstance: ornek.into(),
             lpszClassName: w!("NimboKurulum"),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: CreateSolidBrush(COLORREF(0x17_12_12)),
+            hbrBackground: HBRUSH::default(),
             ..Default::default()
         };
         RegisterClassW(&sinif);
@@ -391,7 +405,7 @@ fn pencere(ic: Icerik, ilk: Vec<bool>) -> Option<Vec<bool>> {
         let x = (GetSystemMetrics(SM_CXSCREEN) - g) / 2;
         let yy = (GetSystemMetrics(SM_CYSCREEN) - y) / 2;
         let Ok(pencere) = CreateWindowExW(WS_EX_TOPMOST, w!("NimboKurulum"), &baslik, stil, x, yy, g, y, None, None, Some(ornek.into()), None) else {
-            return Some(ilk);
+            return hata(ilk);
         };
         let koyu: i32 = 1;
         let _ = DwmSetWindowAttribute(pencere, DWMWA_USE_IMMERSIVE_DARK_MODE, &koyu as *const i32 as *const _, 4);

@@ -1127,7 +1127,7 @@ impl Ada {
                 }
             } else {
                 let uzun = self.oyun_basladi.take().is_some_and(|b| b.elapsed() >= Duration::from_secs(600));
-                if uzun && ayar.sarj_hatirlat {
+                if uzun && ayar.sarj_hatirlat && !ayar.rahatsiz {
                     self.sarj_hatirlat(ayar.pil_ses);
                 }
             }

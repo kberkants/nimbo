@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 
 #[derive(Clone, Debug, Default)]
@@ -47,8 +47,9 @@ fn sayac() -> Option<(u64, u64)> {
         if GetIfTable2(&mut t).is_err() || t.is_null() {
             return None;
         }
-        let n = (*t).NumEntries as usize;
-        let satirlar = std::slice::from_raw_parts((*t).Table.as_ptr(), n);
+        // tablo 1 elemanlik dizi olarak tanimli ama NumEntries kadar uzar: dizi referansi olusturmadan ham gostericiyle oku
+        let n = std::ptr::addr_of!((*t).NumEntries).read() as usize;
+        let satirlar: &[MIB_IF_ROW2] = if n == 0 { &[] } else { std::slice::from_raw_parts(std::ptr::addr_of!((*t).Table).cast::<MIB_IF_ROW2>(), n) };
         let (mut gelen, mut giden) = (0u64, 0u64);
         for s in satirlar {
             // sadece gercek kartlar (sanal/filtre katmanlari ayni trafigi bir daha sayar)

@@ -68,7 +68,7 @@ fn gunes_alcakta(enlem: f64, boylam: f64) -> bool {
     let gercek_dk = saat * 60.0 + denklem + 4.0 * boylam;
     let saat_acisi = (gercek_dk / 4.0 - 180.0).to_radians();
     let en = enlem.to_radians();
-    let yukseklik = (en.sin() * sapma.sin() + en.cos() * sapma.cos() * saat_acisi.cos()).asin().to_degrees();
+    let yukseklik = (en.sin() * sapma.sin() + en.cos() * sapma.cos() * saat_acisi.cos()).clamp(-1.0, 1.0).asin().to_degrees();
     // -0.833: ufuk (kirilma ve gunes yaricapi)
     yukseklik < -0.833
 }
@@ -109,6 +109,7 @@ const WM_GIZLILIK: u32 = WM_APP + 8;
 const WM_AG: u32 = WM_APP + 9;
 const WM_PARLAKLIK: u32 = WM_APP + 10;
 const WM_GUNCELLEME: u32 = WM_APP + 11;
+const WM_KALDIR: u32 = WM_APP + 30;
 const WM_INPUT: u32 = 0x00FF;
 #[cfg(feature = "deneme")]
 static DENEME: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -293,10 +294,8 @@ impl Uygulama {
                 uninstall::masaustu_kisayolu(a.masaustu_kisayol);
             }
             "kaldir" => {
-                if uninstall::sor_ve_baslat() {
-                    blue_light::sifirla();
-                    unsafe { PostQuitMessage(0) };
-                }
+                // onay penceresi kendi mesaj dongusunu acar: uygulama kilidi birakildiktan sonra, ayri bir mesajla acilir
+                haber(WM_KALDIR);
                 return;
             }
             "liste" => {
@@ -499,7 +498,18 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             u.ada.odak_gitti();
             u.ada.guncelle(&u.ayar);
         }),
+        WM_KALDIR => {
+            if uninstall::sor_ve_baslat() {
+                blue_light::sifirla();
+                unsafe { PostQuitMessage(0) };
+            }
+            None
+        }
         WM_PARLAKLIK => ile(|u| {
+            // ekran listesi geldi: otomatik mavi isik varsa simdi uygulanabilir
+            if MAVI_OTO.load(Ordering::Relaxed) == 1 {
+                u.mavi_uygula(true);
+            }
             u.ada.parlaklik_disaridan();
             u.ada.guncelle(&u.ayar)
         }),
@@ -590,7 +600,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         }),
         WM_DISPLAYCHANGE | WM_DPICHANGED => ile(|u| {
             let liste = island::ekranlar();
-            blue_light::uygula(&u.ayar.mavi);
+            u.mavi_uygula(true);
             u.tepsi.ekranlari_kur(&u.ayar, &liste);
             u.ada.yerlestir(&u.ayar);
             u.ada.guncelle(&u.ayar);
@@ -605,7 +615,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                 gunluk("uykudan uyandi");
                 let _ = kilit_degisimi();
                 network::uyandi();
-                ile(|u| blue_light::uygula(&u.ayar.mavi));
+                ile(|u| u.mavi_uygula(true));
                 battery::simdi_oku();
                 media::komut(media::Komut::Yenile);
             }
@@ -769,6 +779,12 @@ fn main() {
         media::baslat(|| haber(WM_MUZIK));
         visualizer::baslat();
         brightness::baslat(|| haber(WM_PARLAKLIK));
+        // otomatik mavi isik icin monitor listesi acilista da lazim (sekme acilana kadar beklemesin)
+        ile(|u| {
+            if u.ayar.mavi_oto != 0 {
+                brightness::tara();
+            }
+        });
         SES_IZLE.with(|s| *s.borrow_mut() = Some(audio::SesIzleyici::baslat(|| haber(WM_SES), || haber(WM_SES_CIHAZ))));
         privacy::baslat(|| haber(WM_GIZLILIK));
         network::baslat(|| haber(WM_AG));

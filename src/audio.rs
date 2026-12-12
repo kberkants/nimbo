@@ -182,6 +182,8 @@ impl Ses {
 
     /// Bu cikisi varsayilan yapar (oyun, muzik ve konusma icin).
     pub fn varsayilan_yap(&self, id: &str) -> bool {
+        // cikis degisiyor: eski cihazin oturum kulplari artik gecersiz
+        *self.uyg_onbellek.borrow_mut() = None;
         unsafe {
             let Ok(pc) = CoCreateInstance::<_, IUnknown>(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL) else { return false };
             let Ok(pc) = pc.cast::<IPolicyConfig>() else { return false };

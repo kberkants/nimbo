@@ -150,14 +150,23 @@ if (Get-ScheduledTask -TaskName 'Nimbo Temperature') {{
     $e = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c))
     Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand',$e
 }}
-Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbo.lnk') -Force
+Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) '{lnk}') -Force
 Start-Sleep -Milliseconds 800
 foreach ($f in 'nimbo.exe','nimbo-temperature.exe','nimbo-sicaklik.exe','setup-temperature.ps1','LICENSE.txt','LICENSE-PawnIO-module.txt','INTEL-TEST.txt') {{
     Remove-Item -LiteralPath (Join-Path $dir $f) -Force
 }}
 if ({sil}) {{
-    Remove-Item -LiteralPath (Join-Path $dir 'data') -Recurse -Force
-    Remove-Item -LiteralPath (Join-Path $dir 'veri') -Recurse -Force
+    # klasorun tamamini degil, sadece Nimbo'nun kendi dosyalarini sil; baska bir sey varsa klasor kalir
+    foreach ($d in 'data','veri') {{
+        $p = Join-Path $dir $d
+        foreach ($f in 'settings.json','settings.json.yeni','clipboard.json','clipboard.json.yeni','shelf.json','shelf.json.yeni','nimbo.log','temperature.txt','temperature.log','hid-devices.json','deneme') {{
+            Remove-Item -LiteralPath (Join-Path $p $f) -Force
+        }}
+        foreach ($s in 'clipboard-images','update') {{
+            Remove-Item -LiteralPath (Join-Path $p $s) -Recurse -Force
+        }}
+        try {{ [IO.Directory]::Delete($p) }} catch {{ }}
+    }}
 }}
 try {{ [IO.Directory]::Delete($dir) }} catch {{ }}
 Remove-Item -LiteralPath $PSCommandPath -Force
@@ -165,6 +174,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force
         exe = ps_tirnak(&exe.display().to_string()),
         dir = ps_tirnak(&klasor.display().to_string()),
         pid = std::process::id(),
+        lnk = if cfg!(feature = "deneme") { "Nimbo (deneme).lnk" } else { "Nimbo.lnk" },
         sil = if ayarlari_sil { "$true" } else { "$false" },
     );
     let rastgele = std::time::SystemTime::now()
