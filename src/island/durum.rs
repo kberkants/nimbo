@@ -631,6 +631,7 @@ impl Ada {
         if self.anim {
             self.anim = false;
             ANIM_SURUYOR.store(false, std::sync::atomic::Ordering::Relaxed);
+            anim_kare_durdur(self.hwnd);
         }
     }
 

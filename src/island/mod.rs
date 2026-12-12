@@ -17,7 +17,7 @@ mod pano;
 mod renk;
 mod saat;
 
-use anim::{ANIM_SURUYOR, anim_kare_baslat};
+use anim::{ANIM_SURUYOR, anim_kare_baslat, anim_kare_durdur};
 use renk::{hsv_rgb, renk_yuk, rgb_hsv};
 
 use crate::settings::{Ayarlar, gunluk};
