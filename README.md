@@ -30,7 +30,7 @@ Nimbo lives as a tiny strip at the top center of your screen. Hover it and it sm
 
 1. Download `Nimbo-x.y.z-windows-x64.zip` from [Releases](https://github.com/kberkants/nimbo/releases/latest).
 2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
-3. On the first run a small setup window asks three things: desktop shortcut, start with Windows, show in the Start menu. All of them can be changed later from the tray menu; "Cancel setup" closes Nimbo without saving anything.
+3. On the first run a small setup window asks three things: desktop shortcut, start with Windows, show in the Start menu. All of them can be changed later from the tray menu; "Cancel setup" closes Nimbo without saving anything. The setup and remove windows also work with the keyboard: Tab / arrow keys move the focus, Space switches an option or presses a button, Enter confirms, Esc cancels.
 4. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
 
 No installer and no admin rights are needed. Settings are kept in a `data` folder next to the exe, so the whole folder is portable. 
@@ -83,7 +83,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ### Clipboard
 - The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
-- Search, pin important items, drag pinned items to reorder, delete one or clear all.
+- Search, pin important items, drag pinned items to reorder, delete one or clear all. Hover a long or multi-line item to see its full text.
 - Optional: unpinned items clear themselves after a time you set (5 minutes up to 24 hours, in the clipboard settings).
 - Copies made in password managers (KeePass, 1Password, Bitwarden, LastPass, Dashlane, Enpass) are not recorded; the program list is `pano_dislanan` in `data\settings.json`.
 - Text history stays in memory; only pinned items are saved. Copied images are kept as temporary files (see Privacy).
@@ -113,7 +113,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Short pop-ups for song changes, volume changes, Caps Lock / Num Lock, internet drops and returns, plus optional camera and microphone in-use lights and sounds.
 - Pin button keeps the island open.
 - Do not disturb (tray menu or Settings > General): silences pop-ups, song/volume/lock indicators and camera/microphone lights until you turn it off. Critical battery alerts still show. Resets when Nimbo restarts.
-- Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the strength in `mavi_oto_guc`.
+- Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the strength in `mavi_oto_guc`. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (click one to move it 30 minutes).
 - "Write device list to file" (tray menu) saves every connected HID device's VID/PID/usage to `data\hid-devices.json`, useful for asking for battery support for a new device.
 - Change background, text and accent colors and the transparency (Settings > Look).
 - Every tab can be hidden, every feature can be turned off; settings that belong to a tab live inside that tab.
