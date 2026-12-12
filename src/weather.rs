@@ -284,10 +284,29 @@ pub fn ara(sorgu: &str, dil: &str) {
             return;
         }
     }
-    let dil = dil.to_string();
-    std::thread::spawn(move || {
-        // hizli yazarken her harfe istek gitmesin: 300 ms icinde metin degistiyse bu istegi birak
-        std::thread::sleep(Duration::from_millis(300));
+    // Tek kalici arama is parcacigi: yazilan her harf icin yeni is parcacigi acilmaz
+    static KANAL: std::sync::OnceLock<std::sync::mpsc::Sender<(String, String)>> = std::sync::OnceLock::new();
+    let tx = KANAL.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<(String, String)>();
+        std::thread::Builder::new()
+            .name("sehir-ara".into())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                while let Ok(mut istek) = rx.recv() {
+                    // hizli yazarken her harfe istek gitmesin: 300 ms sessizlik bekle, son metni al
+                    while let Ok(yeni) = rx.recv_timeout(Duration::from_millis(300)) {
+                        istek = yeni;
+                    }
+                    sehir_ara_yap(istek.0, istek.1);
+                }
+            })
+            .ok();
+        tx
+    });
+    let _ = tx.send((sorgu, dil.to_string()));
+}
+
+fn sehir_ara_yap(sorgu: String, dil: String) {
         if kilit(&ARAMA).0 != sorgu {
             return;
         }
@@ -321,7 +340,6 @@ pub fn ara(sorgu: &str, dil: &str) {
                 h();
             }
         }
-    });
 }
 
 /// Yeri degistir (None: kapat) ve hemen yenile.
