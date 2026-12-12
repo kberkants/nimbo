@@ -2938,10 +2938,10 @@ impl Ada {
             ("oyun", "Oyunda gizle"),
             ("baslangic", "Başlangıçta çalış"),
             ("rahatsiz", "Rahatsız etme"),
-            ("kisayollar", "Genel kısayollar (Ctrl+Alt+N/V/S/M/D)"),
+            ("kisayollar", "Genel kısayollar"),
         ];
         unsafe {
-            self.secenek_ciz(rt, f, cx, sol, y0, 30.0, liste, a);
+            self.secenek_ciz(rt, f, cx, sol, y0 - 2.0, 24.0, liste, a);
             // sag sutun: surum, guncelleme denetimi, GitHub baglantisi
             let rx = cx + sol + 16.0;
             let rg = cg - sol - 16.0;
@@ -2981,7 +2981,10 @@ impl Ada {
         unsafe {
             for (i, (k, ad)) in liste.into_iter().enumerate() {
                 let y = y0 + i as f32 * aralik;
-                let satir = dikdortgen(cx, y, cg, 30.0);
+                // satirlar sikisik dizildiyse (aralik < 30) kutu ve anahtar buna gore kisalir
+                let sh = aralik.min(30.0);
+                let dy = (sh - 30.0) / 2.0;
+                let satir = dikdortgen(cx, y, cg, sh);
                 if k == "sinir" {
                     self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 260.0, 30.0), BEYAZ, a);
                     let n = crate::tray::SINIRLAR.len() as f32;
@@ -3033,9 +3036,9 @@ impl Ada {
                     self.kutu(rt, f, satir, 8.0, BEYAZ, 0.06 * a);
                 }
                 let yr = if pasif { IKINCIL } else { BEYAZ };
-                self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 90.0, 30.0), yr, a);
+                self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y + dy, cg - 90.0, 30.0), yr, a);
                 // anahtar
-                let ar = dikdortgen(cx + cg - 52.0, y + 6.0, 38.0, 20.0);
+                let ar = dikdortgen(cx + cg - 52.0, y + dy + 6.0, 38.0, 20.0);
                 let aa = if pasif { 0.4 * a } else { a };
                 if acik {
                     self.kutu(rt, f, ar, 10.0, self.vurgu(), aa);
