@@ -334,7 +334,12 @@ impl Uygulama {
                 self.ada.bildirimleri_temizle();
             }
             "mavi_oto_dongu" => a.mavi_oto = if a.mavi_oto == 0 { 1 } else { 0 },
-            "pano_sure_ac" => a.pano_sure_dk = if a.pano_sure_dk > 0 { 0 } else { 60 },
+            "pano_sure_ac" => {
+                a.pano_sure_acik = !a.pano_sure_acik;
+                if a.pano_sure_acik && a.pano_sure_dk == 0 {
+                    a.pano_sure_dk = 60;
+                }
+            }
             "pano_dislama" => a.pano_dislama = !a.pano_dislama,
             "hid_tani" => {
                 self.ada.hid_tani_yaz();
@@ -357,6 +362,7 @@ impl Uygulama {
                     a.mavi_oto = s.min(2);
                 } else if let Some(s) = id.strip_prefix("pano_sure:").and_then(|s| s.parse::<u32>().ok()) {
                     a.pano_sure_dk = s.min(1440);
+                    a.pano_sure_acik = s > 0;
                 } else if let Some(s) = id.strip_prefix("hava_aralik:").and_then(|s| s.parse::<u8>().ok()) {
                     a.hava_aralik = if matches!(s, 1 | 4 | 24) { s } else { 1 };
                 } else if let Some((k, d)) = id.strip_prefix("adim:").and_then(|s| s.rsplit_once(':')).and_then(|(k, d)| Some((k, d.parse::<i32>().ok()?))) {
@@ -366,8 +372,17 @@ impl Uygulama {
                         "pomo_mola" => a.pomo_mola = ayar_u32(a.pomo_mola, d, 1, 60),
                         "pomo_uzun" => a.pomo_uzun = ayar_u32(a.pomo_uzun, d, 1, 120),
                         "pano_saat" | "pano_dak" => {
-                            let adim: i32 = if k == "pano_saat" { 60 } else { 5 };
-                            a.pano_sure_dk = (a.pano_sure_dk as i32 + d.signum() * adim).clamp(1, 1440) as u32;
+                            // saat 0..24, dakika 0..55 (5'er); ikisi birbirinden bagimsiz, sonda basa doner
+                            let (mut sa, mut dk) = (a.pano_sure_dk as i32 / 60, a.pano_sure_dk as i32 % 60 / 5 * 5);
+                            if k == "pano_saat" {
+                                sa = (sa + d.signum()).rem_euclid(25);
+                            } else {
+                                dk = (dk + 5 * d.signum()).rem_euclid(60);
+                            }
+                            if sa == 24 {
+                                dk = 0;
+                            }
+                            a.pano_sure_dk = (sa * 60 + dk) as u32;
                         }
                         "pomo_tur" => a.pomo_tur = ayar_u32(a.pomo_tur as u32, d, 1, 12) as u8,
                         _ => {}

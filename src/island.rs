@@ -1154,7 +1154,7 @@ impl Ada {
             }
         }
         // pano: suresi dolan sabitlenmemis ogeleri sil
-        if self.pano.suresi_dolanlari_at(ayar.pano_sure_dk) {
+        if self.pano.suresi_dolanlari_at(if ayar.pano_sure_acik { ayar.pano_sure_dk } else { 0 }) {
             self.pano_kopyalanan = None;
             self.pano_kaydir = 0;
             degisti = true;
@@ -2835,7 +2835,7 @@ impl Ada {
             Sekme::Pano => {
                 let mut l = vec![("pano_resim", "Panoda resimler"), ("pano_sure_ac", "Geçmişi kendiliğinden sil")];
                 // sure ayari sadece ozellik aciksa gorunur
-                if self.ayar_kopya.as_ref().is_some_and(|a| a.pano_sure_dk > 0) {
+                if self.ayar_kopya.as_ref().is_some_and(|a| a.pano_sure_acik) {
                     l.push(("pano_sure_zaman", "Silme süresi"));
                 }
                 l.push(("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme"));
@@ -3037,7 +3037,7 @@ impl Ada {
                     "baslangic" => ay.baslangicta,
                     "rahatsiz" => ay.rahatsiz,
                     "pano_dislama" => ay.pano_dislama,
-                    "pano_sure_ac" => ay.pano_sure_dk > 0,
+                    "pano_sure_ac" => ay.pano_sure_acik,
                     "pano_resim" => ay.pano_resim,
                     "ag_bildirim" => ay.ag_bildirim,
                     "guncelleme_bildirim" => ay.guncelleme_bildirim,

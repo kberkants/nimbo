@@ -99,6 +99,8 @@ pub struct Ayarlar {
     pub mavi_bit: u32,
     /// Pano: sabitlenmemis ogeler bu kadar dakika sonra silinsin (0 = kapali)
     pub pano_sure_dk: u32,
+    /// Pano otomatik silme acik mi (sure 0 ise yine bir sey silinmez)
+    pub pano_sure_acik: bool,
     /// Pano: asagidaki programlardan kopyalananlari kaydetme
     pub pano_dislama: bool,
     pub pano_dislanan: Vec<String>,
@@ -156,6 +158,7 @@ impl Default for Ayarlar {
             mavi_bas: 21 * 60,
             mavi_bit: 7 * 60,
             pano_sure_dk: 0,
+            pano_sure_acik: false,
             pano_dislama: true,
             pano_dislanan: ["keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe", "lastpass.exe", "dashlane.exe", "enpass.exe"]
                 .into_iter()
