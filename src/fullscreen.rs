@@ -5,7 +5,10 @@ use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, M
 use windows::Win32::UI::Shell::{
     QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowRect};
+use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect};
+
+/// Baslik cubugu olan pencere (buyutulmus tarayici vb.) oyun degildir; tam ekran oyunlarda baslik cubugu olmaz.
+const WS_CAPTION: u32 = 0x00C0_0000;
 
 const MASAUSTU: &[&str] = &["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
@@ -25,6 +28,9 @@ pub fn tam_ekranda_mi(kendi: HWND) -> bool {
         let n = GetClassNameW(on, &mut ad);
         let ad = String::from_utf16_lossy(&ad[..n.max(0) as usize]);
         if MASAUSTU.contains(&ad.as_str()) {
+            return false;
+        }
+        if GetWindowLongW(on, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION {
             return false;
         }
         let mut r = RECT::default();

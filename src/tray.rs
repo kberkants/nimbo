@@ -1,10 +1,10 @@
 //! Sag alttaki (saatin yanindaki) simgeler ve sag tik menusu.
 //! Cihaz simgesi resimleri battery-hub'in assets/tray (koyu gorev cubugu) ve assets/tray-light
-//! (acik gorev cubugu) klasorlerinden (MIT, bkz. simgeler/LISANS-battery-hub.txt); exe'ye gomulu.
+//! (acik gorev cubugu) klasorlerinden (MIT, bkz. icons/LICENSE-battery-hub.txt); exe'ye gomulu.
 
-use crate::ada::{Ekran, kisa_ad};
-use crate::ayarlar::{self, Ayarlar};
-use crate::pil::{Cihaz, Hal};
+use crate::island::{Ekran, kisa_ad};
+use crate::settings::{self, Ayarlar};
+use crate::battery::{Cihaz, Hal};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use windows::Win32::System::Registry::{
@@ -13,7 +13,7 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{HSTRING, PWSTR};
 
-include!(concat!(env!("OUT_DIR"), "/simgeler.rs"));
+include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
 pub const SINIRLAR: [u8; 4] = [10, 15, 20, 30];
 
@@ -38,7 +38,7 @@ pub struct Tepsi {
 }
 
 fn acik_tema() -> bool {
-    ayarlar::kayit_dword_oku_yol(
+    settings::kayit_dword_oku_yol(
         r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
         "SystemUsesLightTheme",
     ) == Some(1)
@@ -84,10 +84,10 @@ fn cihaz_resim_adi(c: &Cihaz, acik: bool) -> String {
 fn ipucu(c: &Cihaz) -> String {
     let ad = kisa_ad(c.ad);
     match c.hal {
-        Hal::Acik { seviye, sarj: true } => crate::dil::f("{ad}: {s}, şarj oluyor", &[("ad", ad), ("s", &crate::dil::yuzde(seviye))]),
-        Hal::Acik { seviye, .. } => format!("{ad}: {}", crate::dil::yuzde(seviye)),
-        Hal::Kapali { son: Some(s) } => crate::dil::f("{ad}: kapalı ya da uykuda (son {s})", &[("ad", ad), ("s", &crate::dil::yuzde(s))]),
-        Hal::Kapali { son: None } => crate::dil::f("{ad}: kapalı ya da uykuda", &[("ad", ad)]),
+        Hal::Acik { seviye, sarj: true } => crate::i18n::f("{ad}: {s}, şarj oluyor", &[("ad", ad), ("s", &crate::i18n::yuzde(seviye))]),
+        Hal::Acik { seviye, .. } => format!("{ad}: {}", crate::i18n::yuzde(seviye)),
+        Hal::Kapali { son: Some(s) } => crate::i18n::f("{ad}: kapalı ya da uykuda (son {s})", &[("ad", ad), ("s", &crate::i18n::yuzde(s))]),
+        Hal::Kapali { son: None } => crate::i18n::f("{ad}: kapalı ya da uykuda", &[("ad", ad)]),
     }
 }
 
@@ -136,14 +136,14 @@ fn ana_resim(acik: bool) -> Option<Icon> {
 impl Tepsi {
     pub fn yeni(ayar: &Ayarlar, ekranlar: &[Ekran]) -> Tepsi {
         let menu = Menu::new();
-        let ekran_alt = Submenu::new(crate::dil::m("Ekran"), true);
-        let kutu = |id: &str, ad: &'static str, acik: bool| CheckMenuItem::with_id(id, crate::dil::m(ad), true, acik, None);
+        let ekran_alt = Submenu::new(crate::i18n::m("Ekran"), true);
+        let kutu = |id: &str, ad: &'static str, acik: bool| CheckMenuItem::with_id(id, crate::i18n::m(ad), true, acik, None);
         let m_cizgi = kutu("cizgi", "Boştayken simge", ayar.ince_cizgi);
         let m_oyun = kutu("oyun", "Oyunda gizle", ayar.oyunda_gizle);
         let m_baslangic = kutu("baslangic", "Başlangıçta çalış", ayar.baslangicta);
-        let sekme_alt = Submenu::new(crate::dil::m("Sekmeler"), true);
+        let sekme_alt = Submenu::new(crate::i18n::m("Sekmeler"), true);
         let mut sekme_ogeler = Vec::new();
-        for s in crate::ada::Sekme::HEPSI {
+        for s in crate::island::Sekme::HEPSI {
             let o = CheckMenuItem::with_id(
                 format!("sekme:{}", s.kimlik()),
                 s.ad(),
@@ -154,16 +154,16 @@ impl Tepsi {
             let _ = sekme_alt.append(&o);
             sekme_ogeler.push((s.kimlik(), o));
         }
-        let dil_alt = Submenu::new(format!("{} / Language", crate::dil::m("Dil")), true);
-        let sistem = CheckMenuItem::with_id("dil:", crate::dil::m("Sistem dili"), true, ayar.dil.is_empty(), None);
+        let dil_alt = Submenu::new(format!("{} / Language", crate::i18n::m("Dil")), true);
+        let sistem = CheckMenuItem::with_id("dil:", crate::i18n::m("Sistem dili"), true, ayar.dil.is_empty(), None);
         let _ = dil_alt.append(&sistem);
         let _ = dil_alt.append(&PredefinedMenuItem::separator());
-        for (kod, ad) in crate::dil::DILLER {
+        for (kod, ad) in crate::i18n::DILLER {
             let _ = dil_alt.append(&CheckMenuItem::with_id(format!("dil:{kod}"), ad, true, ayar.dil == kod, None));
         }
-        let goster = MenuItem::with_id("goster", crate::dil::m("Adayı göster"), true, None);
-        let oku = MenuItem::with_id("oku", crate::dil::m("Pilleri şimdi oku"), true, None);
-        let cik = MenuItem::with_id("cik", crate::dil::m("Çıkış"), true, None);
+        let goster = MenuItem::with_id("goster", crate::i18n::m("Adayı göster"), true, None);
+        let oku = MenuItem::with_id("oku", crate::i18n::m("Pilleri şimdi oku"), true, None);
+        let cik = MenuItem::with_id("cik", crate::i18n::m("Çıkış"), true, None);
         let ayrac = PredefinedMenuItem::separator();
         let ayrac2 = PredefinedMenuItem::separator();
         let ayrac3 = PredefinedMenuItem::separator();
@@ -211,8 +211,8 @@ impl Tepsi {
         for (i, e) in ekranlar.iter().enumerate() {
             let g = e.alan.right - e.alan.left;
             let y = e.alan.bottom - e.alan.top;
-            let ana = if e.ana { format!(", {}", crate::dil::m("ana")) } else { String::new() };
-            let ad = format!("{}{ana}  ({g}×{y})", crate::dil::f("Ekran {n}", &[("n", &(i + 1).to_string())]));
+            let ana = if e.ana { format!(", {}", crate::i18n::m("ana")) } else { String::new() };
+            let ad = format!("{}{ana}  ({g}×{y})", crate::i18n::f("Ekran {n}", &[("n", &(i + 1).to_string())]));
             let o = CheckMenuItem::with_id(format!("ekran:{}", e.ad), ad, true, secili.as_deref() == Some(&e.ad), None);
             let _ = self.ekran_alt.append(&o);
             self.ekran_ogeler.push((e.ad.clone(), o));
@@ -245,7 +245,7 @@ impl Tepsi {
             .with_menu(Box::new(self.menu.clone()))
             .with_menu_on_left_click(false)
             .build()
-            .map_err(|e| ayarlar::gunluk(&format!("simge kurulamadi ({id}): {e}")))
+            .map_err(|e| settings::gunluk(&format!("simge kurulamadi ({id}): {e}")))
             .ok()
     }
 
@@ -317,7 +317,7 @@ impl Tepsi {
 /// Windows yeni simgeleri ^ okunun icine saklar. Bu exe'nin henuz karar verilmemis
 /// (IsPromoted degeri olmayan) simgelerini disari cikarir; kullanicinin sonradan sakladiklarina dokunmaz.
 pub fn simgeleri_one_al() {
-    let exe = ayarlar::exe_yolu().to_string_lossy().to_lowercase();
+    let exe = settings::exe_yolu().to_string_lossy().to_lowercase();
     unsafe {
         let mut kok = HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(r"Control Panel\NotifyIconSettings"), None, KEY_READ, &mut kok)
@@ -339,11 +339,11 @@ pub fn simgeleri_one_al() {
             if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(&yol), None, KEY_READ | KEY_SET_VALUE, &mut k).is_err() {
                 continue;
             }
-            let bizim = ayarlar::kayit_yazi_oku(k, "ExecutablePath").is_some_and(|p| p.to_lowercase() == exe);
-            if bizim && ayarlar::kayit_dword_oku(k, "IsPromoted").is_none() {
+            let bizim = settings::kayit_yazi_oku(k, "ExecutablePath").is_some_and(|p| p.to_lowercase() == exe);
+            if bizim && settings::kayit_dword_oku(k, "IsPromoted").is_none() {
                 let bir = 1u32.to_le_bytes();
                 let _ = RegSetValueExW(k, &HSTRING::from("IsPromoted"), None, REG_DWORD, Some(&bir));
-                ayarlar::gunluk(&format!("simge one alindi: {alt}"));
+                settings::gunluk(&format!("simge one alindi: {alt}"));
             }
             let _ = RegCloseKey(k);
         }

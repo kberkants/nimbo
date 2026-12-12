@@ -2,28 +2,34 @@
 // Pil uyarilari, cihaz pilleri ve calan muzik. Tamamen Rust; tarayici motoru yok.
 #![windows_subsystem = "windows"]
 
-mod ada;
-mod ayarlar;
-mod cihazlar;
-mod dalga;
-mod dil;
-mod genel;
-mod parlaklik;
-mod hava;
-mod muzik;
-mod oyun;
-mod pano;
-mod pil;
-mod saat;
-mod ses;
-mod sistem;
-mod tepsi;
+mod island;
+mod network;
+mod settings;
+mod battery_hid;
+mod visualizer;
+mod i18n;
+mod battery_generic;
+mod updater;
+mod privacy;
+mod brightness;
+mod sounds;
+mod weather;
+mod blue_light;
+mod media;
+mod fullscreen;
+mod clipboard;
+mod shelf;
+mod battery;
+mod clock;
+mod audio;
+mod system;
+mod tray;
 
-use ada::Ada;
-use ayarlar::{Ayarlar, gunluk};
+use island::Ada;
+use settings::{Ayarlar, gunluk};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use tepsi::Tepsi;
+use tray::Tepsi;
 use tray_icon::menu::MenuEvent;
 use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
@@ -45,14 +51,26 @@ const WM_MUZIK: u32 = WM_APP + 2;
 const WM_HAVA: u32 = WM_APP + 4;
 const WM_MOUSEWHEEL: u32 = 0x020A;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
+#[cfg(feature = "deneme")]
 const WM_DENEME: u32 = WM_APP + 3;
+const WM_SES: u32 = WM_APP + 6;
+const WM_SES_CIHAZ: u32 = WM_APP + 7;
+const WM_GIZLILIK: u32 = WM_APP + 8;
+const WM_AG: u32 = WM_APP + 9;
+const WM_PARLAKLIK: u32 = WM_APP + 10;
+const WM_GUNCELLEME: u32 = WM_APP + 11;
+const WM_INPUT: u32 = 0x00FF;
+#[cfg(feature = "deneme")]
 static DENEME: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const ZAMAN_ONE_AL: usize = 4;
+const ZAMAN_KILIT: usize = 7;
+#[cfg(feature = "deneme")]
 const WM_COPYDATA: u32 = 0x004A;
 
 /// Deneme kapisi: baska bir programdan WM_COPYDATA ile menu komutu ("muzik", "ekran:...") ya da
 /// "goster:<saniye>" gonderilebilir. Menu ile ayni isi yapar.
+#[cfg(feature = "deneme")]
 #[repr(C)]
 struct KopyaVeri {
     dw_data: usize,
@@ -78,6 +96,41 @@ struct Uygulama {
 }
 
 thread_local! {
+    static SES_IZLE: RefCell<Option<audio::SesIzleyici>> = const { RefCell::new(None) };
+    /// Caps Lock / Num Lock: (acik mi, su an basili mi)
+    static KILITLER: std::cell::Cell<[(bool, bool); 2]> = const { std::cell::Cell::new([(false, false); 2]) };
+}
+
+/// Ham klavye girdisinde Caps Lock / Num Lock tusuna basildi mi (tuslara dokunmaz, sadece dinler).
+fn klavye_girdisi(lp: LPARAM) -> bool {
+    use windows::Win32::UI::Input::{GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEKEYBOARD};
+    let mut ham = RAWINPUT::default();
+    let mut boy = std::mem::size_of::<RAWINPUT>() as u32;
+    let n = unsafe { GetRawInputData(HRAWINPUT(lp.0 as _), RID_INPUT, Some(&mut ham as *mut _ as *mut _), &mut boy, std::mem::size_of::<RAWINPUTHEADER>() as u32) };
+    if n == u32::MAX || n == 0 || ham.header.dwType != RIM_TYPEKEYBOARD.0 {
+        return false;
+    }
+    let k = unsafe { ham.data.keyboard };
+    matches!(k.VKey, 0x14 | 0x90) && k.Flags & 1 == 0 // RI_KEY_BREAK degil: basis
+}
+
+/// Windows'un gercek Caps/Num Lock durumunu oku; degisen varsa (caps mi, acik mi) dondur.
+fn kilit_degisimi() -> Option<(bool, bool)> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+    let gercek = unsafe { [GetKeyState(0x14) & 1 != 0, GetKeyState(0x90) & 1 != 0] };
+    let mut d = KILITLER.with(|c| c.get());
+    let mut sonuc = None;
+    for i in 0..2 {
+        if d[i].0 != gercek[i] {
+            d[i].0 = gercek[i];
+            sonuc = Some((i == 0, gercek[i]));
+        }
+    }
+    KILITLER.with(|c| c.set(d));
+    sonuc
+}
+
+thread_local! {
     static UYG: RefCell<Option<Uygulama>> = const { RefCell::new(None) };
 }
 
@@ -91,8 +144,10 @@ fn ile<R>(f: impl FnOnce(&mut Uygulama) -> R) -> Option<R> {
 
 impl Uygulama {
     fn ayarlari_uygula(&mut self) {
-        pil::SINIR.store(self.ayar.dusuk_sinir, Ordering::Relaxed);
-        muzik::ACIK.store(self.ayar.muzik, Ordering::Relaxed);
+        battery::SINIR.store(self.ayar.dusuk_sinir, Ordering::Relaxed);
+        media::ACIK.store(self.ayar.muzik, Ordering::Relaxed);
+        blue_light::uygula(&self.ayar.mavi);
+        updater::ACIK.store(self.ayar.guncelleme_bildirim, Ordering::Relaxed);
         self.ada.ayar_uygula(&self.ayar);
     }
 
@@ -103,7 +158,7 @@ impl Uygulama {
             gunluk(&format!("hava yeri: {}", k.ad));
             self.ayar.hava_konum = Some(k.clone());
             self.ayar.kaydet();
-            hava::sehir_sec(Some(k));
+            weather::sehir_sec(Some(k));
         }
     }
 
@@ -121,12 +176,12 @@ impl Uygulama {
         a.vurgu = g.vurgu;
         a.acik_kalsin = g.acik_kalsin;
         self.ayar.kaydet();
-        self.tepsi.isaretleri_esitle(&self.ayar, &ada::ekranlar());
+        self.tepsi.isaretleri_esitle(&self.ayar, &island::ekranlar());
         self.ada.guncelle(&self.ayar);
     }
 
     fn simgeleri_guncelle(&mut self) {
-        let cihazlar = pil::kilit(&pil::CIHAZLAR).clone();
+        let cihazlar = battery::kilit(&battery::CIHAZLAR).clone();
         if self.tepsi.guncelle(&self.ayar, &cihazlar) {
             unsafe {
                 SetTimer(Some(self.ada.hwnd), ZAMAN_ONE_AL, 3000, None);
@@ -142,11 +197,32 @@ impl Uygulama {
                 self.ada.bes_saniye_goster(&self.ayar);
                 return;
             }
+            "genel_ayar" => {
+                self.ada.genel_ac();
+                self.ada.goster(20, &self.ayar);
+                return;
+            }
             "oku" => {
-                pil::simdi_oku();
+                battery::simdi_oku();
+                return;
+            }
+            "tara" => {
+                battery::tara_istegi();
+                return;
+            }
+            "denetle" => {
+                updater::denetle(|| haber(WM_GUNCELLEME));
+                return;
+            }
+            "guncelle" => {
+                let v = battery::kilit(&updater::YENI).clone();
+                if let Some(v) = v {
+                    updater::uygula(v, || haber(WM_GUNCELLEME));
+                }
                 return;
             }
             "cik" => {
+                blue_light::sifirla();
                 unsafe { PostQuitMessage(0) };
                 return;
             }
@@ -154,43 +230,89 @@ impl Uygulama {
             "bildirim" => a.pil_bildirim = !a.pil_bildirim,
             "muzik" => {
                 a.muzik = !a.muzik;
-                muzik::komut(muzik::Komut::Yenile);
+                media::komut(media::Komut::Yenile);
             }
             "sarki" => a.sarki_degisince = !a.sarki_degisince,
             "cizgi" => a.ince_cizgi = !a.ince_cizgi,
             "oyun" => a.oyunda_gizle = !a.oyunda_gizle,
             "baslangic" => {
                 a.baslangicta = !a.baslangicta;
-                ayarlar::baslangic_ayarla(a.baslangicta);
+                settings::baslangic_ayarla(a.baslangicta);
             }
             "hatirlat" => a.sarj_hatirlat = !a.sarj_hatirlat,
             "zaman_oyun" => a.zaman_oyunda = !a.zaman_oyunda,
+            "pil_ses" => {
+                a.pil_ses = !a.pil_ses;
+                if a.pil_ses {
+                    sounds::cal(sounds::Ses::Azaldi);
+                }
+            }
+            "hava_f" => a.hava_f = !a.hava_f,
+            "hava_mph" => a.hava_mph = !a.hava_mph,
+            "guncelleme_bildirim" => a.guncelleme_bildirim = !a.guncelleme_bildirim,
+            "saat_12" => a.saat_12 = !a.saat_12,
+            "saat_saniye" => a.saat_saniye = !a.saat_saniye,
+            "ses_gosterge" => a.ses_gostergesi = !a.ses_gostergesi,
+            "kilit_gosterge" => a.kilit_gostergesi = !a.kilit_gostergesi,
+            "ag_bildirim" => a.ag_bildirim = !a.ag_bildirim,
+            "kamera_isigi" => a.kamera_isigi = !a.kamera_isigi,
+            "mik_isigi" => a.mik_isigi = !a.mik_isigi,
+            "pano_resim" => a.pano_resim = !a.pano_resim,
+            "zaman_ses" => {
+                a.zaman_ses = !a.zaman_ses;
+                if a.zaman_ses {
+                    sounds::cal(sounds::Ses::SureDoldu);
+                }
+            }
             _ => {
-                if let Some(s) = id.strip_prefix("sinir:").and_then(|s| s.parse().ok()) {
+                if let Some(s) = id.strip_prefix("hava_aralik:").and_then(|s| s.parse::<u8>().ok()) {
+                    a.hava_aralik = if matches!(s, 1 | 4 | 24) { s } else { 1 };
+                } else if let Some((k, d)) = id.strip_prefix("adim:").and_then(|s| s.rsplit_once(':')).and_then(|(k, d)| Some((k, d.parse::<i32>().ok()?))) {
+                    let ayar_u32 = |v: u32, d: i32, en: u32, cok: u32| (v as i32 + d).clamp(en as i32, cok as i32) as u32;
+                    match k {
+                        "pomo_calisma" => a.pomo_calisma = ayar_u32(a.pomo_calisma, d, 1, 180),
+                        "pomo_mola" => a.pomo_mola = ayar_u32(a.pomo_mola, d, 1, 60),
+                        "pomo_uzun" => a.pomo_uzun = ayar_u32(a.pomo_uzun, d, 1, 120),
+                        "pomo_tur" => a.pomo_tur = ayar_u32(a.pomo_tur as u32, d, 1, 12) as u8,
+                        _ => {}
+                    }
+                } else if let Some((cihaz, v)) = id.strip_prefix("mavi:").and_then(|s| s.rsplit_once(':')).and_then(|(c, v)| Some((c, v.parse::<u8>().ok()?))) {
+                    let v = v.min(100);
+                    if cihaz == "*" {
+                        for e in brightness::EKRANLAR.lock().map(|l| l.clone()).unwrap_or_default() {
+                            a.mavi.insert(e.cihaz, v);
+                        }
+                    } else {
+                        a.mavi.insert(cihaz.to_string(), v);
+                    }
+                    a.mavi.retain(|_, v| *v > 0);
+                    blue_light::uygula(&a.mavi);
+                } else if let Some(s) = id.strip_prefix("sinir:").and_then(|s| s.parse().ok()) {
                     a.dusuk_sinir = s;
                 } else if let Some(s) = id.strip_prefix("saydam:").and_then(|s| s.parse::<u8>().ok()) {
                     a.saydamlik = s.clamp(30, 100);
                 } else if let Some(k) = id.strip_prefix("sekme:") {
                     if a.gizli_sekmeler.iter().any(|g| g == k) {
                         a.gizli_sekmeler.retain(|g| g != k);
-                    } else if ada::Sekme::bul(k).is_some() {
+                    } else if island::Sekme::bul(k).is_some() && a.gizli_sekmeler.len() + 1 < island::Sekme::HEPSI.len() {
+                        // en az bir sekme acik kalmali
                         a.gizli_sekmeler.push(k.to_string());
                     }
-                } else if let Some(m) = id.strip_prefix("pano+:") {
+                } else if let Some(m) = id.strip_prefix("pano+:").filter(|_| cfg!(feature = "deneme")) {
                     // deneme kapisi: panoya dokunmadan listeye ekle
                     self.ada.pano.deneme_ekle(m);
                     self.ada.ciz();
                     return;
-                } else if let Some(k) = id.strip_prefix("git:").and_then(ada::Sekme::bul) {
+                } else if let Some(k) = id.strip_prefix("git:").filter(|_| cfg!(feature = "deneme")).and_then(island::Sekme::bul) {
                     // deneme kapisi: sekmeye gec
                     self.ada.sekme_sec(k);
                     self.ada.ciz();
                     return;
                 } else if let Some(k) = id.strip_prefix("dil:") {
                     a.dil = k.to_string();
-                    dil::ayarla(k);
+                    i18n::ayarla(k);
                     // menu ve ipuclari yeni dille bastan kurulur (eski simgeler kaldirilir)
-                    self.tepsi = tepsi::Tepsi::yeni(&self.ayar, &ada::ekranlar());
+                    self.tepsi = tray::Tepsi::yeni(&self.ayar, &island::ekranlar());
                 } else if let Some(e) = id.strip_prefix("ekran:") {
                     a.ekran = Some(e.to_string());
                     yerlestir = true;
@@ -202,7 +324,7 @@ impl Uygulama {
         gunluk(&format!("menu: {id}"));
         self.ayar.kaydet();
         self.ayarlari_uygula();
-        self.tepsi.isaretleri_esitle(&self.ayar, &ada::ekranlar());
+        self.tepsi.isaretleri_esitle(&self.ayar, &island::ekranlar());
         self.simgeleri_guncelle();
         if yerlestir {
             self.ada.yerlestir(&self.ayar);
@@ -216,7 +338,23 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
     let y = ((lp.0 >> 16) & 0xffff) as i16 as i32;
     let sonuc = match msg {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-        WM_MOUSEMOVE => ile(|u| u.ada.fare_hareket(x, y, &u.ayar)),
+        WM_MOUSEMOVE => {
+            ile(|u| u.ada.fare_hareket(x, y, &u.ayar));
+            // raftan bir dosya tutulup cekildi: surukleme fare birakilana kadar burada surer (ada kilitli degil)
+            if let Some(p) = ile(|u| u.ada.raf_cikar.take()).flatten() {
+                shelf::disari_surukle(&p);
+                ile(|u| u.ada.raf_cikarildi(&u.ayar));
+            }
+            Some(())
+        }
+        shelf::WM_RAF => ile(|u| match wp.0 {
+            1 => u.ada.raf_geldi(&u.ayar),
+            2 => {
+                let yollar = shelf::GELEN.with(|g| std::mem::take(&mut *g.borrow_mut()));
+                u.ada.raf_birakildi(yollar, &u.ayar);
+            }
+            _ => u.ada.raf_birakildi(Vec::new(), &u.ayar),
+        }),
         WM_MOUSELEAVE => ile(|u| u.ada.fare_cikti()),
         WM_LBUTTONDOWN => ile(|u| u.ada.bas(x, y)),
         WM_LBUTTONUP => ile(|u| {
@@ -246,37 +384,91 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             u.ada.odak_gitti();
             u.ada.guncelle(&u.ayar);
         }),
-        WM_HAVA => ile(|u| u.ada.guncelle(&u.ayar)),
+        WM_PARLAKLIK => ile(|u| {
+            u.ada.parlaklik_disaridan();
+            u.ada.guncelle(&u.ayar)
+        }),
+        WM_HAVA => ile(|u| {
+            u.ada.guncelle(&u.ayar);
+            u.konum_kaydet();
+        }),
+        WM_GUNCELLEME => ile(|u| {
+            if updater::DURUM.load(std::sync::atomic::Ordering::Relaxed) == 3 {
+                blue_light::sifirla();
+                unsafe { PostQuitMessage(0) };
+                return;
+            }
+            let yeni = updater::YENI.lock().ok().and_then(|y| y.clone());
+            if let Some(v) = yeni {
+                if u.ayar.guncelleme_bildirim && u.ayar.bildirilen_surum != v {
+                    u.ayar.bildirilen_surum = v.clone();
+                    u.ayar.kaydet();
+                    u.ada.guncelleme_bildirimi(&v, &u.ayar);
+                }
+            }
+            u.ada.guncelle(&u.ayar);
+        }),
+        WM_AG => ile(|u| {
+            let olaylar: Vec<_> = battery::kilit(&network::OLAYLAR).drain(..).collect();
+            for o in olaylar {
+                u.ada.ag_olayi(o, &u.ayar);
+            }
+        }),
+        WM_SES => ile(|u| u.ada.ses_degisti(&u.ayar)),
+        WM_SES_CIHAZ => {
+            SES_IZLE.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut() {
+                    s.yenile();
+                }
+            });
+            Some(())
+        }
+        WM_GIZLILIK => ile(|u| {
+            u.ada.gizlilik_degisti(&u.ayar);
+        }),
+        WM_INPUT => {
+            if klavye_girdisi(lp) {
+                // tus islendikten sonra gercek durumu oku (bizim saymamiz kayabilir)
+                unsafe { SetTimer(Some(hwnd), ZAMAN_KILIT, 40, None) };
+            }
+            None
+        }
+        WM_TIMER if wp.0 == ZAMAN_KILIT => ile(|u| {
+            if let Some((caps, acik)) = kilit_degisimi() {
+                u.ada.kilit_degisti(caps, acik, &u.ayar);
+            }
+        }),
         WM_TIMER => ile(|u| match wp.0 {
-            ada::ZAMAN_ANIM => u.ada.anim_adim(),
-            ada::ZAMAN_KAPAT => u.ada.kapat_zamani(&u.ayar),
-            ada::ZAMAN_SANIYE => u.ada.saniye(&u.ayar),
-            ada::ZAMAN_CANLI => u.ada.canli_adim(&u.ayar),
+            island::ZAMAN_ANIM => u.ada.anim_adim(),
+            island::ZAMAN_KAPAT => u.ada.kapat_zamani(&u.ayar),
+            island::ZAMAN_SANIYE => u.ada.saniye(&u.ayar),
+            island::ZAMAN_CANLI => u.ada.canli_adim(&u.ayar),
+            island::ZAMAN_OSD => u.ada.osd_bitti(&u.ayar),
             ZAMAN_ONE_AL => {
                 unsafe {
                     let _ = KillTimer(Some(hwnd), ZAMAN_ONE_AL);
                 }
-                tepsi::simgeleri_one_al();
+                tray::simgeleri_one_al();
             }
             _ => {}
         }),
         WM_PIL => ile(|u| {
-            let olaylar: Vec<pil::Olay> = pil::kilit(&pil::OLAYLAR).drain(..).collect();
+            let olaylar: Vec<battery::Olay> = battery::kilit(&battery::OLAYLAR).drain(..).collect();
             for o in &olaylar {
-                gunluk(&format!("pil olayi: {:?} {} %{}", o.tur, o.ad, o.seviye));
                 u.ada.pil_olayi(o, &u.ayar);
             }
             u.simgeleri_guncelle();
             u.ada.guncelle(&u.ayar);
         }),
         WM_MUZIK => ile(|u| {
-            if muzik::DEGISTI.swap(false, Ordering::Relaxed) {
+            if media::DEGISTI.swap(false, Ordering::Relaxed) {
                 u.ada.sarki_degisti(&u.ayar);
             }
             u.ada.guncelle(&u.ayar);
         }),
         WM_DISPLAYCHANGE | WM_DPICHANGED => ile(|u| {
-            let liste = ada::ekranlar();
+            let liste = island::ekranlar();
+            blue_light::uygula(&u.ayar.mavi);
             u.tepsi.ekranlari_kur(&u.ayar, &liste);
             u.ada.yerlestir(&u.ayar);
             u.ada.guncelle(&u.ayar);
@@ -289,12 +481,20 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_POWERBROADCAST => {
             if wp.0 as u32 == PBT_APMRESUMEAUTOMATIC {
                 gunluk("uykudan uyandi");
-                pil::simdi_oku();
-                muzik::komut(muzik::Komut::Yenile);
+                let _ = kilit_degisimi();
+                network::uyandi();
+                ile(|u| blue_light::uygula(&u.ayar.mavi));
+                battery::simdi_oku();
+                media::komut(media::Komut::Yenile);
             }
             None
         }
+        #[cfg(feature = "deneme")]
         WM_COPYDATA => {
+            // Deneme kapisi sadece veri\deneme dosyasi varsa acik (programlar arasi komut yollamak icin)
+            if lp.0 == 0 || !settings::veri_klasoru().join("deneme").exists() {
+                return LRESULT(0);
+            }
             let v = unsafe { &*(lp.0 as *const KopyaVeri) };
             if v.lp_data.is_null() || v.cb_data > 1024 {
                 return LRESULT(0);
@@ -310,6 +510,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             }
             return LRESULT(1);
         }
+        #[cfg(feature = "deneme")]
         WM_DENEME => ile(|u| {
             let liste: Vec<String> = DENEME.lock().map(|mut k| k.drain(..).collect()).unwrap_or_default();
             for komut in liste {
@@ -321,7 +522,15 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                 }
             }
         }),
+        0x0016 => {
+            // WM_ENDSESSION: Windows kapanirken renk egrisini eski haline getir
+            if wp.0 != 0 {
+                blue_light::sifirla();
+            }
+            None
+        }
         WM_DESTROY => {
+            blue_light::sifirla();
             unsafe { PostQuitMessage(0) };
             None
         }
@@ -347,14 +556,14 @@ fn main() {
 
         gunluk("Nimbo basladi");
         let mut ayar = Ayarlar::ac();
-        dil::ayarla(&ayar.dil);
+        i18n::ayarla(&ayar.dil);
         // eski surumun sabit listeden secilen sehri -> konum
         if ayar.hava_konum.is_none() {
-            ayar.hava_konum = ayar.hava_sehir.take().and_then(|a| hava::eski_sehir(&a));
+            ayar.hava_konum = ayar.hava_sehir.take().and_then(|a| weather::eski_sehir(&a));
         }
         // Baslangic kaydi elle silinmis ya da exe tasinmis olabilir: ayara uydur
-        if ayar.baslangicta != ayarlar::baslangicta_mi() {
-            ayarlar::baslangic_ayarla(ayar.baslangicta);
+        if ayar.baslangicta != settings::baslangicta_mi() {
+            settings::baslangic_ayarla(ayar.baslangicta);
         }
 
         let ornek = GetModuleHandleW(None).unwrap_or_default();
@@ -395,7 +604,7 @@ fn main() {
                 return;
             }
         };
-        let liste = ada::ekranlar();
+        let liste = island::ekranlar();
         let tepsi = Tepsi::yeni(&ayar, &liste);
         ada.yerlestir(&ayar);
         let mut u = Uygulama { ayar: std::mem::take(&mut ayar), ada, tepsi };
@@ -403,21 +612,37 @@ fn main() {
         u.simgeleri_guncelle();
         u.ada.guncelle(&u.ayar);
         UYG.with(|k| *k.borrow_mut() = Some(u));
+        shelf::hedef_kur(hwnd);
 
-        SetTimer(Some(hwnd), ada::ZAMAN_SANIYE, 1000, None);
-        pil::baslat(|| haber(WM_PIL));
-        muzik::baslat(|| haber(WM_MUZIK));
-        dalga::baslat();
-        parlaklik::baslat(|| haber(WM_HAVA));
+        SetTimer(Some(hwnd), island::ZAMAN_SANIYE, 1000, None);
+        battery::baslat(|| haber(WM_PIL));
+        updater::baslat(|| haber(WM_GUNCELLEME));
+        media::baslat(|| haber(WM_MUZIK));
+        visualizer::baslat();
+        brightness::baslat(|| haber(WM_PARLAKLIK));
+        SES_IZLE.with(|s| *s.borrow_mut() = Some(audio::SesIzleyici::baslat(|| haber(WM_SES), || haber(WM_SES_CIHAZ))));
+        privacy::baslat(|| haber(WM_GIZLILIK));
+        network::baslat(|| haber(WM_AG));
+        {
+            use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+            use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RegisterRawInputDevices};
+            KILITLER.with(|c| c.set([(GetKeyState(0x14) & 1 != 0, false), (GetKeyState(0x90) & 1 != 0, false)]));
+            // Ham girdi her uygulamadan gelmiyor (yetki farki); gercek durumu sik sik yokla
+            SetTimer(Some(hwnd), ZAMAN_KILIT, 120, None);
+            let klavye = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
+            if let Err(e) = RegisterRawInputDevices(&[klavye], std::mem::size_of::<RAWINPUTDEVICE>() as u32) {
+                gunluk(&format!("klavye dinlenemiyor: {e}"));
+            }
+        }
         let sehir = UYG.with(|k| k.borrow().as_ref().and_then(|u| u.ayar.hava_konum.clone()));
-        hava::baslat(sehir, || haber(WM_HAVA));
+        weather::baslat(sehir, || haber(WM_HAVA));
         // Pano gecmisi icin: pano her degistiginde WM_CLIPBOARDUPDATE gelsin
         if let Err(e) = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd) {
             gunluk(&format!("pano dinlenemiyor: {e}"));
         }
 
         let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+        while GetMessageW(&mut m, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
             olaylari_isle();

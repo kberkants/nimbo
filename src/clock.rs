@@ -10,6 +10,24 @@ pub struct Zamanlayici {
     pub duran: Option<Duration>,
     /// Son kurulan sure (sifirlayinca buna doner)
     pub kurulan: Duration,
+    /// Pomodoro: (calisma mi, kacinci tur 1..=4); None = kapali
+    pub pomo: Option<(bool, u8)>,
+    /// Pomodoro ayari: calisma dk, mola dk, uzun mola dk, tur sayisi
+    pub cfg: PomoAyar,
+}
+
+#[derive(Clone, Copy)]
+pub struct PomoAyar {
+    pub calisma: u32,
+    pub mola: u32,
+    pub uzun: u32,
+    pub tur: u8,
+}
+
+impl Default for PomoAyar {
+    fn default() -> Self {
+        PomoAyar { calisma: 25, mola: 5, uzun: 15, tur: 4 }
+    }
 }
 
 impl Zamanlayici {
@@ -31,7 +49,28 @@ impl Zamanlayici {
     }
 
     /// Calisiyor ya da duraklatilmissa kurulan sureye doner; zaten bostaysa sureyi 00:00 yapar.
+    /// 25 dk calisma, 5 dk mola; 4 turda bir 15 dk uzun mola.
+    pub fn pomodoro_baslat(&mut self) {
+        self.pomo = Some((true, 1));
+        self.kur(Duration::from_secs(self.cfg.calisma.max(1) as u64 * 60));
+    }
+
+    /// Pomodoro'da sure dolunca siradaki evreyi baslatir; (calisma mi, tur, uzun mola mi) doner.
+    pub fn pomodoro_sonraki(&mut self) -> Option<(bool, u8, bool)> {
+        let (calisma, tur) = self.pomo?;
+        let (yeni, sure, uzun) = if calisma {
+            if tur >= self.cfg.tur.max(1) { ((false, tur), self.cfg.uzun, true) } else { ((false, tur), self.cfg.mola, false) }
+        } else {
+            ((true, if tur >= self.cfg.tur.max(1) { 1 } else { tur + 1 }), self.cfg.calisma, false)
+        };
+        let sure = sure.max(1) as u64;
+        self.pomo = Some(yeni);
+        self.kur(Duration::from_secs(sure * 60));
+        Some((yeni.0, yeni.1, uzun))
+    }
+
     pub fn sifirla(&mut self) {
+        self.pomo = None;
         if self.bitis.is_none() && self.duran.is_none() {
             self.kurulan = Duration::ZERO;
         }
@@ -133,8 +172,24 @@ pub fn simdi() -> Zaman {
         saat: z.wHour,
         dakika: z.wMinute,
         saniye: z.wSecond,
-        tarih: crate::dil::tarih(z.wDay as u32, z.wMonth as u32, z.wDayOfWeek as u32),
+        tarih: crate::i18n::tarih(z.wDay as u32, z.wMonth as u32, z.wDayOfWeek as u32),
     }
+}
+
+/// Saati ayara gore yazar: 24 saat "14:05:09" ya da 12 saat "2:05:09 PM".
+pub fn saat_yazi(z: &Zaman, on_iki: bool, saniye: bool) -> String {
+    let (s, ek) = if on_iki {
+        let h = z.saat % 12;
+        (if h == 0 { 12 } else { h }, if z.saat >= 12 { " PM" } else { " AM" })
+    } else {
+        (z.saat, "")
+    };
+    let mut y = if on_iki { format!("{}:{:02}", s, z.dakika) } else { format!("{:02}:{:02}", s, z.dakika) };
+    if saniye {
+        y.push_str(&format!(":{:02}", z.saniye));
+    }
+    y.push_str(ek);
+    y
 }
 
 pub fn ay_gun_sayisi(yil: i32, ay: u32) -> u32 {

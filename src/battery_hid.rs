@@ -3,9 +3,9 @@
 //! Okuma yontemleri HaloBattery'den (github.com/HeyOkay/HaloBattery, MIT lisansli) alindi:
 //! - Razer BlackShark V2 HyperSpeed: providers/blackshark_mtk.py
 //! - ATK / CompX fareler: providers/pulsar.py ve providers/compx.py
-//! Ikisi de 2026-12-11'de bu bilgisayardaki cihazlarda Python ile denendi ve cevap verdi.
+//! Ikisi de 2026-12-11'de test edilen cihazlarda Python ile denendi ve cevap verdi.
 //! Lenovo Legion M410'un yontemi Eart123/m410-battery-monitor'dan (MIT): fare pilini kendisi
-//! gonderiyor, sadece dinleniyor. Bu henuz bu bilgisayarda denenmedi.
+//! gonderiyor, sadece dinleniyor. Bu henuz test edilen cihazlarda denenmedi.
 //! Cihazlara sadece "pilin kac?" sorusu gider; ayar degistiren bir sey gonderilmez.
 //!
 //! MonsGeek M1 V5 VIA klavye yok: yazilimi (hangshengkeji/qmk_firmware, tri-mode dali,
@@ -21,6 +21,7 @@ use std::time::Duration;
 pub struct Okuma {
     pub seviye: u8,
     pub sarj: bool,
+    #[allow(dead_code)]
     pub mv: Option<u16>,
 }
 
@@ -39,6 +40,7 @@ pub struct Surucu {
     /// Kayitta kullanilan anahtar. Ayni cihazin kablo ve alici halleri ayni anahtari paylasir.
     pub id: &'static str,
     pub urun: &'static str,
+    #[allow(dead_code)]
     pub uretici: &'static str,
     /// battery-hub'in simge turu: headset, mouse, keyboard.
     pub tur: &'static str,
@@ -321,7 +323,7 @@ mod testler {
 
     #[test]
     fn compx_gercek_cevap() {
-        // 2026-12-11, bu bilgisayardaki ATK A9 SE'nin gercek cevabi.
+        // 2026-12-11, test edilen ATK A9 SE'nin gercek cevabi.
         let r = [
             0x08, 0x04, 0, 0, 0, 0x02, 0x32, 0x00, 0x0e, 0x9f, 0, 0, 0, 0, 0, 0, 0x68,
         ];

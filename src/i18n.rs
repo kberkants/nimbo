@@ -29,6 +29,11 @@ pub fn ayarla(kod: &str) {
     SECILI.store(i, Ordering::Relaxed);
 }
 
+/// Ondalik ayraci: Turkce, Ispanyolca, Fransizca virgul; digerleri nokta.
+pub fn ondalik(s: String) -> String {
+    if matches!(DILLER[su_an()].0, "tr" | "es" | "fr") { s.replace('.', ",") } else { s }
+}
+
 pub fn su_an() -> usize {
     SECILI.load(Ordering::Relaxed)
 }
@@ -143,6 +148,8 @@ const YAZILAR: &[[&str; 8]] = &[
     ["{ad} pili azaldı", "{ad} battery low", "{ad} 电量低", "{ad} की बैटरी कम है", "Batería baja: {ad}", "بطارية {ad} منخفضة", "Batterie faible : {ad}", "{ad}-এর ব্যাটারি কম"],
     ["{ad} pili bitmek üzere", "{ad} battery almost empty", "{ad} 电量即将耗尽", "{ad} की बैटरी लगभग खत्म", "Batería casi agotada: {ad}", "بطارية {ad} على وشك النفاد", "Batterie presque vide : {ad}", "{ad}-এর ব্যাটারি প্রায় শেষ"],
     ["Maç bitti: {ad} şarja tak", "Game over: charge {ad}", "游戏结束：给 {ad} 充电", "मैच खत्म: {ad} चार्ज करें", "Partida terminada: carga {ad}", "انتهت المباراة: اشحن {ad}", "Partie terminée : rechargez {ad}", "ম্যাচ শেষ: {ad} চার্জ দিন"],
+    ["Pil uyarılarında ses çal", "Play a sound for battery alerts", "电池提醒时播放声音", "बैटरी अलर्ट पर आवाज़ चलाएँ", "Reproducir un sonido en avisos de batería", "تشغيل صوت لتنبيهات البطارية", "Jouer un son pour les alertes de batterie", "ব্যাটারি সতর্কতায় শব্দ বাজান"],
+    ["Süre dolunca ses çal", "Play a sound when the timer ends", "计时结束时播放声音", "टाइमर खत्म होने पर आवाज़ चलाएँ", "Reproducir un sonido al terminar el temporizador", "تشغيل صوت عند انتهاء المؤقت", "Jouer un son à la fin du minuteur", "টাইমার শেষ হলে শব্দ বাজান"],
     ["Süre doldu", "Time's up", "时间到", "समय समाप्त", "Se acabó el tiempo", "انتهى الوقت", "Temps écoulé", "সময় শেষ"],
     // gorunus
     ["Zemin", "Background", "背景", "पृष्ठभूमि", "Fondo", "الخلفية", "Fond", "পটভূমি"],
@@ -170,6 +177,8 @@ const YAZILAR: &[[&str; 8]] = &[
     ["Panoda ara…", "Search clipboard…", "搜索剪贴板…", "क्लिपबोर्ड में खोजें…", "Buscar en el portapapeles…", "ابحث في الحافظة…", "Rechercher dans le presse-papiers…", "ক্লিপবোর্ডে খুঁজুন…"],
     ["Sonuç yok", "No results", "没有结果", "कोई परिणाम नहीं", "Sin resultados", "لا نتائج", "Aucun résultat", "কোনো ফলাফল নেই"],
     ["sabit", "pinned", "已固定", "पिन किया", "fijado", "مثبت", "épinglé", "পিন করা"],
+    ["Kopyalandı", "Copied", "已复制", "कॉपी हो गया", "Copiado", "تم النسخ", "Copié", "কপি হয়েছে"],
+    ["oturum", "session", "本次会话", "सत्र", "sesión", "الجلسة", "session", "সেশন"],
     ["şimdi", "now", "刚刚", "अभी", "ahora", "الآن", "maintenant", "এখন"],
     ["{n} dk", "{n} min", "{n} 分钟", "{n} मिनट", "{n} min", "{n} د", "{n} min", "{n} মিনিট"],
     ["{n} sa", "{n} h", "{n} 小时", "{n} घं", "{n} h", "{n} س", "{n} h", "{n} ঘণ্টা"],
@@ -184,6 +193,76 @@ const YAZILAR: &[[&str; 8]] = &[
     ["Hissedilen {h}° · Nem {n} · Rüzgâr {r} km/sa", "Feels like {h}° · Humidity {n} · Wind {r} km/h", "体感 {h}° · 湿度 {n} · 风速 {r} 公里/时", "महसूस {h}° · नमी {n} · हवा {r} किमी/घं", "Sensación {h}° · Humedad {n} · Viento {r} km/h", "الإحساس {h}° · الرطوبة {n} · الرياح {r} كم/س", "Ressenti {h}° · Humidité {n} · Vent {r} km/h", "অনুভূত {h}° · আর্দ্রতা {n} · বাতাস {r} কিমি/ঘ"],
     ["Şehir ara…", "Search for a city…", "搜索城市…", "शहर खोजें…", "Buscar una ciudad…", "ابحث عن مدينة…", "Rechercher une ville…", "শহর খুঁজুন…"],
     ["Şimdi", "Now", "现在", "अभी", "Ahora", "الآن", "Maintenant", "এখন"],
+    ["Ses değişince göster", "Show when volume changes", "音量变化时显示", "आवाज़ बदलने पर दिखाएँ", "Mostrar al cambiar el volumen", "إظهار عند تغيير الصوت", "Afficher quand le volume change", "ভলিউম বদলালে দেখান"],
+    ["Caps / Num Lock göster", "Show Caps / Num Lock", "显示 Caps / Num Lock", "Caps / Num Lock दिखाएँ", "Mostrar Bloq Mayús / Num", "إظهار Caps / Num Lock", "Afficher Verr. Maj / Num", "Caps / Num Lock দেখান"],
+    ["Ağ", "Network", "网络", "नेटवर्क", "Red", "الشبكة", "Réseau", "নেটওয়ার্ক"],
+    ["Bağlantı yok", "No connection", "无连接", "कनेक्शन नहीं", "Sin conexión", "لا يوجد اتصال", "Pas de connexion", "সংযোগ নেই"],
+    ["İnternet koptu", "Internet disconnected", "网络已断开", "इंटरनेट बंद हो गया", "Internet desconectado", "انقطع الإنترنت", "Internet coupé", "ইন্টারনেট বিচ্ছিন্ন"],
+    ["İnternet geri geldi", "Internet is back", "网络已恢复", "इंटरनेट वापस आया", "Internet de vuelta", "عاد الإنترنت", "Internet rétabli", "ইন্টারনেট ফিরেছে"],
+    ["İnternet kopunca / gelince haber ver", "Notify when internet drops / returns", "网络断开/恢复时通知", "इंटरनेट जाने/आने पर बताएँ", "Avisar si Internet se corta / vuelve", "إشعار عند انقطاع/عودة الإنترنت", "Prévenir si Internet coupe / revient", "ইন্টারনেট গেলে/এলে জানান"],
+    ["{n} sn", "{n} s", "{n} 秒", "{n} से", "{n} s", "{n} ث", "{n} s", "{n} সে"],
+    ["Sıcaklık Fahrenhayt (°F) olsun", "Temperature in Fahrenheit (°F)", "温度使用华氏度 (°F)", "तापमान फ़ारेनहाइट (°F) में", "Temperatura en Fahrenheit (°F)", "درجة الحرارة بالفهرنهايت (°F)", "Température en Fahrenheit (°F)", "তাপমাত্রা ফারেনহাইটে (°F)"],
+    ["Rüzgâr mil/saat (mph) olsun", "Wind in miles per hour (mph)", "风速使用英里/小时 (mph)", "हवा मील/घंटा (mph) में", "Viento en millas por hora (mph)", "الرياح بالميل/ساعة (mph)", "Vent en miles par heure (mph)", "বাতাস মাইল/ঘণ্টায় (mph)"],
+    ["12 saatlik gösterim (AM/PM)", "12-hour clock (AM/PM)", "12 小时制 (AM/PM)", "12 घंटे की घड़ी (AM/PM)", "Reloj de 12 horas (AM/PM)", "نظام 12 ساعة (AM/PM)", "Horloge 12 heures (AM/PM)", "১২ ঘণ্টার ঘড়ি (AM/PM)"],
+    ["Saniyeyi göster", "Show seconds", "显示秒", "सेकंड दिखाएँ", "Mostrar segundos", "إظهار الثواني", "Afficher les secondes", "সেকেন্ড দেখান"],
+    ["Pomodoro · {f} {n}/{t}", "Pomodoro · {f} {n}/{t}", "番茄钟 · {f} {n}/{t}", "पोमोडोरो · {f} {n}/{t}", "Pomodoro · {f} {n}/{t}", "بومودورو · {f} {n}/{t}", "Pomodoro · {f} {n}/{t}", "পোমোডোরো · {f} {n}/{t}"],
+    ["Çalışma", "Focus", "专注", "काम", "Trabajo", "تركيز", "Travail", "কাজ"],
+    ["Mola", "Break", "休息", "विराम", "Descanso", "استراحة", "Pause", "বিরতি"],
+    ["Uzun mola", "Long break", "长休息", "लंबा विराम", "Descanso largo", "استراحة طويلة", "Longue pause", "দীর্ঘ বিরতি"],
+    ["Çalışma zamanı", "Time to focus", "开始专注", "काम का समय", "A trabajar", "وقت التركيز", "Au travail", "কাজের সময়"],
+    ["Mola zamanı", "Break time", "休息时间", "विराम का समय", "Hora de descansar", "وقت الاستراحة", "C'est la pause", "বিরতির সময়"],
+    ["Mavi ışık filtresi", "Blue light filter", "蓝光过滤", "नीली रोशनी फ़िल्टर", "Filtro de luz azul", "مرشح الضوء الأزرق", "Filtre lumière bleue", "নীল আলো ফিল্টার"],
+    ["Mavi ışık filtresi ›", "Blue light filter ›", "蓝光过滤 ›", "नीली रोशनी फ़िल्टर ›", "Filtro de luz azul ›", "مرشح الضوء الأزرق ›", "Filtre lumière bleue ›", "নীল আলো ফিল্টার ›"],
+    ["‹ Parlaklık", "‹ Brightness", "‹ 亮度", "‹ चमक", "‹ Brillo", "‹ السطوع", "‹ Luminosité", "‹ উজ্জ্বলতা"],
+    ["Nimbo {v} çıktı", "Nimbo {v} is out", "Nimbo {v} 已发布", "Nimbo {v} आ गया", "Nimbo {v} ya está disponible", "صدر Nimbo {v}", "Nimbo {v} est disponible", "Nimbo {v} এসেছে"],
+    ["Nimbo'nun yeni sürümünü haber ver", "Notify me of new Nimbo versions", "有新版本时通知我", "नए Nimbo संस्करण की सूचना दें", "Avisar de nuevas versiones de Nimbo", "أبلغني بالإصدارات الجديدة من Nimbo", "Prévenir des nouvelles versions de Nimbo", "নতুন Nimbo সংস্করণের খবর দিন"],
+    ["Pomodoro çalışma (dk)", "Pomodoro focus (min)", "番茄钟专注 (分)", "पोमोडोरो काम (मिनट)", "Pomodoro trabajo (min)", "تركيز بومودورو (د)", "Pomodoro travail (min)", "পোমোডোরো কাজ (মিনিট)"],
+    ["Pomodoro mola (dk)", "Pomodoro break (min)", "番茄钟休息 (分)", "पोमोडोरो विराम (मिनट)", "Pomodoro descanso (min)", "استراحة بومودورو (د)", "Pomodoro pause (min)", "পোমোডোরো বিরতি (মিনিট)"],
+    ["Pomodoro uzun mola (dk)", "Pomodoro long break (min)", "番茄钟长休息 (分)", "पोमोडोरो लंबा विराम (मिनट)", "Pomodoro descanso largo (min)", "استراحة بومودورو الطويلة (د)", "Pomodoro longue pause (min)", "পোমোডোরো দীর্ঘ বিরতি (মিনিট)"],
+    ["Pomodoro tur sayısı", "Pomodoro rounds", "番茄钟轮数", "पोमोडोरो राउंड", "Rondas de Pomodoro", "جولات بومودورو", "Tours Pomodoro", "পোমোডোরো রাউন্ড"],
+    ["Sıcaklık", "Temperature", "温度", "तापमान", "Temperatura", "الحرارة", "Température", "তাপমাত্রা"],
+    ["Rüzgâr hızı", "Wind speed", "风速", "हवा की गति", "Velocidad del viento", "سرعة الرياح", "Vitesse du vent", "বাতাসের গতি"],
+    ["işlemci", "CPU", "处理器", "सीपीयू", "CPU", "المعالج", "CPU", "সিপিইউ"],
+    ["Güncelle · {v}", "Update · {v}", "更新 · {v}", "अपडेट · {v}", "Actualizar · {v}", "تحديث · {v}", "Mettre à jour · {v}", "আপডেট · {v}"],
+    ["İndiriliyor…", "Downloading…", "下载中…", "डाउनलोड हो रहा है…", "Descargando…", "جارٍ التنزيل…", "Téléchargement…", "ডাউনলোড হচ্ছে…"],
+    ["Güncellenemedi, tekrar dene", "Update failed, retry", "更新失败，请重试", "अपडेट विफल, फिर कोशिश करें", "Error al actualizar, reintenta", "فشل التحديث، أعد المحاولة", "Échec, réessayer", "আপডেট ব্যর্থ, আবার চেষ্টা করুন"],
+    ["Yeniden başlıyor…", "Restarting…", "正在重启…", "पुनः आरंभ हो रहा है…", "Reiniciando…", "جارٍ إعادة التشغيل…", "Redémarrage…", "পুনরায় চালু হচ্ছে…"],
+    ["Güncellemeleri denetle", "Check for updates", "检查更新", "अपडेट जांचें", "Buscar actualizaciones", "التحقق من التحديثات", "Rechercher des mises à jour", "আপডেট খুঁজুন"],
+    ["Denetleniyor…", "Checking…", "检查中…", "जांच हो रही है…", "Comprobando…", "جارٍ التحقق…", "Vérification…", "খোঁজা হচ্ছে…"],
+    ["Nimbo güncel", "Nimbo is up to date", "Nimbo 已是最新", "Nimbo अप-टू-डेट है", "Nimbo está al día", "Nimbo محدّث", "Nimbo est à jour", "Nimbo হালনাগাদ আছে"],
+    ["Denetlenemedi", "Could not check", "无法检查", "जांच नहीं हो सकी", "No se pudo comprobar", "تعذّر التحقق", "Vérification impossible", "খোঁজা যায়নি"],
+    ["Yeni sürüm: {v}", "New version: {v}", "新版本：{v}", "नया संस्करण: {v}", "Nueva versión: {v}", "إصدار جديد: {v}", "Nouvelle version : {v}", "নতুন সংস্করণ: {v}"],
+    ["GitHub sayfası", "GitHub page", "GitHub 页面", "GitHub पेज", "Página de GitHub", "صفحة GitHub", "Page GitHub", "GitHub পেজ"],
+    ["Dosya rafı", "File shelf", "文件架", "फ़ाइल शेल्फ़", "Estante de archivos", "رف الملفات", "Étagère de fichiers", "ফাইল শেল্ফ"],
+    ["Panoda resimler", "Images in clipboard", "剪贴板中的图片", "क्लिपबोर्ड में चित्र", "Imágenes en el portapapeles", "الصور في الحافظة", "Images dans le presse-papiers", "ক্লিপবোর্ডে ছবি"],
+    ["Bağlı cihazlar", "Connected devices", "已连接设备", "जुड़े उपकरण", "Dispositivos conectados", "الأجهزة المتصلة", "Appareils connectés", "সংযুক্ত ডিভাইস"],
+    ["Taranıyor…", "Scanning…", "正在扫描…", "स्कैन हो रहा है…", "Buscando…", "جارٍ البحث…", "Recherche…", "স্ক্যান হচ্ছে…"],
+    ["Cihaz tara", "Scan devices", "扫描设备", "उपकरण स्कैन करें", "Buscar dispositivos", "ابحث عن الأجهزة", "Rechercher des appareils", "ডিভাইস স্ক্যান করুন"],
+    ["Cihazlar Bluetooth, USB ve oyun kolu olarak aranır", "Looks for Bluetooth, USB and game controller devices", "搜索蓝牙、USB 和游戏手柄设备", "ब्लूटूथ, USB और गेम कंट्रोलर उपकरण खोजे जाते हैं", "Busca dispositivos Bluetooth, USB y mandos", "يبحث عن أجهزة بلوتوث وUSB ووحدات التحكم", "Recherche les appareils Bluetooth, USB et manettes", "ব্লুটুথ, USB ও গেম কন্ট্রোলার ডিভাইস খোঁজা হয়"],
+    ["Bırak, rafa girsin", "Drop to add to the shelf", "松开即可放入架子", "छोड़ें, शेल्फ़ में जुड़ जाएगा", "Suelta para añadir al estante", "أفلت لإضافته إلى الرف", "Relâchez pour l'ajouter à l'étagère", "ছাড়ুন, শেল্ফে যোগ হবে"],
+    ["Dosyayı adanın üstüne bırak, sonra istediğin yere sürükle", "Drop a file on the island, then drag it anywhere", "把文件拖到灵动岛上，之后可拖到任意位置", "फ़ाइल को आइलैंड पर छोड़ें, फिर कहीं भी खींचें", "Suelta un archivo en la isla y arrástralo donde quieras", "أفلت ملفًا على الجزيرة ثم اسحبه إلى أي مكان", "Déposez un fichier sur l'île, puis faites-le glisser où vous voulez", "ফাইল আইল্যান্ডে ছাড়ুন, তারপর যেখানে খুশি টেনে নিন"],
+    ["Raf · {n}", "Shelf · {n}", "架子 · {n}", "शेल्फ़ · {n}", "Estante · {n}", "الرف · {n}", "Étagère · {n}", "শেল্ফ · {n}"],
+    ["Resim {en}×{boy}", "Image {en}×{boy}", "图片 {en}×{boy}", "चित्र {en}×{boy}", "Imagen {en}×{boy}", "صورة {en}×{boy}", "Image {en}×{boy}", "ছবি {en}×{boy}"],
+    ["km/sa", "km/h", "km/h", "km/h", "km/h", "كم/س", "km/h", "কিমি/ঘ"],
+    ["Kamera ışığı", "Camera light", "摄像头指示灯", "कैमरा लाइट", "Luz de cámara", "ضوء الكاميرا", "Témoin caméra", "ক্যামেরা আলো"],
+    ["Mikrofon ışığı", "Microphone light", "麦克风指示灯", "माइक्रोफ़ोन लाइट", "Luz de micrófono", "ضوء الميكروفون", "Témoin micro", "মাইক্রোফোন আলো"],
+    ["Programa göre ışık", "Light per app", "按应用设置指示灯", "ऐप के अनुसार लाइट", "Luz por aplicación", "الضوء لكل تطبيق", "Témoin par appli", "অ্যাপ অনুযায়ী আলো"],
+    ["Kamera ya da mikrofon kullanan program henüz görülmedi", "No app has used the camera or microphone yet", "尚无应用使用摄像头或麦克风", "अभी तक किसी ऐप ने कैमरा या माइक्रोफ़ोन का उपयोग नहीं किया", "Ninguna aplicación ha usado aún la cámara o el micrófono", "لم يستخدم أي تطبيق الكاميرا أو الميكروفون بعد", "Aucune appli n’a encore utilisé la caméra ou le micro", "এখনও কোনো অ্যাপ ক্যামেরা বা মাইক্রোফোন ব্যবহার করেনি"],
+    ["Ses çıkaran program yok", "No app is playing sound", "没有应用在播放声音", "कोई ऐप आवाज़ नहीं चला रहा", "Ninguna aplicación reproduce sonido", "لا يوجد تطبيق يشغّل صوتًا", "Aucune appli ne joue de son", "কোনো অ্যাপ শব্দ চালাচ্ছে না"],
+    ["AÇIK", "ON", "开", "चालू", "SÍ", "تشغيل", "OUI", "চালু"],
+    ["KAPALI", "OFF", "关", "बंद", "NO", "إيقاف", "NON", "বন্ধ"],
+    ["Görünüm", "Look", "外观", "रूप", "Aspecto", "المظهر", "Apparence", "চেহারা"],
+    ["Genel", "General", "通用", "सामान्य", "General", "عام", "Général", "সাধারণ"],
+    ["Müzik kapalı", "Music is off", "音乐已关闭", "संगीत बंद है", "Música desactivada", "الموسيقى متوقفة", "Musique désactivée", "সংগীত বন্ধ"],
+    ["Hissedilen {h}° · Nem {n} · Rüzgâr {r} mph", "Feels like {h}° · Humidity {n} · Wind {r} mph", "体感 {h}° · 湿度 {n} · 风速 {r} 英里/时", "महसूस {h}° · नमी {n} · हवा {r} mph", "Sensación {h}° · Humedad {n} · Viento {r} mph", "الإحساس {h}° · الرطوبة {n} · الرياح {r} ميل/س", "Ressenti {h}° · Humidité {n} · Vent {r} mph", "অনুভূত {h}° · আর্দ্রতা {n} · বাতাস {r} mph"],
+    ["Konumumu bul", "Find my location", "查找我的位置", "मेरी लोकेशन खोजें", "Buscar mi ubicación", "ابحث عن موقعي", "Trouver ma position", "আমার অবস্থান খুঁজুন"],
+    ["Konumum", "My location", "我的位置", "मेरी लोकेशन", "Mi ubicación", "موقعي", "Ma position", "আমার অবস্থান"],
+    ["Konum izni kapalı: Windows Ayarlar > Gizlilik > Konum", "Location is off: Windows Settings > Privacy > Location", "位置权限已关闭：Windows 设置 > 隐私 > 位置", "लोकेशन बंद है: Windows सेटिंग्स > गोपनीयता > लोकेशन", "Ubicación desactivada: Configuración > Privacidad > Ubicación", "الموقع متوقف: الإعدادات > الخصوصية > الموقع", "Localisation désactivée : Paramètres > Confidentialité > Localisation", "অবস্থান বন্ধ: Windows সেটিংস > গোপনীয়তা > অবস্থান"],
+    ["Konum bulunamadı", "Couldn't find your location", "无法找到位置", "लोकेशन नहीं मिली", "No se encontró la ubicación", "تعذر العثور على الموقع", "Position introuvable", "অবস্থান পাওয়া যায়নি"],
+    ["Bugün", "Today", "今天", "आज", "Hoy", "اليوم", "Aujourd’hui", "আজ"],
+    ["1 sa", "1 h", "1 时", "1 घं", "1 h", "1 س", "1 h", "১ ঘ"],
+    ["4 sa", "4 h", "4 时", "4 घं", "4 h", "4 س", "4 h", "৪ ঘ"],
+    ["Gün#hava", "Day", "天", "दिन", "Día", "يوم", "Jour", "দিন"],
     ["Açık", "Clear", "晴", "साफ़", "Despejado", "صافٍ", "Dégagé", "পরিষ্কার"],
     ["Çoğunlukla açık", "Mostly clear", "大部晴朗", "ज़्यादातर साफ़", "Mayormente despejado", "صافٍ في الغالب", "Plutôt dégagé", "বেশিরভাগ পরিষ্কার"],
     ["Parçalı bulutlu", "Partly cloudy", "多云", "आंशिक बादल", "Parcialmente nublado", "غائم جزئيًا", "Partiellement nuageux", "আংশিক মেঘলা"],
@@ -210,7 +289,7 @@ const YAZILAR: &[[&str; 8]] = &[
     ["Ekran {n}", "Display {n}", "显示器 {n}", "डिस्प्ले {n}", "Pantalla {n}", "الشاشة {n}", "Écran {n}", "ডিসপ্লে {n}"],
     ["ana", "main", "主", "मुख्य", "principal", "الرئيسية", "principal", "প্রধান"],
     ["Düşük pil sınırı", "Low battery level", "低电量阈值", "कम बैटरी सीमा", "Nivel de batería baja", "حد البطارية المنخفضة", "Seuil de batterie faible", "কম ব্যাটারির সীমা"],
-    ["Pil yüzdelerini sağ altta göster", "Show battery levels in the taskbar", "在任务栏显示电量", "टास्कबार में बैटरी स्तर दिखाएँ", "Mostrar baterías en la barra de tareas", "إظهار مستويات البطارية في شريط المهام", "Afficher les batteries dans la barre des tâches", "টাস্কবারে ব্যাটারির মাত্রা দেখান"],
+    ["Pil yüzdelerini görev çubuğunda göster", "Show battery levels in the taskbar", "在任务栏显示电量", "टास्कबार में बैटरी स्तर दिखाएँ", "Mostrar baterías en la barra de tareas", "إظهار مستويات البطارية في شريط المهام", "Afficher les batteries dans la barre des tâches", "টাস্কবারে ব্যাটারির মাত্রা দেখান"],
     ["Pil bildirimleri", "Battery notifications", "电池通知", "बैटरी सूचनाएँ", "Avisos de batería", "إشعارات البطارية", "Notifications de batterie", "ব্যাটারি বিজ্ঞপ্তি"],
     ["Şarkı değişince göster", "Show when the song changes", "切歌时显示", "गाना बदलने पर दिखाएँ", "Mostrar al cambiar de canción", "إظهار عند تغيير الأغنية", "Afficher au changement de titre", "গান বদলালে দেখান"],
     ["Boştayken simge", "Icon when idle", "空闲时显示图标", "निष्क्रिय होने पर आइकन", "Icono en reposo", "أيقونة عند الخمول", "Icône au repos", "নিষ্ক্রিয় অবস্থায় আইকন"],
@@ -242,7 +321,7 @@ mod testler {
     #[test]
     fn yer_tutucular_her_dilde_var() {
         for s in YAZILAR {
-            for k in ["{ad}", "{n}", "{s}", "{h}", "{r}"] {
+            for k in ["{ad}", "{n}", "{s}", "{h}", "{r}", "{v}", "{f}", "{t}", "{en}", "{boy}"] {
                 if s[0].contains(k) {
                     for (i, c) in s.iter().enumerate() {
                         assert!(c.contains(k), "{} sutun {i}: {k} yok", s[0]);

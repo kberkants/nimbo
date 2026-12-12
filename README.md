@@ -1,4 +1,4 @@
-<p align="center"><img src="simgeler/nimbo-256.png" width="128" alt="Nimbo"></p>
+<p align="center"><img src="icons/nimbo-256.png" width="128" alt="Nimbo"></p>
 
 <h1 align="center">Nimbo</h1>
 
@@ -7,9 +7,9 @@ Music, volume, brightness, device batteries, clipboard, timer, weather and syste
 
 <p align="center"><a href="https://github.com/kberkants/nimbo/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
 
-<p align="center"><b>~12 MB RAM</b> &nbsp;·&nbsp; <b>~0.1% CPU</b> while playing music &nbsp;·&nbsp; <b>1 MB</b> exe &nbsp;·&nbsp; no installer, no Electron, no WebView</p>
+<p align="center"><b>~12 MB RAM</b> &nbsp;·&nbsp; <b>~0.1% CPU</b> while playing music &nbsp;·&nbsp; <b>1.5 MB</b> exe &nbsp;·&nbsp; no installer, no Electron, no WebView</p>
 
-<p align="center"><img src="docs/muzik.png" width="640" alt="Nimbo showing the music tab"></p>
+<p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, clock, weather and system tabs"></p>
 
 ---
 
@@ -19,7 +19,7 @@ Nimbo lives as a tiny strip at the top center of your screen. Hover it and it sm
 
 <p align="center"><img src="docs/kisa.png" width="420" alt="Folded island as a mini player"></p>
 
-It is a single ~1 MB exe with no installer, no background services and no browser engine, written in Rust on top of plain Win32 and Direct2D.
+It is a single ~1.5 MB exe with no installer, no background services and no browser engine, written in Rust on top of plain Win32 and Direct2D.
 
 | | Nimbo |
 | --- | --- |
@@ -27,7 +27,7 @@ It is a single ~1 MB exe with no installer, no background services and no browse
 | CPU | about **0.1%** with the mini player and waveform running, close to 0% when idle |
 | Download size | under 1 MB zipped |
 
-<sub>Measured on Windows 11 with a Ryzen 7 5800X.</sub>
+<sub>Measured on Windows 11.</sub>
 
 ## Features
 
@@ -51,7 +51,7 @@ It is a single ~1 MB exe with no installer, no background services and no browse
 - Game controllers through Windows (Xbox and compatible).
 - Laptop battery.
 - Direct readers for some wireless receivers that Windows can't read: Razer BlackShark V2 HyperSpeed, ATK A9 SE, Lenovo Legion M410.
-- Alerts when a device connects, starts charging, is full, gets low or critical. Optional reminder to charge low devices when you finish a game.
+- Alerts when a device connects, is full, gets low or critical. Optional reminder to charge low devices when you finish a game.
 - Optional per-device battery icons in the taskbar tray.
 
 ### Clipboard
@@ -109,9 +109,9 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ## Privacy
 
-- No account, no telemetry, no analytics, no auto-update calls.
-- The only network requests go to [Open-Meteo](https://open-meteo.com) for weather and city search; they contain the chosen city's coordinates and nothing else.
-- Clipboard history is kept in memory; only pinned items are written to disk.
+- No account, no telemetry, no analytics.
+- The only network requests go to [Open-Meteo](https://open-meteo.com) for weather and city search (the chosen city's coordinates and nothing else), and, only when you press "Find my location", to api.bigdatacloud.net to turn your coordinates into a city name; and to GitHub to check for a new Nimbo release. The update check can be turned off in the System tab settings; an update is only installed when you click it, and its SHA-256 checksum is verified first.
+- Clipboard text history is kept in memory; only pinned items are written to disk. Copied images are saved as temporary files in `veri\pano-resimler` (the last few; turn this off in the clipboard settings).
 - Everything is stored next to the program in `veri\`.
 
 ## Build from source
@@ -122,15 +122,15 @@ Requirements: [Rust](https://rustup.rs) 1.85 or newer. The Windows SDK is option
 git clone https://github.com/kberkants/nimbo
 cd nimbo
 cargo build --release
-powershell -File kur.ps1            # copies the exe to program\ and adds a Start menu shortcut
-powershell -File kur.ps1 -Baslangic # same, and start with Windows
+powershell -File install.ps1            # copies the exe to program\ and adds a Start menu shortcut
+powershell -File install.ps1 -Baslangic # same, and start with Windows
 ```
 
-The source code and its comments are in Turkish. Adding a new wireless receiver means adding one entry to `src/cihazlar.rs`.
+The source code comments are in Turkish; file names are in English. Adding a new wireless receiver means adding one entry to `src/battery_hid.rs`.
 
 ## Credits
 
-- Battery icons: [Battery Hub](simgeler/LISANS-battery-hub.txt) (MIT)
+- Battery icons: [Battery Hub](icons/LICENSE-battery-hub.txt) (MIT)
 - CPU temperature method based on LibreHardwareMonitor; module from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1+)
 - Weather data: [Open-Meteo](https://open-meteo.com)
 
