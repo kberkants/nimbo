@@ -148,6 +148,8 @@ pub struct Gorunus {
     /// None: kapaktan al
     pub vurgu: Option<u32>,
     pub acik_kalsin: bool,
+    /// Ada boyutu yuzde (75-150)
+    pub boyut: u8,
 }
 
 pub fn cihaz_simgesi(tur: &str) -> char {
@@ -291,6 +293,7 @@ enum Eylem {
     AyarAc,
     AcikKalsin,
     ZeminSaydam,
+    AdaBoyut,
     YaziSaydam,
     /// Renk secicide hangi renk ayarlaniyor: 0 zemin, 1 yazi, 2 vurgu
     Hedef(u8),
@@ -327,6 +330,7 @@ enum Eylem {
     KaynakSec(usize),
     /// Hava: Windows konumundan yeri bul
     KonumBul,
+    HavaYenile,
 }
 
 pub struct Ekran {
@@ -470,6 +474,8 @@ pub struct Ada {
     pub sekme: Sekme,
     gorunen_sekmeler: Vec<Sekme>,
     pub gorunus: Gorunus,
+    /// Windows acik temayi izleme acik ve Windows acik temada
+    pub tema_acik: bool,
     /// Gorunus ayari degisti: ana dongu kaydetsin
     pub gorunus_degisti: bool,
     ayar_acik: bool,
@@ -677,7 +683,9 @@ impl Ada {
                     yazi_saydam: 100,
                     vurgu: None,
                     acik_kalsin: false,
+                    boyut: 100,
                 },
+                tema_acik: false,
                 gorunus_degisti: false,
                 ayar_acik: false,
                 pano_kopyalanan: None,
@@ -759,7 +767,16 @@ impl Ada {
             yazi_saydam: ayar.yazi_saydamlik.clamp(40, 100),
             vurgu: ayar.vurgu,
             acik_kalsin: ayar.acik_kalsin,
+            boyut: ayar.ada_boyut.clamp(75, 150),
         };
+        self.tema_acik = ayar.tema_izle && crate::settings::windows_acik_tema();
+        if self.tema_acik {
+            // Windows acik temadayken: acik zemin, koyu yazi (kayitli renkler degismez)
+            self.gorunus.zemin_renk = 0xf2f2f5;
+            self.gorunus.yazi_renk = 0x1c1c20;
+            self.gorunus.zemin_saydam = 96;
+            self.gorunus.yazi_saydam = 100;
+        }
         self.gorunen_sekmeler = Sekme::HEPSI
             .into_iter()
             .filter(|s| !ayar.gizli_sekmeler.iter().any(|g| g == s.kimlik()))
@@ -792,7 +809,7 @@ impl Ada {
         }
         let dpi_olcek = dx as f32 / 96.0;
         // 2K (1440) ekranda eski boyut; baska cozunurlukte ayni oranla kucuk/buyuk (1080p: 0.75x).
-        let ek = ((e.alan.bottom - e.alan.top) as f32 / dpi_olcek / 1440.0).clamp(0.6, 1.6);
+        let ek = ((e.alan.bottom - e.alan.top) as f32 / dpi_olcek / 1440.0).clamp(0.6, 1.6) * (ayar.ada_boyut.clamp(75, 150) as f32 / 100.0);
         let olcek = dpi_olcek * ek;
         let pg = (PEN_G * olcek).ceil() as i32;
         let py = (PEN_Y * olcek).ceil() as i32;

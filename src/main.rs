@@ -237,13 +237,21 @@ impl Uygulama {
         self.ada.gorunus_degisti = false;
         let g = self.ada.gorunus;
         let a = &mut self.ayar;
-        a.zemin_renk = g.zemin_renk;
-        a.saydamlik = g.zemin_saydam;
-        a.yazi_renk = g.yazi_renk;
-        a.yazi_saydamlik = g.yazi_saydam;
+        // acik Windows temasinda renkler gecici: kayitli renkleri bozma
+        if !self.ada.tema_acik {
+            a.zemin_renk = g.zemin_renk;
+            a.saydamlik = g.zemin_saydam;
+            a.yazi_renk = g.yazi_renk;
+            a.yazi_saydamlik = g.yazi_saydam;
+        }
         a.vurgu = g.vurgu;
         a.acik_kalsin = g.acik_kalsin;
+        let boyut_degisti = a.ada_boyut != g.boyut;
+        a.ada_boyut = g.boyut;
         self.ayar.kaydet();
+        if boyut_degisti {
+            self.ada.yerlestir(&self.ayar);
+        }
         self.tepsi.isaretleri_esitle(&self.ayar, &island::ekranlar());
         self.ada.guncelle(&self.ayar);
     }
@@ -263,6 +271,11 @@ impl Uygulama {
         match id {
             "goster" => {
                 self.ada.bes_saniye_goster(&self.ayar);
+                return;
+            }
+            "gorunum_ayar" if cfg!(feature = "deneme") => {
+                self.ada.gorunum_ac();
+                self.ada.goster(20, &self.ayar);
                 return;
             }
             "genel_ayar" => {
@@ -318,6 +331,10 @@ impl Uygulama {
                 if a.pil_ses {
                     sounds::cal(sounds::Ses::Azaldi);
                 }
+            }
+            "tema_izle" => {
+                a.tema_izle = !a.tema_izle;
+                self.ada.ayar_uygula(&self.ayar);
             }
             "hava_f" => a.hava_f = !a.hava_f,
             "hava_mph" => a.hava_mph = !a.hava_mph,
@@ -621,6 +638,10 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_SETTINGCHANGE => ile(|u| {
             if u.tepsi.tema_degisti() {
                 u.simgeleri_guncelle();
+            }
+            if u.ayar.tema_izle {
+                u.ada.ayar_uygula(&u.ayar);
+                u.ada.ciz();
             }
         }),
         WM_POWERBROADCAST => {

@@ -365,6 +365,7 @@ impl Ada {
         let oran = ((x - r.left) / (r.right - r.left).max(1.0)).clamp(0.0, 1.0);
         let dikey = ((y - r.top) / (r.bottom - r.top).max(1.0)).clamp(0.0, 1.0);
         match e {
+            Eylem::AdaBoyut => self.gorunus.boyut = ((75.0 + oran * 75.0) / 5.0).round() as u8 * 5,
             Eylem::ZeminSaydam => self.gorunus.zemin_saydam = (30.0 + oran * 70.0).round() as u8,
             Eylem::YaziSaydam => self.gorunus.yazi_saydam = (40.0 + oran * 60.0).round() as u8,
             Eylem::Sv => self.renk_koy(hsv_rgb(self.ton, oran, 1.0 - dikey)),
@@ -469,7 +470,7 @@ impl Ada {
             }
             return;
         }
-        if let Some(&(r, e)) = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::ZeminSaydam | Eylem::YaziSaydam | Eylem::Sv | Eylem::Ton | Eylem::Ilerleme | Eylem::SesCubugu | Eylem::UygSes(_) | Eylem::Parlaklik(_))) {
+        if let Some(&(r, e)) = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::YaziSaydam | Eylem::Sv | Eylem::Ton | Eylem::Ilerleme | Eylem::SesCubugu | Eylem::UygSes(_) | Eylem::Parlaklik(_))) {
             self.surukle = Some((r, e));
             self.kaydirici(r, e, x, y);
             unsafe {
@@ -587,7 +588,7 @@ impl Ada {
                         self.istek = Some(format!("mavi:{cihaz}:{v}"));
                     }
                 }
-            } else if matches!(e, Eylem::ZeminSaydam | Eylem::YaziSaydam | Eylem::Sv | Eylem::Ton) {
+            } else if matches!(e, Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::YaziSaydam | Eylem::Sv | Eylem::Ton) {
                 // ses / parlaklik kaydiricilari ayar dosyasini degistirmez
                 self.gorunus_degisti = true;
             }
@@ -677,6 +678,7 @@ impl Ada {
                 }
             }
             Eylem::KaynakSec(i) => self.kaynaga_gec(i, 0.0),
+            Eylem::HavaYenile => weather::yenile(),
             Eylem::KonumBul => {
                 if !self.konum_araniyor {
                     self.konum_araniyor = true;
@@ -798,7 +800,7 @@ impl Ada {
                 self.gorunus.acik_kalsin = !self.gorunus.acik_kalsin;
                 self.gorunus_degisti = true;
             }
-            Eylem::ZeminSaydam | Eylem::YaziSaydam => {}
+            Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::YaziSaydam => {}
             Eylem::Hedef(h) => self.hedef_sec(h),
             Eylem::SaatKarti => {
                 self.takvim = match self.takvim {

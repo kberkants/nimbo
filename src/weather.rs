@@ -355,6 +355,17 @@ pub fn sehir_sec(sehir: Option<Konum>) {
     }
 }
 
+/// Su an izlenen sehir ("Yenile" dugmesi icin)
+static GECERLI: Mutex<Option<Konum>> = Mutex::new(None);
+
+/// Hava bilgisini hemen yeniden iste (15 dk beklemeden).
+pub fn yenile() {
+    let k = kilit(&GECERLI).clone();
+    if k.is_some() {
+        sehir_sec(k);
+    }
+}
+
 pub fn baslat(ilk_sehir: Option<Konum>, haber: fn()) {
     let (tx, rx) = mpsc::channel::<Option<Konum>>();
     *kilit(&KANAL) = Some(tx);
@@ -366,6 +377,7 @@ pub fn baslat(ilk_sehir: Option<Konum>, haber: fn()) {
             let mut sehir = ilk_sehir;
             let mut hatali = 0u32;
             loop {
+                *kilit(&GECERLI) = sehir.clone();
                 if let Some(k) = sehir.as_ref() {
                     match getir(k) {
                         Ok(h) => {

@@ -66,6 +66,16 @@ impl Ada {
             let t = if self.hava_sehir.is_some() { crate::i18n::m("Hava bilgisi alınıyor…") } else { crate::i18n::m("Şehir seçmek için tıkla") };
             unsafe { self.ortada_yazi(rt, f, S_BULUT, t, cx, cg, y0, a) };
             self.bolgeler.push((dikdortgen(cx, y0, cg, 104.0), Eylem::SehirAra));
+            if self.hava_sehir.is_some() {
+                // sunucuya ulasilamiyorsa elle tekrar dene
+                let yr = dikdortgen(cx + cg / 2.0 - 13.0, y0 + 112.0, 26.0, 26.0);
+                let ust = self.ustunde(&yr);
+                unsafe {
+                    self.kutu(rt, f, yr, 13.0, BEYAZ, if ust { 0.14 } else { 0.07 } * a);
+                    self.simge(rt, f, '\u{E72C}', &self.b.dugme, yr, if ust { BEYAZ } else { IKINCIL }, a);
+                }
+                self.bolgeler.push((yr, Eylem::HavaYenile));
+            }
             if self.hava_sehir.is_none() {
                 let yazi = crate::i18n::m("Konumumu bul");
                 let g = self.olc(yazi, &self.b.kucuk) + 40.0;
@@ -98,6 +108,11 @@ impl Ada {
             self.kutu(rt, f, kb, 12.0, if self.konum_araniyor { self.vurgu() } else { BEYAZ }, if self.konum_araniyor { 0.3 } else if ust { 0.14 } else { 0.07 } * a);
             self.simge(rt, f, '\u{E81D}', &self.b.dugme, kb, if self.konum_araniyor || ust { BEYAZ } else { IKINCIL }, a);
             self.bolgeler.push((kb, Eylem::KonumBul));
+            let yr = dikdortgen(kb.left + 28.0, y0 - 2.0, 24.0, 24.0);
+            let yust = self.ustunde(&yr);
+            self.kutu(rt, f, yr, 12.0, BEYAZ, if yust { 0.14 } else { 0.07 } * a);
+            self.simge(rt, f, '\u{E72C}', &self.b.dugme, yr, if yust { BEYAZ } else { IKINCIL }, a);
+            self.bolgeler.push((yr, Eylem::HavaYenile));
             let (gs, gr) = Self::gok_simge(weather::gok(hv.kod, hv.gunduz));
             let derece = format!("{}°", d(hv.sicaklik).round());
             self.yazi(rt, f, &derece, &self.b.sicaklik, dikdortgen(cx, y0 + 22.0, 120.0, 56.0), BEYAZ, a);

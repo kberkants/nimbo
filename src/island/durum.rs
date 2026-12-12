@@ -217,6 +217,13 @@ impl Ada {
         self.genel_sayfa = true;
     }
 
+    /// Gorunum sayfasini ac (deneme kapisi icin).
+    #[allow(dead_code)]
+    pub fn gorunum_ac(&mut self) {
+        self.ayar_acik = true;
+        self.genel_sayfa = false;
+    }
+
     /// Sekmeyi disaridan degistir (deneme kapisi icin).
     #[allow(dead_code)]
     pub fn sekme_sec(&mut self, s: Sekme) {

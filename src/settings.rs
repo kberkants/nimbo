@@ -64,6 +64,10 @@ pub struct Ayarlar {
     pub ses_gostergesi: bool,
     /// Caps Lock / Num Lock basinca kisa gosterge
     pub kilit_gostergesi: bool,
+    /// Ada boyutu yuzde (75-150); 100 = ekrana gore otomatik boyut
+    pub ada_boyut: u8,
+    /// Windows acik temadayken ada acik renkli olsun
+    pub tema_izle: bool,
     /// Internet kopunca / gelince bildirim
     pub ag_bildirim: bool,
     /// Kamera / mikrofon kullanilirken isik
@@ -141,6 +145,8 @@ impl Default for Ayarlar {
             zaman_ses: true,
             ses_gostergesi: true,
             kilit_gostergesi: true,
+            ada_boyut: 100,
+            tema_izle: false,
             ag_bildirim: true,
             kamera_isigi: true,
             mik_isigi: true,
@@ -332,6 +338,11 @@ pub fn kayit_dword_oku(k: HKEY, ad: &str) -> Option<u32> {
         RegQueryValueExW(k, PCWSTR(ad.as_ptr()), None, None, Some(&mut v as *mut u32 as *mut u8), Some(&mut boyut))
     };
     if r.is_ok() { Some(v) } else { None }
+}
+
+/// Windows acik temada mi (uygulamalar icin)?
+pub fn windows_acik_tema() -> bool {
+    kayit_dword_oku_yol(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") == Some(1)
 }
 
 pub fn kayit_dword_oku_yol(yol: &str, ad: &str) -> Option<u32> {

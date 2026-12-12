@@ -84,6 +84,8 @@ impl Ada {
     }
 
     pub(super) unsafe fn kutu(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, r: D2D_RECT_F, yaricap: f32, c: u32, a: f32) {
+        // acik Windows temasinda beyaz parlama katmanlari koyu olur
+        let c = if self.tema_acik && c == BEYAZ { self.gorunus.yazi_renk } else { c };
         unsafe {
             f.SetColor(&renk(c, a));
             rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: yaricap, radiusY: yaricap }, f);

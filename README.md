@@ -116,6 +116,9 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the strength in `mavi_oto_guc`. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (click one to move it 30 minutes).
 - "Write device list to file" (tray menu) saves every connected HID device's VID/PID/usage to `data\hid-devices.json`, useful for asking for battery support for a new device.
 - Change background, text and accent colors and the transparency (Settings > Look).
+- Island size slider (75–150%, Settings > Look) on top of the automatic per-screen size.
+- Optional "Follow Windows theme" (Settings > General): light island when Windows apps use the light theme. Your own colors are kept and come back when it is off.
+- Weather tab has a refresh button next to the "find my location" button.
 - Every tab can be hidden, every feature can be turned off; settings that belong to a tab live inside that tab.
 - 8 languages: English, Türkçe, 中文, हिन्दी, Español, العربية, Français, বাংলা. Follows the Windows language by default.
 - Starts with Windows if you want (Settings > General).

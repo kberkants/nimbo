@@ -112,6 +112,7 @@ impl Ada {
             ("oyun", "Oyunda gizle"),
             ("baslangic", "Başlangıçta çalış"),
             ("rahatsiz", "Rahatsız etme"),
+            ("tema_izle", "Windows temasını izle"),
         ];
         unsafe {
             self.secenek_ciz(rt, f, cx, sol, y0 - 2.0, 24.0, liste, a);
@@ -216,6 +217,7 @@ impl Ada {
                     "oyun" => ay.oyunda_gizle,
                     "baslangic" => ay.baslangicta,
                     "rahatsiz" => ay.rahatsiz,
+                    "tema_izle" => ay.tema_izle,
                     "pano_sure_ac" => ay.pano_sure_acik,
                     "pano_resim" => ay.pano_resim,
                     "ag_bildirim" => ay.ag_bildirim,
@@ -347,6 +349,10 @@ impl Ada {
                 rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: nr, radiusX: 9.0, radiusY: 9.0 }, f, 1.0, None::<&ID2D1StrokeStyle>);
                 self.bolgeler.push((r, Eylem::Hedef(i as u8)));
             }
+
+            // boyut kaydiricisi (sol sutunun altinda)
+            self.yazi(rt, f, crate::i18n::m("Boyut"), &self.b.minik, dikdortgen(cx + 2.0, y0 + 122.0, 44.0, 24.0), IKINCIL, a);
+            self.kaydirici_ciz(rt, f, cx + 46.0, y0 + 122.0, 56.0, (g.boyut as f32 - 75.0) / 75.0, g.boyut, a, Eylem::AdaBoyut);
 
             // --- orta: renk alani + ton cubugu ---
             let renk_su_an = self.hedef_rengi();
