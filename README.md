@@ -30,7 +30,8 @@ Nimbo lives as a tiny strip at the top center of your screen. Hover it and it sm
 
 1. Download `Nimbo-x.y.z-windows-x64.zip` from [Releases](https://github.com/kberkants/nimbo/releases/latest).
 2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
-3. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
+3. On the first run a small setup window asks three things: desktop shortcut, start with Windows, show in the Start menu. All of them can be changed later from the tray menu; "Cancel setup" closes Nimbo without saving anything.
+4. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
 
 No installer and no admin rights are needed. Settings are kept in a `data` folder next to the exe, so the whole folder is portable. 
 
