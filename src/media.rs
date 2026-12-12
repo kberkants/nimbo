@@ -123,7 +123,10 @@ fn oturumlar(y: &Yonetici) -> Vec<(String, Oturum)> {
 
 /// Gosterilecek oturum: secilen varsa o, yoksa Windows'un simdiki oturumu.
 fn secili_oturum(y: &Yonetici) -> Option<(String, Oturum)> {
-    let liste = oturumlar(y);
+    secili_oturum_listeden(y, &oturumlar(y))
+}
+
+fn secili_oturum_listeden(y: &Yonetici, liste: &[(String, Oturum)]) -> Option<(String, Oturum)> {
     let secili = kilit(&SECILI).clone();
     if let Some(id) = secili {
         if let Some(x) = liste.iter().find(|(i, _)| *i == id) {
@@ -170,6 +173,7 @@ pub fn baslat(haber: fn()) {
                         yonetici = Yonetici::RequestAsync().and_then(|o| o.join()).ok();
                     }
                     // kaynak listesi; yeni calmaya baslayan bir kaynak olursa ona gec
+                    let mut oturum_secili: Option<Oturum> = None;
                     if let Some(y) = yonetici.as_ref() {
                         let liste = oturumlar(y);
                         let onceki = kilit(&KAYNAKLAR).clone();
@@ -178,7 +182,9 @@ pub fn baslat(haber: fn()) {
                                 *kilit(&SECILI) = Some(id.clone());
                             }
                         }
-                        let secili = secili_oturum(y).map(|x| x.0);
+                        let secili = secili_oturum_listeden(y, &liste);
+                        oturum_secili = secili.as_ref().map(|x| x.1.clone());
+                        let secili = secili.map(|x| x.0);
                         let yeni: Vec<Kaynak> = liste
                             .iter()
                             .map(|(id, o)| Kaynak {
@@ -193,9 +199,11 @@ pub fn baslat(haber: fn()) {
                             haber();
                         }
                     }
-                    let oturum = yonetici.as_ref().and_then(secili_oturum).map(|x| x.1);
-                    let mut yeni = oturum.as_ref().and_then(oku);
-                    if let (Some(s), Some(o)) = (yeni.as_mut(), oturum.as_ref()) {
+                    let oturum = oturum_secili;
+                    // medya ozellikleri bir kez alinir (sarki + kapak ayni nesneden)
+                    let ozellik = oturum.as_ref().and_then(|o| o.TryGetMediaPropertiesAsync().and_then(|a| a.join()).ok());
+                    let mut yeni = oturum.as_ref().zip(ozellik.as_ref()).and_then(|(o, p)| oku(o, p));
+                    if let Some(s) = yeni.as_mut() {
                         let anahtar = format!("{}\u{1}{}", s.baslik, s.sanatci);
                         if anahtar != kapak_anahtar {
                             kapak_anahtar = anahtar;
@@ -205,7 +213,7 @@ pub fn baslat(haber: fn()) {
                         // kapak bazen sarki adindan biraz sonra gelir: birkac kez dene
                         if kapak.is_none() && kapak_deneme < 4 {
                             kapak_deneme += 1;
-                            kapak = wic.as_ref().and_then(|w| kapak_oku(o, w)).map(Arc::new);
+                            kapak = wic.as_ref().zip(ozellik.as_ref()).and_then(|(w, p)| kapak_oku(p, w)).map(Arc::new);
                         }
                         s.kapak = kapak.clone();
                     }
@@ -296,13 +304,12 @@ fn kaynak_adi(id: &str) -> String {
     }
 }
 
-fn oku(o: &Oturum) -> Option<Sarki> {
+fn oku(o: &Oturum, p: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<Sarki> {
     let caliyor = o
         .GetPlaybackInfo()
         .and_then(|b| b.PlaybackStatus())
         .map(|d| d == Calma::Playing)
         .unwrap_or(false);
-    let p = o.TryGetMediaPropertiesAsync().and_then(|a| a.join()).ok()?;
     let baslik = p.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
     let sanatci = p.Artist().map(|s| s.to_string_lossy()).unwrap_or_default();
     if baslik.is_empty() && sanatci.is_empty() {
@@ -344,8 +351,7 @@ fn oku(o: &Oturum) -> Option<Sarki> {
 }
 
 /// Kapak resmini okur, ortadan kare kirpip KAPAK_BOY'a kucultur.
-fn kapak_oku(o: &Oturum, wic: &IWICImagingFactory) -> Option<Kapak> {
-    let p = o.TryGetMediaPropertiesAsync().and_then(|a| a.join()).ok()?;
+fn kapak_oku(p: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties, wic: &IWICImagingFactory) -> Option<Kapak> {
     let ref_ = p.Thumbnail().ok()?;
     let akis = ref_.OpenReadAsync().and_then(|a| a.join()).ok()?;
     let boy = akis.Size().ok()? as u32;
