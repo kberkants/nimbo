@@ -289,18 +289,10 @@ impl Uygulama {
                 }
                 return;
             }
-            "masaustu" => {
-                a.masaustu_kisayol = !a.masaustu_kisayol;
-                uninstall::masaustu_kisayolu(a.masaustu_kisayol);
-            }
             "kaldir" => {
                 // onay penceresi kendi mesaj dongusunu acar: uygulama kilidi birakildiktan sonra, ayri bir mesajla acilir
                 haber(WM_KALDIR);
                 return;
-            }
-            "liste" => {
-                a.uygulama_listesi = !a.uygulama_listesi;
-                uninstall::liste_kaydi(a.uygulama_listesi);
             }
             "cik" => {
                 blue_light::sifirla();
