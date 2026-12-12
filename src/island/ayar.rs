@@ -1,0 +1,411 @@
+//! Ayar sayfalari: sekme secenekleri, pomodoro, hava, genel ve ana ayar cizimi, ortak ayar parcalari.
+
+use super::*;
+
+impl Ada {
+    /// Bu sekmenin ayarlari: (menu komutu, yazi). "sinir" ozel: sinir secici.
+    pub(super) fn sekme_secenekleri(&self) -> Vec<(&'static str, &'static str)> {
+        match self.sekme {
+            Sekme::Muzik => vec![("muzik", "Müzik"), ("sarki", "Şarkı değişince göster")],
+            Sekme::Ses => vec![("ses_gosterge", "Ses değişince göster")],
+            Sekme::Pano => {
+                let mut l = vec![("pano_resim", "Panoda resimler"), ("pano_sure_ac", "Geçmişi kendiliğinden sil")];
+                // sure ayari sadece ozellik aciksa gorunur
+                if self.ayar_kopya.as_ref().is_some_and(|a| a.pano_sure_acik) {
+                    l.push(("pano_sure_zaman", "Silme süresi"));
+                }
+                l
+            }
+            Sekme::Pil => vec![
+                ("bildirim", "Pil bildirimleri"),
+                ("sinir", "Düşük pil sınırı"),
+                ("hatirlat", "Maç bitince şarj hatırlat"),
+                ("pil_ses", "Pil uyarılarında ses çal"),
+            ],
+            Sekme::Sistem => vec![("ag_bildirim", "İnternet kopunca / gelince haber ver"), ("guncelleme_bildirim", "Nimbo'nun yeni sürümünü haber ver")],
+            Sekme::Hava => vec![("hava_f", "Sıcaklık"), ("hava_mph", "Rüzgâr hızı")],
+            Sekme::Saat => vec![("saat_12", "12 saatlik gösterim (AM/PM)"), ("saat_saniye", "Saniyeyi göster"), ("zaman_oyun", "Süre dolunca oyunda da göster"), ("zaman_ses", "Süre dolunca ses çal")],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Sekme ayarlari: her satirda yazi ve sagda acik/kapali anahtari.
+    pub(super) unsafe fn sekme_ayar_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
+        let liste = self.sekme_secenekleri();
+        match self.sekme {
+            Sekme::Saat => unsafe {
+                let sol = cg / 2.0 - 8.0;
+                self.secenek_ciz(rt, f, cx, sol, y0 + 4.0, 34.0, liste, a);
+                self.pomo_ayar_ciz(rt, f, cx + sol + 16.0, cg - sol - 16.0, y0 + 4.0, a);
+            },
+            Sekme::Hava => unsafe { self.hava_ayar_ciz(rt, f, cx, cg, y0 + 4.0, a) },
+            _ => unsafe { self.secenek_ciz(rt, f, cx, cg, y0 + 4.0, 34.0, liste, a) },
+        }
+    }
+
+    /// Pomodoro ayarlari: her satirda  « ‹ deger › »  dugmeleri.
+    pub(super) unsafe fn pomo_ayar_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
+        let Some(ay) = self.ayar_kopya.clone() else { return };
+        let satirlar: [(&'static str, &'static str, u32, i32); 4] = [
+            ("pomo_calisma", "Pomodoro çalışma (dk)", ay.pomo_calisma, 5),
+            ("pomo_mola", "Pomodoro mola (dk)", ay.pomo_mola, 5),
+            ("pomo_uzun", "Pomodoro uzun mola (dk)", ay.pomo_uzun, 5),
+            ("pomo_tur", "Pomodoro tur sayısı", ay.pomo_tur as u32, 0),
+        ];
+        unsafe {
+            for (i, (k, ad, v, buyuk)) in satirlar.into_iter().enumerate() {
+                let y = y0 + i as f32 * 34.0;
+                self.yazi(rt, f, crate::i18n::m(ad), &self.b.kucuk, dikdortgen(cx, y, cg - 150.0, 30.0), BEYAZ, a);
+                let bx = cx + cg - 148.0;
+                let dugmeler: [(f32, &str, i32); 4] = [(0.0, "«", -buyuk), (30.0, "‹", -1), (88.0, "›", 1), (118.0, "»", buyuk)];
+                for (dx, ad, d) in dugmeler {
+                    if d == 0 {
+                        continue;
+                    }
+                    let r = dikdortgen(bx + dx, y + 2.0, 28.0, 26.0);
+                    let ust = self.ustunde(&r);
+                    self.kutu(rt, f, r, 7.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
+                    self.yazi(rt, f, ad, &self.b.merkez, r, if ust { BEYAZ } else { IKINCIL }, a);
+                    self.bolgeler.push((r, Eylem::Adim(k, d)));
+                }
+                self.yazi(rt, f, &v.to_string(), &self.b.merkez_kalin, dikdortgen(bx + 58.0, y, 30.0, 30.0), BEYAZ, a);
+            }
+        }
+    }
+
+    /// Hava ayarlari: birim secimleri (yan yana iki dugme).
+    pub(super) unsafe fn hava_ayar_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
+        let Some(ay) = self.ayar_kopya.clone() else { return };
+        let satirlar: [(&'static str, &'static str, bool, [&'static str; 2]); 2] = [
+            ("hava_f", "Sıcaklık", ay.hava_f, ["°C", "°F"]),
+            ("hava_mph", "Rüzgâr hızı", ay.hava_mph, ["km/sa", "mph"]),
+        ];
+        unsafe {
+            for (i, (k, ad, ikinci, adlar)) in satirlar.into_iter().enumerate() {
+                let y = y0 + 6.0 + i as f32 * 44.0;
+                self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 280.0, 32.0), BEYAZ, a);
+                for (j, ad) in adlar.into_iter().enumerate() {
+                    let r = dikdortgen(cx + cg - 8.0 - 2.0 * 84.0 + j as f32 * 84.0, y, 80.0, 32.0);
+                    let secili = (j == 1) == ikinci;
+                    let ust = self.ustunde(&r);
+                    if secili {
+                        self.kutu(rt, f, r, 9.0, self.vurgu(), 0.9 * a);
+                    } else {
+                        self.kutu(rt, f, r, 9.0, BEYAZ, if ust { 0.14 } else { 0.07 } * a);
+                    }
+                    self.yazi(rt, f, crate::i18n::m(ad), &self.b.merkez, r, if secili || ust { BEYAZ } else { IKINCIL }, a);
+                    if !secili {
+                        self.bolgeler.push((r, Eylem::Secenek(k)));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Genel ayarlar: solda anahtarlar, sagda surum ve baglantilar.
+    pub(super) unsafe fn genel_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
+        let sol = cg / 2.0 - 8.0;
+        let liste = vec![
+            ("kilit_gosterge", "Caps / Num Lock göster"),
+            ("kamera_isigi", "Kamera ışığı"),
+            ("mik_isigi", "Mikrofon ışığı"),
+            ("oyun", "Oyunda gizle"),
+            ("baslangic", "Başlangıçta çalış"),
+            ("rahatsiz", "Rahatsız etme"),
+        ];
+        unsafe {
+            self.secenek_ciz(rt, f, cx, sol, y0 - 2.0, 24.0, liste, a);
+            // sag sutun: surum, guncelleme denetimi, GitHub baglantisi
+            let rx = cx + sol + 16.0;
+            let rg = cg - sol - 16.0;
+            self.yazi(rt, f, &format!("Nimbo v{}", env!("CARGO_PKG_VERSION")), &self.b.minik, dikdortgen(rx, y0, rg, 22.0), IKINCIL, a);
+            let yeni = crate::battery::kilit(&crate::updater::YENI).clone();
+            // arka plandaki denetim yeni surum bulduysa (dugmeye hic basilmasa da) dugme "Guncelle" olur
+            let durum = match crate::updater::DENETIM.load(std::sync::atomic::Ordering::Relaxed) {
+                1 => 1,
+                _ if yeni.is_some() => 3,
+                d => d,
+            };
+            let etiket = match durum {
+                1 => crate::i18n::m("Denetleniyor…").to_string(),
+                2 => crate::i18n::m("Nimbo güncel").to_string(),
+                3 => crate::i18n::f("Güncelle · {v}", &[("v", yeni.as_deref().unwrap_or(""))]),
+                4 => crate::i18n::m("Denetlenemedi").to_string(),
+                _ => crate::i18n::m("Güncellemeleri denetle").to_string(),
+            };
+            let br = dikdortgen(rx, y0 + 26.0, rg, 30.0);
+            let ust = self.ustunde(&br);
+            self.kutu(rt, f, br, 8.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
+            self.simge(rt, f, S_SIFIRLA, &self.b.dugme, dikdortgen(br.left + 4.0, br.top, 26.0, 30.0), if ust || durum == 1 { BEYAZ } else { IKINCIL }, a);
+            self.yazi(rt, f, &etiket, &self.b.kucuk, dikdortgen(br.left + 34.0, br.top, rg - 40.0, 30.0), if ust || durum == 1 { BEYAZ } else { IKINCIL }, a);
+            if durum == 3 {
+                // yeni surum bulunduysa ayni dugme kurar
+                self.bolgeler.push((br, Eylem::Guncelle));
+            } else if durum != 1 {
+                self.bolgeler.push((br, Eylem::Denetle));
+            }
+            let gr = dikdortgen(rx, y0 + 62.0, rg, 30.0);
+            let ust = self.ustunde(&gr);
+            self.kutu(rt, f, gr, 8.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
+            self.simge(rt, f, S_BULUT, &self.b.dugme, dikdortgen(gr.left + 4.0, gr.top, 26.0, 30.0), if ust { BEYAZ } else { IKINCIL }, a);
+            self.yazi(rt, f, crate::i18n::m("GitHub sayfası"), &self.b.kucuk, dikdortgen(gr.left + 34.0, gr.top, rg - 40.0, 30.0), if ust { BEYAZ } else { IKINCIL }, a);
+            self.bolgeler.push((gr, Eylem::GithubAc));
+        }
+    }
+
+    /// Acik/kapali anahtarli ayar satirlari.
+    pub(super) unsafe fn secenek_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, aralik: f32, liste: Vec<(&'static str, &'static str)>, a: f32) {
+        let Some(ay) = self.ayar_kopya.clone() else { return };
+        unsafe {
+            for (i, (k, ad)) in liste.into_iter().enumerate() {
+                let y = y0 + i as f32 * aralik;
+                // satirlar sikisik dizildiyse (aralik < 30) kutu ve anahtar buna gore kisalir
+                let sh = aralik.min(30.0);
+                let dy = (sh - 30.0) / 2.0;
+                let satir = dikdortgen(cx, y, cg, sh);
+                if k == "pano_sure_zaman" {
+                    self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 280.0, 30.0), BEYAZ, a);
+                    let v = ay.pano_sure_dk;
+                    let gruplar: [(&'static str, String, f32); 2] = [
+                        ("pano_saat", crate::i18n::f("{n} sa", &[("n", &(v / 60).to_string())]), cg - 8.0 - 250.0),
+                        ("pano_dak", crate::i18n::f("{n} dk", &[("n", &(v % 60).to_string())]), cg - 8.0 - 124.0),
+                    ];
+                    for (kimlik, yz, dx) in gruplar {
+                        let bx = cx + dx;
+                        for (ox, yazi, d) in [(0.0, "‹", -1), (96.0, "›", 1)] {
+                            let r = dikdortgen(bx + ox, y + 2.0, 28.0, 26.0);
+                            let ust = self.ustunde(&r);
+                            self.kutu(rt, f, r, 7.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
+                            self.yazi(rt, f, yazi, &self.b.merkez, r, if ust { BEYAZ } else { IKINCIL }, a);
+                            self.bolgeler.push((r, Eylem::Adim(kimlik, d)));
+                        }
+                        self.yazi(rt, f, &yz, &self.b.merkez_kalin, dikdortgen(bx + 28.0, y, 68.0, 30.0), BEYAZ, a);
+                    }
+                    continue;
+                }
+                if k == "sinir" {
+                    self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 260.0, 30.0), BEYAZ, a);
+                    let n = crate::tray::SINIRLAR.len() as f32;
+                    let kg = 50.0;
+                    for (j, v) in crate::tray::SINIRLAR.into_iter().enumerate() {
+                        let r = dikdortgen(cx + cg - 8.0 - (n - j as f32) * (kg + 4.0), y + 2.0, kg, 26.0);
+                        let secili = ay.dusuk_sinir == v;
+                        let ust = self.ustunde(&r);
+                        if secili {
+                            self.kutu(rt, f, r, 7.0, self.vurgu(), 0.9 * a);
+                        } else {
+                            self.kutu(rt, f, r, 7.0, BEYAZ, if ust { 0.14 } else { 0.07 } * a);
+                        }
+                        self.yazi(rt, f, &crate::i18n::yuzde(v), &self.b.merkez, r, if secili || ust { BEYAZ } else { IKINCIL }, a);
+                        self.bolgeler.push((r, Eylem::Sinir(v)));
+                    }
+                    continue;
+                }
+                let acik = match k {
+                    "muzik" => ay.muzik,
+                    "sarki" => ay.sarki_degisince,
+                    "bildirim" => ay.pil_bildirim,
+                    "hatirlat" => ay.sarj_hatirlat,
+                    "zaman_oyun" => ay.zaman_oyunda,
+                    "pil_ses" => ay.pil_ses,
+                    "zaman_ses" => ay.zaman_ses,
+                    "ses_gosterge" => ay.ses_gostergesi,
+                    "kilit_gosterge" => ay.kilit_gostergesi,
+                    "kamera_isigi" => ay.kamera_isigi,
+                    "mik_isigi" => ay.mik_isigi,
+                    "oyun" => ay.oyunda_gizle,
+                    "baslangic" => ay.baslangicta,
+                    "rahatsiz" => ay.rahatsiz,
+                    "pano_sure_ac" => ay.pano_sure_acik,
+                    "pano_resim" => ay.pano_resim,
+                    "ag_bildirim" => ay.ag_bildirim,
+                    "guncelleme_bildirim" => ay.guncelleme_bildirim,
+                    "hava_f" => ay.hava_f,
+                    "hava_mph" => ay.hava_mph,
+                    "saat_12" => ay.saat_12,
+                    "saat_saniye" => ay.saat_saniye,
+                    _ => false,
+                };
+                // sarki ayari muzik kapaliyken anlamsiz
+                let pasif = k == "sarki" && !ay.muzik;
+                let ust = self.ustunde(&satir) && !pasif;
+                if ust {
+                    self.kutu(rt, f, satir, 8.0, BEYAZ, 0.06 * a);
+                }
+                let yr = if pasif { IKINCIL } else { BEYAZ };
+                self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y + dy, cg - 90.0, 30.0), yr, a);
+                // anahtar
+                let ar = dikdortgen(cx + cg - 52.0, y + dy + 6.0, 38.0, 20.0);
+                let aa = if pasif { 0.4 * a } else { a };
+                if acik {
+                    self.kutu(rt, f, ar, 10.0, self.vurgu(), aa);
+                } else {
+                    self.kutu(rt, f, ar, 10.0, BEYAZ, 0.15 * aa);
+                }
+                let tx = if acik { ar.right - 17.0 } else { ar.left + 3.0 };
+                self.kutu(rt, f, dikdortgen(tx, ar.top + 3.0, 14.0, 14.0), 7.0, BEYAZ, aa);
+                if !pasif {
+                    self.bolgeler.push((satir, Eylem::Secenek(k)));
+                }
+            }
+        }
+    }
+
+    /// Kaydiricinin yuvarlak tutamagi
+    pub(super) unsafe fn tutamak(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, x: f32, y: f32, buyuk: bool, a: f32) {
+        let rr = if buyuk { 8.0 } else { 6.5 };
+        unsafe {
+            f.SetColor(&renk(ZEMIN, a));
+            rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x, y }, radiusX: rr + 1.5, radiusY: rr + 1.5 }, f);
+            f.SetColor(&renk(0xffffff, a));
+            rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x, y }, radiusX: rr, radiusY: rr }, f);
+        }
+    }
+
+    /// Kamera (yesil) ve mikrofon (turuncu) noktalari; x sol kenar, y orta.
+    pub(super) unsafe fn isik_noktalari(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, x: f32, y: f32, isik: (bool, bool), a: f32) {
+        let mut renkler = Vec::new();
+        if isik.0 {
+            renkler.push(YESIL);
+        }
+        if isik.1 {
+            renkler.push(YESIL);
+        }
+        // yavas nefes: hale 2 sn'de bir hafifce parlar
+        let t = self.kayan_bas.elapsed().as_secs_f32();
+        let hale = 0.18 + 0.12 * (t * std::f32::consts::PI).sin().abs();
+        for (i, c) in renkler.into_iter().enumerate() {
+            let p = Vector2 { x: x + 9.0 + i as f32 * 12.0, y };
+            unsafe {
+                f.SetColor(&renk(c, hale * a));
+                rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 5.5, radiusY: 5.5 }, f);
+                f.SetColor(&renk(c, a));
+                rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 3.5, radiusY: 3.5 }, f);
+            }
+        }
+    }
+
+    /// Kaydirici: cubuk, tutamak, yuzde
+    pub(super) unsafe fn kaydirici_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, x: f32, y: f32, g: f32, oran: f32, yuzde: u8, a: f32, e: Eylem) {
+        unsafe {
+            self.cubuk(rt, f, x, y + 9.0, g, 6.0, oran, self.vurgu(), a);
+            let tx = x + g * oran.clamp(0.0, 1.0);
+            self.kutu(rt, f, dikdortgen(tx - 7.0, y + 5.0, 14.0, 14.0), 7.0, 0xffffff, a);
+            self.yazi(rt, f, &crate::i18n::yuzde(yuzde), &self.b.sag, dikdortgen(x + g + 4.0, y, 44.0, 24.0), BEYAZ, a);
+        }
+        self.bolgeler.push((dikdortgen(x - 4.0, y - 2.0, g + 8.0, 28.0), e));
+    }
+
+    /// Dogrusal renk gecisiyle bir alani doldur.
+    pub(super) unsafe fn gecis(&self, rt: &ID2D1DCRenderTarget, r: D2D_RECT_F, yaricap: f32, bas: Vector2, son: Vector2, duraklar: &[(f32, D2D1_COLOR_F)]) {
+        let d: Vec<D2D1_GRADIENT_STOP> = duraklar.iter().map(|&(position, color)| D2D1_GRADIENT_STOP { position, color }).collect();
+        // ayni gecis (konum + renk duraklari) tekrar tekrar kurulmasin
+        let mut anahtar: Vec<u32> = vec![bas.x.to_bits(), bas.y.to_bits(), son.x.to_bits(), son.y.to_bits()];
+        for (p, c) in duraklar {
+            anahtar.extend([p.to_bits(), c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits()]);
+        }
+        unsafe {
+            let onb = self.gecis_onb.borrow().iter().find(|(k, _)| *k == anahtar).map(|(_, b)| b.clone());
+            let fb = match onb {
+                Some(b) => b,
+                None => {
+                    let Ok(t) = rt.CreateGradientStopCollection(&d, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+                    let ozellik = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: bas, endPoint: son };
+                    let Ok(fb) = rt.CreateLinearGradientBrush(&ozellik, None, &t) else { return };
+                    let mut l = self.gecis_onb.borrow_mut();
+                    if l.len() >= 24 {
+                        l.clear();
+                    }
+                    l.push((anahtar, fb.clone()));
+                    fb
+                }
+            };
+            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: yaricap, radiusY: yaricap }, &fb);
+        }
+    }
+
+    /// Gorunus ayarlari: solda zemin / yazi / vurgu secimi, sagda serbest renk secici.
+    pub(super) unsafe fn ayar_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
+        let g = self.gorunus;
+        unsafe {
+            // --- sol: hangi renk ---
+            let hedefler = [
+                (crate::i18n::m("Zemin"), g.zemin_renk, Some(g.zemin_saydam)),
+                (crate::i18n::m("Yazı"), g.yazi_renk, Some(g.yazi_saydam)),
+                (if g.vurgu.is_none() { crate::i18n::m("Vurgu (kapaktan)") } else { crate::i18n::m("Vurgu") }, self.vurgu(), None),
+            ];
+            for (i, (ad, c, yuzde)) in hedefler.into_iter().enumerate() {
+                let r = dikdortgen(cx, y0 + 2.0 + i as f32 * 40.0, 156.0, 34.0);
+                let secili = self.hedef_renk == i as u8;
+                let ust = self.ustunde(&r);
+                self.kutu(rt, f, r, 9.0, BEYAZ, if secili { 0.15 } else if ust { 0.09 } else { 0.05 } * a);
+                self.yazi(rt, f, ad, &self.b.orta, dikdortgen(r.left + 12.0, r.top, 110.0, 34.0), if secili { BEYAZ } else { IKINCIL }, a);
+                let alfa = yuzde.map(|y| y as f32 / 100.0).unwrap_or(1.0);
+                let nr = dikdortgen(r.right - 30.0, r.top + 8.0, 18.0, 18.0);
+                self.kutu(rt, f, nr, 9.0, c, alfa.max(0.35) * a);
+                f.SetColor(&renk(0xffffff, 0.3 * a));
+                rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: nr, radiusX: 9.0, radiusY: 9.0 }, f, 1.0, None::<&ID2D1StrokeStyle>);
+                self.bolgeler.push((r, Eylem::Hedef(i as u8)));
+            }
+
+            // --- orta: renk alani + ton cubugu ---
+            let renk_su_an = self.hedef_rengi();
+            let (_, s_su_an, v_su_an) = rgb_hsv(renk_su_an);
+            let px = cx + 172.0;
+            let sv = dikdortgen(px, y0 + 2.0, 164.0, 114.0);
+            self.kutu(rt, f, sv, 8.0, hsv_rgb(self.ton, 1.0, 1.0), a);
+            self.gecis(rt, sv, 8.0, Vector2 { x: sv.left, y: 0.0 }, Vector2 { x: sv.right, y: 0.0 }, &[(0.0, renk(0xffffff, a)), (1.0, renk(0xffffff, 0.0))]);
+            self.gecis(rt, sv, 8.0, Vector2 { x: 0.0, y: sv.top }, Vector2 { x: 0.0, y: sv.bottom }, &[(0.0, renk(0, 0.0)), (1.0, renk(0, a))]);
+            let mx = sv.left + s_su_an * (sv.right - sv.left);
+            let my = sv.top + (1.0 - v_su_an) * (sv.bottom - sv.top);
+            f.SetColor(&renk(if v_su_an > 0.6 && s_su_an < 0.5 { 0 } else { 0xffffff }, a));
+            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: dikdortgen(mx - 6.0, my - 6.0, 12.0, 12.0), radiusX: 6.0, radiusY: 6.0 }, f, 2.0, None::<&ID2D1StrokeStyle>);
+            self.bolgeler.push((sv, Eylem::Sv));
+
+            let tr = dikdortgen(px + 174.0, y0 + 2.0, 16.0, 114.0);
+            let tonlar: Vec<(f32, D2D1_COLOR_F)> = (0..=6).map(|i| (i as f32 / 6.0, renk(hsv_rgb(i as f32 * 60.0, 1.0, 1.0), a))).collect();
+            self.gecis(rt, tr, 8.0, Vector2 { x: 0.0, y: tr.top }, Vector2 { x: 0.0, y: tr.bottom }, &tonlar);
+            let ty = tr.top + self.ton / 360.0 * (tr.bottom - tr.top);
+            f.SetColor(&renk(0xffffff, a));
+            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: dikdortgen(tr.left - 2.0, ty - 3.0, 20.0, 6.0), radiusX: 3.0, radiusY: 3.0 }, f, 2.0, None::<&ID2D1StrokeStyle>);
+            self.bolgeler.push((dikdortgen(tr.left - 4.0, tr.top, 24.0, tr.bottom - tr.top), Eylem::Ton));
+
+            // --- sag: kod, hazir renkler, saydamlik ---
+            let ix = px + 204.0;
+            let iw = cx + cg - ix;
+            self.kutu(rt, f, dikdortgen(ix, y0 + 4.0, 20.0, 20.0), 6.0, renk_su_an, a);
+            self.yazi(rt, f, &format!("#{renk_su_an:06X}"), &self.b.orta, dikdortgen(ix + 28.0, y0 + 2.0, iw - 28.0, 24.0), BEYAZ, a);
+            let hazir: &[u32] = match self.hedef_renk {
+                0 => &ZEMIN_RENKLERI,
+                1 => &YAZI_RENKLERI,
+                _ => &VURGU_RENKLERI,
+            };
+            for (i, &c) in hazir.iter().take(6).enumerate() {
+                let r = dikdortgen(ix + i as f32 * 26.0, y0 + 34.0, 20.0, 20.0);
+                let ust = self.ustunde(&r);
+                self.kutu(rt, f, r, 10.0, c, a);
+                f.SetColor(&renk(0xffffff, if c == renk_su_an { 0.9 } else if ust { 0.5 } else { 0.25 } * a));
+                rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: 10.0, radiusY: 10.0 }, f, if c == renk_su_an { 2.0 } else { 1.0 }, None::<&ID2D1StrokeStyle>);
+                self.bolgeler.push((r, Eylem::HizliRenk(c)));
+            }
+            match self.hedef_renk {
+                0 | 1 => {
+                    self.yazi(rt, f, crate::i18n::m("Saydamlık"), &self.b.minik, dikdortgen(ix, y0 + 64.0, iw, 18.0), IKINCIL, a);
+                    let (yuzde, oran, e) = if self.hedef_renk == 0 {
+                        (g.zemin_saydam, (g.zemin_saydam as f32 - 30.0) / 70.0, Eylem::ZeminSaydam)
+                    } else {
+                        (g.yazi_saydam, (g.yazi_saydam as f32 - 40.0) / 60.0, Eylem::YaziSaydam)
+                    };
+                    self.kaydirici_ciz(rt, f, ix + 6.0, y0 + 84.0, iw - 58.0, oran, yuzde, a, e);
+                }
+                _ => {
+                    let kr = dikdortgen(ix, y0 + 70.0, 110.0, 28.0);
+                    let ust = self.ustunde(&kr);
+                    self.kutu(rt, f, kr, 8.0, BEYAZ, if g.vurgu.is_none() { 0.18 } else if ust { 0.12 } else { 0.06 } * a);
+                    self.yazi(rt, f, crate::i18n::m("Kapaktan al"), &self.b.merkez, kr, BEYAZ, a);
+                    self.bolgeler.push((kr, Eylem::Kapaktan));
+                }
+            }
+        }
+    }
+}

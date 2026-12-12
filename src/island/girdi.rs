@@ -1,0 +1,889 @@
+//! Girdi: fare, tus, tekerlek, tiklama, surukleme ve disaridan gelen olaylar.
+
+use super::*;
+
+impl Ada {
+    pub fn fare_hareket(&mut self, px: i32, py: i32, ayar: &Ayarlar) {
+        self.fare = (px as f32 / self.olcek, py as f32 / self.olcek);
+        if let Some((bas, konum, basladi)) = self.tasima {
+            let p = imlec();
+            let (dx, dy) = (p.x - bas.x, p.y - bas.y);
+            if basladi || dx.abs() > 6 || dy.abs() > 6 {
+                self.tasima = Some((bas, konum, true));
+                self.konum = POINT { x: konum.x + dx, y: konum.y + dy };
+                unsafe {
+                    let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), self.konum.x, self.konum.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+                return;
+            }
+        }
+        if let Some((bx, _)) = self.kaynak_kay {
+            let mut dx = self.fare.0 - bx;
+            // ilk / son kaynakta disari cekince lastik gibi direnir
+            let i = self.kaynak_sira();
+            if (dx > 0.0 && i == 0) || (dx < 0.0 && i + 1 >= self.kaynaklar.len()) {
+                dx = (dx * 0.25).clamp(-36.0, 36.0);
+            }
+            self.kaynak_kay = Some((bx, dx));
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
+        if let Some((i, bx, by)) = self.raf_tut {
+            if (self.fare.0 - bx).abs() > 6.0 || (self.fare.1 - by).abs() > 6.0 {
+                self.raf_cikar = self.raf.dosyalar.get(i).cloned();
+                self.raf_tut = None;
+                unsafe {
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+                }
+            }
+            return;
+        }
+        if let Some((i, bas_y, tasindi)) = self.pano_surukle {
+            let y = self.fare.1;
+            if tasindi || (y - bas_y).abs() > 5.0 {
+                let ust = 48.0 + 26.0;
+                let bas = self.pano_kaydir.min(self.pano.ogeler.len().saturating_sub(5));
+                let hedef = (((y - ust) / 26.0).floor().max(0.0) as usize) + bas;
+                let yeni = self.pano.tasi(i, hedef);
+                self.pano_surukle = Some((yeni, bas_y, true));
+                self.pano_kopyalanan = None;
+                if !self.anim {
+                    self.ciz();
+                }
+            }
+            return;
+        }
+        if let Some((r, e)) = self.surukle {
+            self.kaydirici(r, e, self.fare.0, self.fare.1);
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), ZAMAN_KAPAT);
+        }
+        // Fare cikip 400 ms icinde geri girerse fare_ustunde hala true olur; takibi yine de yeniden
+        // kur, yoksa bir sonraki cikis haberi gelmez ve ada acik kalir.
+        if !self.izleniyor {
+            self.izleniyor = true;
+            let mut t = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: self.hwnd,
+                dwHoverTime: 0,
+            };
+            unsafe {
+                let _ = TrackMouseEvent(&mut t);
+            }
+        }
+        if !self.fare_ustunde {
+            self.fare_ustunde = true;
+            self.guncelle(ayar);
+            return;
+        }
+        // ustune gelinen sekmeye gec
+        let mut zorla = false;
+        if self.gorunum == Gorunum::Acik {
+            let (x, y) = self.fare;
+            if let Some(&(_, s)) = self.sekme_kutulari.iter().find(|(r, _)| icinde(r, x, y)).filter(|_| !self.sekme_kilit) {
+                if self.ayar_acik {
+                    self.ayar_acik = false;
+                    self.sekme = s;
+                    self.sekme_acildi();
+                    zorla = true;
+                } else if s != self.sekme {
+                    self.sekme = s;
+                    self.sekme_acildi();
+                    zorla = true;
+                }
+            }
+        }
+        // dugme vurgusu: sadece fare bir alana girdi/cikti ise yeniden ciz
+        let (fx, fy) = self.fare;
+        let ayni = !zorla
+            && self.hover_imza.len() == self.hover_alanlar.borrow().len()
+            && self.hover_alanlar.borrow().iter().zip(&self.hover_imza).all(|(r, &o)| icinde(r, fx, fy) == o);
+        if !self.anim && !ayni {
+            self.ciz();
+        }
+    }
+
+    pub fn fare_cikti(&mut self) {
+        self.izleniyor = false;
+        if self.tasima.is_some_and(|t| t.2) {
+            return; // tasirken ada kapanmasin
+        }
+        self.fare = (-1.0, -1.0);
+        unsafe {
+            SetTimer(Some(self.hwnd), ZAMAN_KAPAT, 400, None);
+        }
+        if !self.anim {
+            self.ciz();
+        }
+    }
+
+    pub fn kapat_zamani(&mut self, ayar: &Ayarlar) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), ZAMAN_KAPAT);
+        }
+        if self.surukle.is_some() || self.pano_surukle.is_some() || self.kaynak_kay.is_some() || self.raf_tut.is_some() {
+            // surukleme suruyor: fare adanin disina ciksa da kapanma
+            unsafe {
+                SetTimer(Some(self.hwnd), ZAMAN_KAPAT, 400, None);
+            }
+            return;
+        }
+        self.fare_ustunde = false;
+        self.guncelle(ayar);
+    }
+
+    /// Fare tekerlegi: pano sekmesinde listeyi kaydirir, baska yerde sesi acar/kisar.
+    /// Klavyeden gelen karakter (zamanlayiciya yazarken).
+    pub fn tus(&mut self, c: u32, ayar: &Ayarlar) {
+        self.yazma_son = Instant::now();
+        if let Some(mut sorgu) = self.pano_ara.take() {
+            match c {
+                27 => {
+                    self.pano_kaydir = 0;
+                    return self.guncelle(ayar);
+                }
+                13 => {
+                    // Enter: ilk bulunani kopyala (filtre icin arama metni geri konur)
+                    self.pano_ara = Some(sorgu.clone());
+                    if let Some(&i) = self.pano_gorunen().first() {
+                        if self.pano.kopyala(i, self.hwnd) {
+                            self.pano_kopyalanan = Some((i, Instant::now()));
+                        }
+                        return self.guncelle(ayar);
+                    }
+                }
+                8 => {
+                    sorgu.pop();
+                }
+                _ => {
+                    if let Some(ch) = char::from_u32(c).filter(|ch| !ch.is_control()) {
+                        if sorgu.chars().count() < 40 {
+                            sorgu.push(ch);
+                        }
+                    }
+                }
+            }
+            self.pano_ara = Some(sorgu);
+            self.pano_kaydir = 0;
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
+        if let Some(mut sorgu) = self.sehir_ara.take() {
+            match c {
+                27 => return self.guncelle(ayar),
+                13 => {
+                    // Enter: ilk sonucu sec
+                    if let Some(b) = battery::kilit(&weather::ARAMA).1.first().cloned() {
+                        self.hava_sehir = Some(b.konum.ad.clone());
+                        self.hava = None;
+                        self.secilen_konum = Some(b.konum);
+                        return self.guncelle(ayar);
+                    }
+                }
+                8 => {
+                    sorgu.pop();
+                }
+                _ => {
+                    if let Some(ch) = char::from_u32(c).filter(|ch| !ch.is_control()) {
+                        if sorgu.chars().count() < 40 {
+                            sorgu.push(ch);
+                        }
+                    }
+                }
+            }
+            weather::ara(&sorgu, crate::i18n::DILLER[crate::i18n::su_an()].0);
+            self.sehir_ara = Some(sorgu);
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
+        let Some((dakika, mut yazi)) = self.duzen.take() else { return };
+        match c {
+            0x30..=0x39 => {
+                yazi.push(char::from_u32(c).unwrap_or('0'));
+                if yazi.len() >= 2 {
+                    // dolunca: bu alani yaz, sonraki alana gec (saat -> dakika -> saniye)
+                    self.duzen = Some((dakika, yazi));
+                    self.duzen_bitir();
+                    if dakika < 2 {
+                        self.duzen = Some((dakika + 1, String::new()));
+                    }
+                    return self.guncelle(ayar);
+                }
+                self.duzen = Some((dakika, yazi));
+            }
+            8 => {
+                yazi.pop();
+                self.duzen = Some((dakika, yazi));
+            }
+            9 => {
+                self.duzen = Some((dakika, yazi));
+                self.duzen_bitir();
+                self.duzen = Some(((dakika + 1) % 3, String::new()));
+            }
+            13 => {
+                self.duzen = Some((dakika, yazi));
+                self.duzen_bitir();
+            }
+            27 => {}
+            _ => self.duzen = Some((dakika, yazi)),
+        }
+        self.guncelle(ayar);
+    }
+
+    /// Yazilani zamanlayiciya islet ve yazmayi bitir.
+    pub fn duzen_bitir(&mut self) {
+        let Some((dakika, yazi)) = self.duzen.take() else { return };
+        // hicbir sey yazilmadiysa sure oldugu gibi kalir
+        if yazi.is_empty() {
+            return;
+        }
+        let v = yazi.parse::<u64>().unwrap_or(0);
+        let simdi = self.zaman.kurulan.as_secs();
+        let (sa, dk, sn) = (simdi / 3600, (simdi / 60) % 60, simdi % 60);
+        let yeni = match dakika {
+            0 => v.min(99) * 3600 + dk * 60 + sn,
+            1 => sa * 3600 + v.min(59) * 60 + sn,
+            _ => sa * 3600 + dk * 60 + v.min(59),
+        };
+        self.zaman.kurulan = Duration::from_secs(yeni);
+        self.zaman.pomo = None;
+        self.zaman.duran = None;
+    }
+
+    /// Zamanlayicinin kurulan suresini degistir (calisirken degil).
+    pub(super) fn zaman_ayarla(&mut self, d: i32) {
+        if self.zaman.calisiyor() {
+            return;
+        }
+        let sn = (self.zaman.kurulan.as_secs() as i32 + d).clamp(0, 99 * 3600 + 59 * 60 + 59);
+        self.zaman.kurulan = Duration::from_secs(sn as u64);
+        self.zaman.duran = None;
+        self.zaman.pomo = None;
+    }
+
+    pub(super) fn ana_ses_tekerlek(&mut self, delta: i16) {
+        let (s, _) = self.ses.seviye();
+        let adim = delta as f32 / 120.0 * 0.02;
+        let yeni = ((s + adim) * 50.0).round() / 50.0;
+        self.ses.seviye_ayarla(yeni);
+        self.ses_durum.seviye = yeni.clamp(0.0, 1.0);
+        self.ses_durum.sessiz = false;
+        if self.gorunum == Gorunum::Acik && self.sekme != Sekme::Ses {
+            self.ses_goster_bitis = Some(Instant::now() + Duration::from_millis(1500));
+        }
+    }
+
+    pub fn tekerlek(&mut self, delta: i16) {
+        // zamanlayicinin dakika/saniye alaninda tekerlek sureyi degistirir
+        if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Saat {
+            let (x, y) = self.fare;
+            if let Some(&(_, Eylem::ZamanTeker(dakika))) =
+                self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::ZamanTeker(_)))
+            {
+                let yon = if delta > 0 { 1 } else { -1 };
+                self.zaman_ayarla(yon * [3600, 60, 5][dakika as usize]);
+                if !self.anim {
+                    self.ciz();
+                }
+                return;
+            }
+        }
+        // ayar sayfalari aciksa tekerlek ne sesi ne de arkadaki listeyi degistirsin
+        if self.gorunum == Gorunum::Acik && (self.ayar_acik || self.sekme_ayar) {
+            return;
+        }
+        let (x, y) = self.fare;
+        let yon: i32 = if delta > 0 { 1 } else { -1 };
+        if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Ses && !self.ayar_acik {
+            // liste sigmiyorsa ustunde tekerlek her yerde kaydirir
+            if self.cikis_alan.is_some_and(|r| icinde(&r, x, y)) {
+                self.cikis_kaydir = if yon < 0 { self.cikis_kaydir + 1 } else { self.cikis_kaydir.saturating_sub(1) };
+                if !self.anim {
+                    self.ciz();
+                }
+                return;
+            }
+            if self.uyg_alan.is_some_and(|r| icinde(&r, x, y)) {
+                self.uyg_kaydir = if yon < 0 { self.uyg_kaydir + 1 } else { self.uyg_kaydir.saturating_sub(1) };
+                if !self.anim {
+                    self.ciz();
+                }
+                return;
+            }
+            let bulunan = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::UygSes(_) | Eylem::UygSessiz(_))).map(|&(_, e)| e);
+            match bulunan {
+                Some(Eylem::UygSes(i)) => {
+                    if let Some(u) = self.ses_durum.uygulamalar.get_mut(i) {
+                        u.seviye = ((u.seviye + yon as f32 * 0.05) * 20.0).round().clamp(0.0, 20.0) / 20.0;
+                        self.ses.uygulama_seviye(&u.anahtar, u.seviye);
+                    }
+                }
+                Some(_) => {}
+                None => self.ana_ses_tekerlek(delta),
+            }
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
+        if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Pil && self.cihazlar.len() > 5 {
+            self.pil_kaydir = if yon < 0 { self.pil_kaydir + 1 } else { self.pil_kaydir.saturating_sub(1) };
+        } else if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Parlaklik && self.parlak_toplam > 4 {
+            self.parlak_kaydir = if yon < 0 { self.parlak_kaydir + 1 } else { self.parlak_kaydir.saturating_sub(1) };
+        } else if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Pano {
+            let n = self.pano_gorunen().len();
+            if delta < 0 {
+                if self.pano_kaydir + 5 < n {
+                    self.pano_kaydir += 1;
+                }
+            } else {
+                self.pano_kaydir = self.pano_kaydir.saturating_sub(1);
+            }
+        } else {
+            self.ana_ses_tekerlek(delta);
+        }
+        if !self.anim {
+            self.ciz();
+        }
+    }
+
+    /// Kaydiriciyi farenin x konumuna gore ayarla.
+    pub(super) fn kaydirici(&mut self, r: D2D_RECT_F, e: Eylem, x: f32, y: f32) {
+        let oran = ((x - r.left) / (r.right - r.left).max(1.0)).clamp(0.0, 1.0);
+        let dikey = ((y - r.top) / (r.bottom - r.top).max(1.0)).clamp(0.0, 1.0);
+        match e {
+            Eylem::ZeminSaydam => self.gorunus.zemin_saydam = (30.0 + oran * 70.0).round() as u8,
+            Eylem::YaziSaydam => self.gorunus.yazi_saydam = (40.0 + oran * 60.0).round() as u8,
+            Eylem::Sv => self.renk_koy(hsv_rgb(self.ton, oran, 1.0 - dikey)),
+            Eylem::Ton => {
+                self.ton = dikey * 360.0;
+                let (_, s, v) = rgb_hsv(self.hedef_rengi());
+                // tamamen gri ya da siyahsa tonu gostermek icin biraz renk ver
+                let (s, v) = (if s < 0.05 { 0.8 } else { s }, if v < 0.05 { 0.8 } else { v });
+                self.renk_koy(hsv_rgb(self.ton, s, v));
+            }
+            Eylem::SesCubugu => {
+                self.ses.seviye_ayarla(oran);
+                // surukleme sirasinda oturum listesini yeniden taramadan sadece seviyeyi guncelle
+                self.ses_durum.seviye = oran;
+                if oran > 0.0 {
+                    self.ses_durum.sessiz = false;
+                }
+            }
+            Eylem::UygSes(i) => self.uyg_ses(i, oran),
+            Eylem::Parlaklik(i) => self.parlaklik_ayarla(i, oran),
+            _ => {}
+        }
+    }
+
+    pub(super) fn uyg_ses(&mut self, i: usize, oran: f32) {
+        if let Some(u) = self.ses_durum.uygulamalar.get_mut(i) {
+            u.seviye = (oran * 100.0).round() / 100.0;
+            if u.seviye > 0.0 {
+                u.sessiz = false;
+            }
+            self.ses.uygulama_seviye(&u.anahtar, u.seviye);
+        }
+    }
+
+    pub(super) fn hedef_rengi(&self) -> u32 {
+        match self.hedef_renk {
+            0 => self.gorunus.zemin_renk,
+            1 => self.gorunus.yazi_renk,
+            _ => self.vurgu(),
+        }
+    }
+
+    pub(super) fn renk_koy(&mut self, c: u32) {
+        match self.hedef_renk {
+            0 => self.gorunus.zemin_renk = c,
+            1 => self.gorunus.yazi_renk = c,
+            _ => self.gorunus.vurgu = Some(c),
+        }
+        self.gorunus_degisti = true;
+    }
+
+    pub(super) fn hedef_sec(&mut self, h: u8) {
+        self.hedef_renk = h;
+        let (t, s, _) = rgb_hsv(self.hedef_rengi());
+        if s > 0.02 {
+            self.ton = t;
+        }
+    }
+
+    /// Sol tus basildi: kaydiricinin ustundeyse surukleme baslar.
+    pub fn bas(&mut self, px: i32, py: i32) {
+        let (x, y) = (px as f32 / self.olcek, py as f32 / self.olcek);
+        // muzik sekmesinde bos yerden tutup yana cekmek kaynagi degistirir
+        if self.kaynak_kaydirilir() && y > 48.0 && !self.bolgeler.iter().any(|(r, _)| icinde(r, x, y)) {
+            self.kaynak_kay = Some((x, 0.0));
+            self.kaynak_gecis = None;
+            unsafe {
+                windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(self.hwnd);
+            }
+            return;
+        }
+        // Dugme ya da kaydirici olmayan bir yerden tutulursa ada baska ekrana tasinabilir
+        if self.gorunum == Gorunum::Gizli || !self.bolgeler.iter().any(|(r, _)| icinde(r, x, y)) {
+            // sekme simgesine basarken kipirdama adayi surukleyip sekme degistirmeyi bozmasin
+            let sekme_ustunde = self.gorunum == Gorunum::Acik && self.sekme_kutulari.iter().any(|(r, _)| icinde(r, x, y));
+            if self.gorunum != Gorunum::Gizli && !sekme_ustunde {
+                self.tasima = Some((imlec(), self.konum, false));
+                unsafe {
+                    windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(self.hwnd);
+                }
+            }
+            return;
+        }
+        if self.gorunum != Gorunum::Acik {
+            return;
+        }
+        // raftaki dosya: basili tutup disari surukle, kipirdamazsa tiklama (ac)
+        if let Some(&(_, Eylem::RafSatir(i))) = self.bolgeler.iter().find(|(r, _)| icinde(r, x, y)) {
+            self.raf_tut = Some((i, x, y));
+            unsafe {
+                windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(self.hwnd);
+            }
+            return;
+        }
+        // sabitlenmis pano ogesi: basili tutup surukleyerek sirala
+        if let Some(&(_, Eylem::PanoKopyala(i))) = self.bolgeler.iter().find(|(r, _)| icinde(r, x, y)) {
+            if self.pano_ara.is_none() && self.pano.ogeler.get(i).is_some_and(|o| o.sabit) && self.pano.sabit_sayisi() > 1 {
+                self.pano_surukle = Some((i, y, false));
+                unsafe {
+                    windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(self.hwnd);
+                }
+            }
+            return;
+        }
+        if let Some(&(r, e)) = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::ZeminSaydam | Eylem::YaziSaydam | Eylem::Sv | Eylem::Ton | Eylem::Ilerleme | Eylem::SesCubugu | Eylem::UygSes(_) | Eylem::Parlaklik(_))) {
+            self.surukle = Some((r, e));
+            self.kaydirici(r, e, x, y);
+            unsafe {
+                windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(self.hwnd);
+            }
+            self.ciz();
+        }
+    }
+
+    pub(super) fn kaynak_kaydirilir(&self) -> bool {
+        self.gorunum == Gorunum::Acik && self.sekme == Sekme::Muzik && !self.ayar_acik && !self.sekme_ayar && self.kaynaklar.len() >= 2
+    }
+
+    /// Simdiki kaynagin sirasi
+    pub(super) fn kaynak_sira(&self) -> usize {
+        self.kaynaklar.iter().position(|k| k.secili).unwrap_or(0)
+    }
+
+    /// Kaynaga gec; yon: yeni icerigin hangi taraftan gelecegi (-1 soldan, 1 sagdan)
+    pub(super) fn kaynaga_gec(&mut self, i: usize, kayma: f32) {
+        let Some(k) = self.kaynaklar.get(i) else { return };
+        let simdiki = self.kaynak_sira();
+        if i != simdiki {
+            media::kaynak_sec(&k.id);
+            for (j, k) in self.kaynaklar.iter_mut().enumerate() {
+                k.secili = j == i;
+            }
+        }
+        let yon = if i > simdiki { 1.0 } else if i < simdiki { -1.0 } else { 0.0 };
+        // yeni icerik yandan kayarak gelir; degismediyse yerine yaylanir
+        let bas = if yon == 0.0 { kayma } else { yon * 140.0 };
+        self.kaynak_gecis = Some((Instant::now(), bas));
+        self.canli_ayarla();
+    }
+
+    /// Muzik icerigini su an ne kadar yana kaydir
+    pub(super) fn kaynak_kayma(&self) -> f32 {
+        if let Some((_, dx)) = self.kaynak_kay {
+            return dx;
+        }
+        if let Some((t, bas)) = self.kaynak_gecis {
+            let p = (t.elapsed().as_secs_f32() / 0.24).min(1.0);
+            let e = 1.0 - (1.0 - p).powi(3);
+            return bas * (1.0 - e);
+        }
+        0.0
+    }
+
+    /// Sol tus birakildi. Surukleme bittiyse true (tiklama sayilmaz).
+    pub fn birak(&mut self) -> bool {
+        if let Some((_, dx)) = self.kaynak_kay.take() {
+            unsafe {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+            }
+            let i = self.kaynak_sira();
+            let n = self.kaynaklar.len();
+            if dx < -90.0 && i + 1 < n {
+                self.kaynaga_gec(i + 1, dx);
+            } else if dx > 90.0 && i > 0 {
+                self.kaynaga_gec(i - 1, dx);
+            } else {
+                self.kaynaga_gec(i, dx);
+            }
+            return dx.abs() > 4.0;
+        }
+        if self.raf_tut.take().is_some() {
+            unsafe {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+            }
+            return false; // kipirdamadiysa tiklama: dosyayi ac
+        }
+        if let Some((_, _, tasindi)) = self.pano_surukle.take() {
+            unsafe {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+            }
+            if tasindi {
+                self.pano.sirayi_kaydet();
+                if !self.anim {
+                    self.ciz();
+                }
+                return true;
+            }
+            return false; // kipirdamadiysa tiklama: kopyala
+        }
+        if let Some((_, _, basladi)) = self.tasima.take() {
+            unsafe {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+            }
+            if basladi {
+                let p = imlec();
+                let liste = ekranlar();
+                if let Some(e) = liste.iter().find(|e| p.x >= e.alan.left && p.x < e.alan.right && p.y >= e.alan.top && p.y < e.alan.bottom) {
+                    self.birakilan_ekran = Some(e.ad.clone());
+                }
+                return true;
+            }
+            return false;
+        }
+        if let Some((r, e)) = self.surukle.take() {
+            unsafe {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+            }
+            if e == Eylem::Ilerleme {
+                // birakilan yere git
+                if let Some(s) = &self.sarki {
+                    if s.sure_ms > 0 {
+                        let oran = ((self.fare.0 - r.left) / (r.right - r.left).max(1.0)).clamp(0.0, 1.0);
+                        media::komut(Komut::Konum((s.sure_ms as f32 * oran) as u64));
+                    }
+                }
+            } else if matches!(e, Eylem::Parlaklik(i) if i >= MAVI_TABAN && i != usize::MAX) {
+                if let Some((i, v)) = self.mavi_surukle.take() {
+                    let cihaz = if i == MAVI_IDX { "*".to_string() } else { self.parlak.get(i - MAVI_TABAN).map(|e| e.cihaz.clone()).unwrap_or_default() };
+                    if !cihaz.is_empty() {
+                        self.istek = Some(format!("mavi:{cihaz}:{v}"));
+                    }
+                }
+            } else if matches!(e, Eylem::ZeminSaydam | Eylem::YaziSaydam | Eylem::Sv | Eylem::Ton) {
+                // ses / parlaklik kaydiricilari ayar dosyasini degistirmez
+                self.gorunus_degisti = true;
+            }
+            if !self.anim {
+                self.ciz();
+            }
+            return true;
+        }
+        false
+    }
+
+    pub fn tiklandi(&mut self, px: i32, py: i32, ayar: &Ayarlar) {
+        // sekmeye tiklandi: o sekme sabit kalsin
+        if self.gorunum == Gorunum::Acik {
+            let (x, y) = (px as f32 / self.olcek, py as f32 / self.olcek);
+            if let Some(&(_, s)) = self.sekme_kutulari.iter().find(|(r, _)| icinde(r, x, y)) {
+                self.sekme_kilit = true;
+                self.ayar_acik = false;
+                if s != self.sekme {
+                    self.sekme = s;
+                    self.sekme_acildi();
+                }
+                if !self.anim {
+                    self.ciz();
+                }
+                return;
+            }
+        }
+        let (x, y) = (px as f32 / self.olcek, py as f32 / self.olcek);
+        if self.gorunum != Gorunum::Acik {
+            return;
+        }
+        let Some(&(r, e)) = self.bolgeler.iter().find(|(r, _)| icinde(r, x, y)) else {
+            // bos bir yere tiklandi: elle sure yaziliyorsa bitir
+            if self.duzen.is_some() {
+                self.duzen_bitir();
+                if !self.anim {
+                    self.ciz();
+                }
+            }
+            return;
+        };
+        let oran = ((x - r.left) / (r.right - r.left).max(1.0)).clamp(0.0, 1.0);
+        match e {
+            Eylem::SehirAra => self.sehir_arama_ac(),
+            Eylem::SehirKapat => self.sehir_ara = None,
+            Eylem::SehirSec(i) => {
+                if let Some(b) = battery::kilit(&weather::ARAMA).1.get(i).cloned() {
+                    self.hava_sehir = Some(b.konum.ad.clone());
+                    self.hava = None;
+                    self.secilen_konum = Some(b.konum);
+                }
+                self.sehir_ara = None;
+            }
+            Eylem::Muzik(k) => media::komut(k),
+            Eylem::Ilerleme => {
+                if let Some(s) = &self.sarki {
+                    if s.sure_ms > 0 {
+                        media::komut(Komut::Konum((s.sure_ms as f32 * oran) as u64));
+                    }
+                }
+            }
+            Eylem::Sessiz => {
+                self.ses.sessiz_degistir();
+                self.ses_durum = self.ses.durum();
+            }
+            Eylem::Mik => {
+                self.ses.mik_degistir();
+                self.ses_durum = self.ses.durum();
+            }
+            Eylem::SesCubugu => {
+                self.ses.seviye_ayarla(oran);
+                self.ses_durum = self.ses.durum();
+            }
+            Eylem::UygSes(i) => self.uyg_ses(i, oran),
+            Eylem::UygSessiz(i) => {
+                if let Some(u) = self.ses_durum.uygulamalar.get_mut(i) {
+                    self.ses.uygulama_sessiz(&u.anahtar);
+                    u.sessiz = !u.sessiz;
+                }
+            }
+            Eylem::GenelSayfa(g) => self.genel_sayfa = g,
+            Eylem::KaynakYon(y) => {
+                let i = self.kaynak_sira() as i32 + y;
+                if i >= 0 && (i as usize) < self.kaynaklar.len() {
+                    self.kaynaga_gec(i as usize, 0.0);
+                }
+            }
+            Eylem::KaynakSec(i) => self.kaynaga_gec(i, 0.0),
+            Eylem::KonumBul => {
+                if !self.konum_araniyor {
+                    self.konum_araniyor = true;
+                    weather::konum_bul(crate::i18n::DILLER[crate::i18n::su_an()].0);
+                }
+            }
+            Eylem::Cikis(i) => {
+                if let Some(c) = self.ses_durum.cikislar.get(i).cloned() {
+                    self.ses.varsayilan_yap(&c.id);
+                    self.ses_durum = self.ses.durum();
+                }
+            }
+            Eylem::PanoKopyala(i) => {
+                // yerinde kalsin; kisa bir sure tik isareti gosterilir
+                if self.pano.kopyala(i, self.hwnd) {
+                    self.pano_kopyalanan = Some((i, Instant::now()));
+                }
+            }
+            Eylem::PanoSabitle(i) => {
+                self.pano.sabitle(i);
+                self.pano_kopyalanan = None;
+            }
+            Eylem::PanoSifirla => {
+                // sabitlenenler de gidecegi icin iki basis: ilki kirmiziya cevirir, 3 sn icinde ikincisi siler
+                if self.pano_sil_onay.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+                    self.pano.sifirla();
+                    self.pano_kopyalanan = None;
+                    self.pano_kaydir = 0;
+                    self.pano_sil_onay = None;
+                } else {
+                    self.pano_sil_onay = Some(Instant::now());
+                }
+            }
+            Eylem::PanoAraAc => {
+                self.duzen_bitir();
+                self.pano_ara = Some(String::new());
+                self.pano_kaydir = 0;
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(self.hwnd);
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
+                }
+            }
+            Eylem::PanoAraKapat => {
+                self.pano_ara = None;
+                self.pano_kaydir = 0;
+            }
+            Eylem::RafSatir(i) => {
+                if let Some(p) = self.raf.dosyalar.get(i) {
+                    let w: Vec<u16> = p.to_string_lossy().encode_utf16().chain(Some(0)).collect();
+                    unsafe {
+                        windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), windows::core::PCWSTR(w.as_ptr()), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+                    }
+                }
+            }
+            Eylem::RafSil(i) => self.raf.sil(i),
+            Eylem::RafTemizle => self.raf.bosalt(),
+            Eylem::PanoSil(i) => {
+                self.pano.sil(i);
+                self.pano_kopyalanan = None;
+                let n = self.pano.ogeler.len();
+                self.pano_kaydir = self.pano_kaydir.min(n.saturating_sub(5));
+            }
+            Eylem::ZamanAyar(d) => self.zaman_ayarla(d),
+            Eylem::ZamanTeker(dakika) => {
+                if !self.zaman.calisiyor() {
+                    self.duzen_bitir();
+                    self.duzen = Some((dakika, String::new()));
+                    // klavyeyi almak icin pencereyi one al (kullanici tikladigi icin izinli)
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(self.hwnd);
+                        let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
+                    }
+                }
+            }
+            Eylem::ZamanBasDur => {
+                self.duzen_bitir();
+                self.zaman.baslat_durdur();
+            }
+            Eylem::ZamanSifirla => {
+                self.duzen_bitir();
+                self.zaman.sifirla()
+            }
+            Eylem::Guncelle => self.istek = Some("guncelle".to_string()),
+            Eylem::Denetle => self.istek = Some("denetle".to_string()),
+            Eylem::GithubAc => unsafe {
+                windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), w!("https://github.com/kberkants/nimbo"), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+            },
+            Eylem::PilTara => self.istek = Some("tara".to_string()),
+            Eylem::Adim(k, d) => self.istek = Some(format!("adim:{k}:{d}")),
+            Eylem::MaviSayfa => self.mavi_sayfa = !self.mavi_sayfa,
+            Eylem::Pomodoro => {
+                self.duzen_bitir();
+                if self.zaman.pomo.is_some() {
+                    self.zaman.sifirla();
+                } else {
+                    if let Some(a) = &self.ayar_kopya {
+                        self.zaman.cfg = clock::PomoAyar { calisma: a.pomo_calisma, mola: a.pomo_mola, uzun: a.pomo_uzun, tur: a.pomo_tur };
+                    }
+                    self.zaman.pomodoro_baslat();
+                }
+            }
+            Eylem::KronoBasDur => self.krono.baslat_durdur(),
+            Eylem::KronoSifirla => self.krono.sifirla(),
+            Eylem::AyarAc => {
+                self.ayar_acik = !self.ayar_acik;
+                if self.ayar_acik {
+                    self.genel_sayfa = true;
+                }
+                self.sekme_ayar = false;
+            }
+            Eylem::Parlaklik(i) => self.parlaklik_ayarla(i, oran),
+            Eylem::SekmeAyar => {
+                self.sekme_ayar = !self.sekme_ayar;
+                self.ayar_acik = false;
+            }
+            Eylem::Secenek(k) => self.istek = Some(k.to_string()),
+            Eylem::Sinir(v) => self.istek = Some(format!("sinir:{v}")),
+            Eylem::AcikKalsin => {
+                self.gorunus.acik_kalsin = !self.gorunus.acik_kalsin;
+                self.gorunus_degisti = true;
+            }
+            Eylem::ZeminSaydam | Eylem::YaziSaydam => {}
+            Eylem::Hedef(h) => self.hedef_sec(h),
+            Eylem::SaatKarti => {
+                self.takvim = match self.takvim {
+                    Some(_) => None,
+                    None => {
+                        let z = clock::simdi();
+                        Some((z.yil, z.ay))
+                    }
+                };
+            }
+            Eylem::TakvimOnceki | Eylem::TakvimSonraki => {
+                if let Some((y, m)) = self.takvim {
+                    let i = y * 12 + m as i32 - 1 + if e == Eylem::TakvimOnceki { -1 } else { 1 };
+                    self.takvim = Some((i.div_euclid(12), (i.rem_euclid(12) + 1) as u32));
+                }
+            }
+            Eylem::Sv | Eylem::Ton => {}
+            Eylem::HizliRenk(c) => {
+                self.renk_koy(c);
+                let (t, sa, _) = rgb_hsv(c);
+                if sa > 0.02 {
+                    self.ton = t;
+                }
+            }
+            Eylem::KaynakAc => {
+                if let Some(k) = self.kaynaklar.iter().find(|k| k.secili).or(self.kaynaklar.first()) {
+                    media::kaynagi_one_getir(&k.id);
+                }
+            }
+            Eylem::Kapaktan => {
+                self.gorunus.vurgu = None;
+                self.gorunus_degisti = true;
+            }
+        }
+        self.guncelle(ayar);
+    }
+
+    /// Panoda gosterilecek ogelerin sirasi (arama varsa suzulmus).
+    pub(super) fn pano_gorunen(&self) -> Vec<usize> {
+        let sorgu = self.pano_ara.as_deref().unwrap_or("").to_lowercase();
+        (0..self.pano.ogeler.len())
+            .filter(|&i| sorgu.is_empty() || self.pano.ogeler[i].metin.to_lowercase().contains(&sorgu))
+            .collect()
+    }
+
+    /// Klavye odagi gitti: bos aramayi kapat.
+    pub fn odak_gitti(&mut self) {
+        // odak gittiyse tus alamayiz: arama kutusu acik kalip adayi tutmasin
+        self.pano_ara = None;
+    }
+
+    /// Disaridan bir dosya adanin ustune geldi: raf sekmesini ac.
+    pub fn raf_geldi(&mut self, ayar: &Ayarlar) {
+        self.raf_ustunde = true;
+        self.sekme = Sekme::Raf;
+        self.ayar_acik = false;
+        self.sekme_acildi();
+        self.goster(30, ayar);
+    }
+
+    /// Dosya birakildi (yollar rafa eklenir) ya da vazgecildi.
+    pub fn raf_birakildi(&mut self, yollar: Vec<std::path::PathBuf>, ayar: &Ayarlar) {
+        self.raf_ustunde = false;
+        if !yollar.is_empty() {
+            self.raf.ekle(yollar);
+        }
+        self.goster(if self.raf.dosyalar.is_empty() { 1 } else { 6 }, ayar);
+        if !self.anim {
+            self.ciz();
+        }
+    }
+
+    /// Raftan disari surukleme bitti.
+    pub fn raf_cikarildi(&mut self, ayar: &Ayarlar) {
+        self.raf.olmayanlari_at();
+        self.goster(3, ayar);
+    }
+
+    pub fn pano_degisti(&mut self) {
+        let dislanan: Vec<String> = self.ayar_kopya.as_ref().map(|a| a.pano_dislanan.clone()).unwrap_or_default();
+        if self.pano.degisti(self.hwnd, &dislanan) {
+            self.pano_kaydir = 0;
+            self.pano_kopyalanan = None;
+            if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Pano && !self.anim {
+                self.ciz();
+            }
+        }
+    }
+}
