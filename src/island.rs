@@ -26,7 +26,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
     D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
     D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_ELLIPSE, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory,
-    ID2D1SolidColorBrush, ID2D1StrokeStyle,
+    ID2D1SolidColorBrush, ID2D1StrokeStyle, ID2D1BitmapBrush, ID2D1LinearGradientBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
@@ -498,6 +498,15 @@ pub struct Ada {
     kayan_bas: Instant,
     /// Gecis animasyonunda son cizilen karenin zamani (en fazla 60 kare/sn icin)
     son_kare: Instant,
+    /// Son cizimde fare konumuna bakilan alanlar ve o anki sonuclari (fare hareketinde hover degismediyse cizme)
+    hover_alanlar: std::cell::RefCell<Vec<D2D_RECT_F>>,
+    hover_imza: Vec<bool>,
+    /// Cizim onbellekleri (cizim yuzeyi yenilenince bosaltilir)
+    kapak_firca: Option<ID2D1BitmapBrush>,
+    pano_bmp: std::collections::HashMap<u64, ID2D1Bitmap>,
+    gecis_onb: std::cell::RefCell<Vec<(Vec<u32>, ID2D1LinearGradientBrush)>>,
+    /// Dosya rafindaki dosyalarin boyut yazisi (her cizimde diske sormamak icin)
+    raf_boyut: std::collections::HashMap<std::path::PathBuf, String>,
     kayan_metin: String,
     /// Renk secicideki ton (0-360); gri renklerde ton kaybolmasin diye ayri tutulur
     ton: f32,
@@ -666,6 +675,12 @@ impl Ada {
                 duzen: None,
                 kayan_bas: Instant::now(),
                 son_kare: Instant::now(),
+                hover_alanlar: Default::default(),
+                hover_imza: Vec::new(),
+                kapak_firca: None,
+                pano_bmp: Default::default(),
+                gecis_onb: Default::default(),
+                raf_boyut: Default::default(),
                 kayan_metin: String::new(),
                 ton: 0.0,
                 pano: Pano::ac(),
@@ -828,6 +843,7 @@ impl Ada {
                     self.rt = Some(rt);
                     self.kapak = None; // resimler eski cizim yuzeyine bagliydi
                     self.logo = None;
+                    self.onbellek_temizle();
                 }
                 Err(e) => gunluk(&format!("CreateDCRenderTarget: {e}")),
             }
@@ -1051,7 +1067,10 @@ impl Ada {
         match self.sekme {
             Sekme::Ses => self.ses_durum = self.ses.durum(),
             Sekme::Sistem => self.sistem.olc(),
-            Sekme::Raf => self.raf.olmayanlari_at(),
+            Sekme::Raf => {
+                self.raf_boyut.clear();
+                self.raf.olmayanlari_at()
+            }
             _ => {}
         }
         self.canli_ayarla();
@@ -1060,6 +1079,9 @@ impl Ada {
     /// Saniyede bir: sureleri dolanlari kaldir, oyun durumunu yokla.
     pub fn saniye(&mut self, ayar: &Ayarlar) {
         let simdi = Instant::now();
+        // Gorunur bir sey degisti mi? Bosta/gizliyken bos yere cizmemek icin (CPU).
+        let mut degisti = false;
+        let bildirim_sayisi = self.bildirimler.len();
         // fare cikis mesaji kacmis olabilir: imlec gercekten adanin ustunde mi bak
         if self.fare_ustunde && self.surukle.is_none() && self.tasima.is_none() {
             let p = imlec();
@@ -1071,10 +1093,12 @@ impl Ada {
                 && p.y < r.bottom;
             if !ustunde {
                 self.fare_cikti();
+                degisti = true;
             }
         }
         let oyunda = ayar.oyunda_gizle && crate::fullscreen::tam_ekranda_mi(self.hwnd);
         if oyunda != self.oyunda {
+            degisti = true;
             self.oyunda = oyunda;
             media::YAVAS.store(oyunda, std::sync::atomic::Ordering::Relaxed);
             if oyunda {
@@ -1093,11 +1117,16 @@ impl Ada {
         }
         if self.zorla_bitis.is_some_and(|b| b <= simdi) {
             self.zorla_bitis = None;
+            degisti = true;
         }
         self.zaman_kontrol(ayar);
         if self.bildirim_bitis.is_some_and(|b| b <= simdi) {
             self.bildirimler.pop_front();
             self.bildirim_bitis = self.bildirimler.front().map(|b| simdi + b.sure);
+            degisti = true;
+        }
+        if self.bildirimler.len() != bildirim_sayisi {
+            degisti = true;
         }
         if self.gorunum == Gorunum::Acik {
             match self.sekme {
@@ -1106,7 +1135,9 @@ impl Ada {
                 _ => {}
             }
         }
-        self.guncelle(ayar);
+        if degisti || !matches!(self.gorunum, Gorunum::Bos | Gorunum::Gizli) {
+            self.guncelle(ayar);
+        }
     }
 
     /// Mac bitince: pili dusuk ve sarjda olmayan cihazlari hatirlat.
@@ -1531,6 +1562,7 @@ impl Ada {
             return;
         }
         // ustune gelinen sekmeye gec
+        let mut zorla = false;
         if self.gorunum == Gorunum::Acik {
             let (x, y) = self.fare;
             if let Some(&(_, s)) = self.sekme_kutulari.iter().find(|(r, _)| icinde(r, x, y)).filter(|_| !self.sekme_kilit) {
@@ -1538,14 +1570,21 @@ impl Ada {
                     self.ayar_acik = false;
                     self.sekme = s;
                     self.sekme_acildi();
+                    zorla = true;
                 } else if s != self.sekme {
                     self.sekme = s;
                     self.sekme_acildi();
+                    zorla = true;
                 }
             }
         }
-        if !self.anim {
-            self.ciz(); // dugme vurgusu
+        // dugme vurgusu: sadece fare bir alana girdi/cikti ise yeniden ciz
+        let (fx, fy) = self.fare;
+        let ayni = !zorla
+            && self.hover_imza.len() == self.hover_alanlar.borrow().len()
+            && self.hover_alanlar.borrow().iter().zip(&self.hover_imza).all(|(r, &o)| icinde(r, fx, fy) == o);
+        if !self.anim && !ayni {
+            self.ciz();
         }
     }
 
@@ -2332,6 +2371,7 @@ impl Ada {
         let (Some(rt), Some(f)) = (self.rt.clone(), self.firca.clone()) else { return };
         self.bolgeler.clear();
         self.sekme_kutulari.clear();
+        self.hover_alanlar.borrow_mut().clear();
         let sonuc = unsafe {
             let alan = RECT { left: 0, top: 0, right: self.pg, bottom: self.py };
             if rt.BindDC(self.dc, &alan).is_err() {
@@ -2348,8 +2388,10 @@ impl Ada {
             self.firca = None;
             self.kapak = None;
             self.logo = None;
+            self.onbellek_temizle();
             return;
         }
+        self.hover_imza = self.hover_alanlar.borrow().iter().map(|r| icinde(r, self.fare.0, self.fare.1)).collect();
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
@@ -2409,6 +2451,7 @@ impl Ada {
     }
 
     fn ustunde(&self, r: &D2D_RECT_F) -> bool {
+        self.hover_alanlar.borrow_mut().push(*r);
         icinde(r, self.fare.0, self.fare.1)
     }
 
@@ -2440,6 +2483,12 @@ impl Ada {
         }
     }
 
+    fn onbellek_temizle(&mut self) {
+        self.kapak_firca = None;
+        self.pano_bmp.clear();
+        self.gecis_onb.borrow_mut().clear();
+    }
+
     fn kapak_bitmap(&mut self, rt: &ID2D1DCRenderTarget) -> Option<ID2D1Bitmap> {
         let k = self.sarki.as_ref()?.kapak.clone()?;
         if let Some((eski, bmp)) = &self.kapak {
@@ -2462,6 +2511,7 @@ impl Ada {
             .ok()?
         };
         self.kapak = Some((k, bmp.clone()));
+        self.kapak_firca = None;
         Some(bmp)
     }
 
@@ -2489,7 +2539,10 @@ impl Ada {
     unsafe fn kapak_ciz(&mut self, rt: &ID2D1DCRenderTarget, r: D2D_RECT_F, yaricap: f32, a: f32) -> bool {
         let Some(bmp) = self.kapak_bitmap(rt) else { return false };
         unsafe {
-            let Ok(fb) = rt.CreateBitmapBrush(&bmp, None, None) else { return false };
+            if self.kapak_firca.is_none() {
+                self.kapak_firca = rt.CreateBitmapBrush(&bmp, None, None).ok();
+            }
+            let Some(fb) = self.kapak_firca.clone() else { return false };
             let o = (r.right - r.left) / KAPAK_BOY as f32;
             fb.SetTransform(&Matrix3x2 { m11: o, m12: 0.0, m21: 0.0, m22: o, m31: r.left, m32: r.top });
             fb.SetOpacity(a);
@@ -3000,10 +3053,27 @@ impl Ada {
     /// Dogrusal renk gecisiyle bir alani doldur.
     unsafe fn gecis(&self, rt: &ID2D1DCRenderTarget, r: D2D_RECT_F, yaricap: f32, bas: Vector2, son: Vector2, duraklar: &[(f32, D2D1_COLOR_F)]) {
         let d: Vec<D2D1_GRADIENT_STOP> = duraklar.iter().map(|&(position, color)| D2D1_GRADIENT_STOP { position, color }).collect();
+        // ayni gecis (konum + renk duraklari) tekrar tekrar kurulmasin
+        let mut anahtar: Vec<u32> = vec![bas.x.to_bits(), bas.y.to_bits(), son.x.to_bits(), son.y.to_bits()];
+        for (p, c) in duraklar {
+            anahtar.extend([p.to_bits(), c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits()]);
+        }
         unsafe {
-            let Ok(t) = rt.CreateGradientStopCollection(&d, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
-            let ozellik = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: bas, endPoint: son };
-            let Ok(fb) = rt.CreateLinearGradientBrush(&ozellik, None, &t) else { return };
+            let onb = self.gecis_onb.borrow().iter().find(|(k, _)| *k == anahtar).map(|(_, b)| b.clone());
+            let fb = match onb {
+                Some(b) => b,
+                None => {
+                    let Ok(t) = rt.CreateGradientStopCollection(&d, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+                    let ozellik = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: bas, endPoint: son };
+                    let Ok(fb) = rt.CreateLinearGradientBrush(&ozellik, None, &t) else { return };
+                    let mut l = self.gecis_onb.borrow_mut();
+                    if l.len() >= 24 {
+                        l.clear();
+                    }
+                    l.push((anahtar, fb.clone()));
+                    fb
+                }
+            };
             rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: yaricap, radiusY: yaricap }, &fb);
         }
     }
@@ -3585,17 +3655,27 @@ impl Ada {
                 let igne_ust = self.ustunde(&ir);
                 self.simge(rt, f, S_IGNE, &self.b.dugme, ir, if sabit { self.vurgu() } else { IKINCIL }, if sabit || igne_ust { a } else { 0.45 * a });
                 self.bolgeler.push((ir, Eylem::PanoSabitle(i)));
-                let kucuk = self.pano.ogeler[i].resim.as_ref().map(|r| r.kucuk.clone());
-                if let Some(px) = kucuk {
+                let kucuk = self.pano.ogeler[i].resim.as_ref().map(|r| r.hash());
+                if let Some(hs) = kucuk {
                     // resim: solda kucuk onizleme, yaninda boyutu
                     let ozellik = D2D1_BITMAP_PROPERTIES {
                         pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
                         dpiX: 96.0,
                         dpiY: 96.0,
                     };
-                    if let Ok(bmp) = rt.CreateBitmap(D2D_SIZE_U { width: clipboard::KUCUK_G, height: clipboard::KUCUK_Y }, Some(px.as_ptr() as *const _), clipboard::KUCUK_G * 4, &ozellik) {
+                    if !self.pano_bmp.contains_key(&hs) {
+                        if self.pano_bmp.len() >= 16 {
+                            self.pano_bmp.clear();
+                        }
+                        if let Some(px) = self.pano.ogeler[i].resim.as_ref().map(|r| &r.kucuk) {
+                            if let Ok(bmp) = rt.CreateBitmap(D2D_SIZE_U { width: clipboard::KUCUK_G, height: clipboard::KUCUK_Y }, Some(px.as_ptr() as *const _), clipboard::KUCUK_G * 4, &ozellik) {
+                                self.pano_bmp.insert(hs, bmp);
+                            }
+                        }
+                    }
+                    if let Some(bmp) = self.pano_bmp.get(&hs) {
                         let hedef = dikdortgen(cx + 30.0, y + 2.0, 36.0, 20.0);
-                        rt.DrawBitmap(&bmp, Some(&hedef), a, windows::Win32::Graphics::Direct2D::D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                        rt.DrawBitmap(bmp, Some(&hedef), a, windows::Win32::Graphics::Direct2D::D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                     }
                     self.yazi(rt, f, &metin, &self.b.kucuk, dikdortgen(cx + 72.0, y, cg - 174.0, 24.0), BEYAZ, a);
                 } else {
@@ -3664,7 +3744,8 @@ impl Ada {
                 self.simge(rt, f, S_DOSYA, &self.b.dugme, dikdortgen(cx, y, 28.0, 24.0), IKINCIL, a);
                 let ad = yol.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| yol.to_string_lossy().to_string());
                 self.yazi(rt, f, &ad, &self.b.kucuk, dikdortgen(cx + 30.0, y, cg - 140.0, 24.0), BEYAZ, a);
-                self.yazi(rt, f, &shelf::boyut_yazisi(yol), &self.b.minik_sag, dikdortgen(cx + cg - 104.0, y, 72.0, 24.0), IKINCIL, a);
+                let boyut = self.raf_boyut.entry(yol.clone()).or_insert_with(|| shelf::boyut_yazisi(yol)).clone();
+                self.yazi(rt, f, &boyut, &self.b.minik_sag, dikdortgen(cx + cg - 104.0, y, 72.0, 24.0), IKINCIL, a);
                 let xr = dikdortgen(cx + cg - 28.0, y, 26.0, 24.0);
                 let x_ust = self.ustunde(&xr);
                 if x_ust {

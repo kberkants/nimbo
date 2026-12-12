@@ -35,6 +35,12 @@ pub struct Resim {
     hash: u64,
 }
 
+impl Resim {
+    pub fn hash(&self) -> u64 {
+        self.hash
+    }
+}
+
 impl Drop for Resim {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.dosya);
