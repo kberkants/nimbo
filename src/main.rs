@@ -150,6 +150,34 @@ thread_local! {
     static SES_IZLE: RefCell<Option<audio::SesIzleyici>> = const { RefCell::new(None) };
     /// Caps Lock / Num Lock: (acik mi, su an basili mi)
     static KILITLER: std::cell::Cell<[(bool, bool); 2]> = const { std::cell::Cell::new([(false, false); 2]) };
+    /// Caps/Num Lock: (dinleme acik mi, hizli 40 ms kontrol bekleniyor mu, oyunda seyrek mi yoklaniyor)
+    static KILIT_IZLE: std::cell::Cell<(bool, bool, bool)> = const { std::cell::Cell::new((false, false, false)) };
+}
+
+/// Caps/Num Lock gostergesi kapaliyken klavye dinlenmez ve yoklama durur; acilinca baslar.
+fn kilit_izle(hwnd: HWND, acik: bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+    use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices};
+    if KILIT_IZLE.with(|c| c.get().0) == acik {
+        return;
+    }
+    KILIT_IZLE.with(|c| c.set((acik, false, false)));
+    unsafe {
+        if acik {
+            // simdiki hali baslangic say: acilir acilmaz bos yere gosterge cikmasin
+            KILITLER.with(|c| c.set([(GetKeyState(0x14) & 1 != 0, false), (GetKeyState(0x90) & 1 != 0, false)]));
+            // Ham girdi her uygulamadan gelmiyor (yetki farki); gercek durumu sik sik yokla
+            SetTimer(Some(hwnd), ZAMAN_KILIT, 120, None);
+            let klavye = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
+            if let Err(e) = RegisterRawInputDevices(&[klavye], std::mem::size_of::<RAWINPUTDEVICE>() as u32) {
+                gunluk(&format!("klavye dinlenemiyor: {e}"));
+            }
+        } else {
+            let _ = KillTimer(Some(hwnd), ZAMAN_KILIT);
+            let klavye = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_REMOVE, hwndTarget: HWND::default() };
+            let _ = RegisterRawInputDevices(&[klavye], std::mem::size_of::<RAWINPUTDEVICE>() as u32);
+        }
+    }
 }
 
 /// Ham klavye girdisinde Caps Lock / Num Lock tusuna basildi mi (tuslara dokunmaz, sadece dinler).
@@ -199,7 +227,10 @@ impl Uygulama {
         media::ACIK.store(self.ayar.muzik, Ordering::Relaxed);
         self.mavi_uygula(true);
         updater::ACIK.store(self.ayar.guncelleme_bildirim, Ordering::Relaxed);
+        privacy::MIK_ACIK.store(self.ayar.mik_isigi, Ordering::Relaxed);
+        network::BILDIRIM.store(self.ayar.ag_bildirim, Ordering::Relaxed);
         self.ada.ayar_uygula(&self.ayar);
+        kilit_izle(self.ada.hwnd, self.ayar.kilit_gostergesi);
     }
 
     /// Mavi isik: elle verilen guc + otomatik (gun batimi / saat araligi) birlikte.
@@ -584,15 +615,20 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             u.ada.gizlilik_degisti(&u.ayar);
         }),
         WM_INPUT => {
-            if klavye_girdisi(lp) {
+            if KILIT_IZLE.with(|c| c.get().0) && klavye_girdisi(lp) {
                 // tus islendikten sonra gercek durumu oku (bizim saymamiz kayabilir)
+                KILIT_IZLE.with(|c| c.update(|(a, _, y)| (a, true, y)));
                 unsafe { SetTimer(Some(hwnd), ZAMAN_KILIT, 40, None) };
             }
             None
         }
         WM_TIMER if wp.0 == ZAMAN_KILIT => ile(|u| {
-            // hizli yoklama tek seferlik: normal araliga don
-            unsafe { SetTimer(Some(hwnd), ZAMAN_KILIT, 120, None) };
+            // hizli yoklama tek seferlik: normal araliga don (oyunda gosterge cikmaz, seyrek yokla)
+            let (acik, hizli, yavas) = KILIT_IZLE.with(|c| c.get());
+            if hizli || u.ada.oyunda != yavas {
+                KILIT_IZLE.with(|c| c.set((acik, false, u.ada.oyunda)));
+                unsafe { SetTimer(Some(hwnd), ZAMAN_KILIT, if u.ada.oyunda { 1000 } else { 120 }, None) };
+            }
             if let Some((caps, acik)) = kilit_degisimi() {
                 u.ada.kilit_degisti(caps, acik, &u.ayar);
             }
@@ -828,17 +864,6 @@ fn main() {
         SES_IZLE.with(|s| *s.borrow_mut() = Some(audio::SesIzleyici::baslat(|| haber(WM_SES), || haber(WM_SES_CIHAZ))));
         privacy::baslat(|| haber(WM_GIZLILIK));
         network::baslat(|| haber(WM_AG));
-        {
-            use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
-            use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RegisterRawInputDevices};
-            KILITLER.with(|c| c.set([(GetKeyState(0x14) & 1 != 0, false), (GetKeyState(0x90) & 1 != 0, false)]));
-            // Ham girdi her uygulamadan gelmiyor (yetki farki); gercek durumu sik sik yokla
-            SetTimer(Some(hwnd), ZAMAN_KILIT, 120, None);
-            let klavye = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
-            if let Err(e) = RegisterRawInputDevices(&[klavye], std::mem::size_of::<RAWINPUTDEVICE>() as u32) {
-                gunluk(&format!("klavye dinlenemiyor: {e}"));
-            }
-        }
         let sehir = UYG.with(|k| k.borrow().as_ref().and_then(|u| u.ayar.hava_konum.clone()));
         weather::baslat(sehir, || haber(WM_HAVA));
         // Pano gecmisi icin: pano her degistiginde WM_CLIPBOARDUPDATE gelsin

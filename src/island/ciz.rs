@@ -14,18 +14,43 @@ impl Ada {
         self.bolgeler.clear();
         self.sekme_kutulari.clear();
         self.hover_alanlar.borrow_mut().clear();
+        // Sadece seridin kapladigi alan (ve onceki karede kapladigi alan) temizlenip ekrana verilir:
+        // kucuk gorunumlerde 30 fps'de tum yuzeyi kopyalamasin
+        let alan = RECT { left: 0, top: 0, right: self.pg, bottom: self.py };
+        let simdi = {
+            let (w, h) = self.boy;
+            let x0 = (PEN_G - w) / 2.0;
+            let o = self.olcek;
+            let (sol, sag, alt) = (x0.min((PEN_G - 220.0) / 2.0) - 2.0, (x0 + w).max((PEN_G + 220.0) / 2.0) + 2.0, h.max(16.0) + 2.0);
+            RECT {
+                left: ((sol * o).floor() as i32).clamp(0, self.pg),
+                top: 0,
+                right: ((sag * o).ceil() as i32).clamp(0, self.pg),
+                bottom: ((alt * o).ceil() as i32).clamp(0, self.py),
+            }
+        };
+        let kirli = match self.kirli {
+            Some(k) => RECT { left: k.left.min(simdi.left), top: 0, right: k.right.max(simdi.right), bottom: k.bottom.max(simdi.bottom) },
+            None => alan,
+        };
         let sonuc = unsafe {
-            let alan = RECT { left: 0, top: 0, right: self.pg, bottom: self.py };
             if rt.BindDC(self.dc, &alan).is_err() {
                 return;
             }
             rt.BeginDraw();
+            let o = self.olcek;
+            rt.PushAxisAlignedClip(
+                &D2D_RECT_F { left: kirli.left as f32 / o, top: 0.0, right: kirli.right as f32 / o, bottom: kirli.bottom as f32 / o },
+                windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED,
+            );
             rt.Clear(Some(&renk(0, 0.0)));
             self.icerik(&rt, &f);
+            rt.PopAxisAlignedClip();
             rt.EndDraw(None, None)
         };
         if let Err(e) = sonuc {
             gunluk(&format!("EndDraw: {e}; cizim yuzeyi yeniden kuruluyor"));
+            self.kirli = None;
             self.rt = None;
             self.firca = None;
             self.kapak = None;
@@ -41,17 +66,28 @@ impl Ada {
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
         unsafe {
-            let _ = UpdateLayeredWindow(
-                self.hwnd,
-                None,
-                Some(&self.konum),
-                Some(&SIZE { cx: self.pg, cy: self.py }),
-                Some(self.dc),
-                Some(&POINT { x: 0, y: 0 }),
-                COLORREF(0),
-                Some(&blend),
-                ULW_ALPHA,
-            );
+            use windows::Win32::UI::WindowsAndMessaging::{UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect};
+            let boyut = SIZE { cx: self.pg, cy: self.py };
+            let kaynak = POINT { x: 0, y: 0 };
+            let bilgi = UPDATELAYEREDWINDOWINFO {
+                cbSize: std::mem::size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
+                hdcDst: Default::default(),
+                pptDst: &self.konum,
+                psize: &boyut,
+                hdcSrc: self.dc,
+                pptSrc: &kaynak,
+                crKey: COLORREF(0),
+                pblend: &blend,
+                dwFlags: ULW_ALPHA,
+                prcDirty: &kirli,
+            };
+            if UpdateLayeredWindowIndirect(self.hwnd, &bilgi).as_bool() {
+                self.kirli = Some(simdi);
+            } else {
+                // olmadiysa bir dahaki kare her seyi yeniden versin
+                self.kirli = None;
+                let _ = UpdateLayeredWindow(self.hwnd, None, Some(&self.konum), Some(&boyut), Some(self.dc), Some(&kaynak), COLORREF(0), Some(&blend), ULW_ALPHA);
+            }
         }
     }
 
@@ -336,6 +372,8 @@ impl Ada {
             let saat_x = (x0 + w / 2.0).max(cubuk.right + 36.0);
             let sekme_ayarli = !self.sekme_secenekleri().is_empty();
             let ses_goster = self.ses_goster_bitis.is_some_and(|b| b > Instant::now());
+            // saat yazisinin sag ucu (guncelleme hapi ona binmesin)
+            let mut saat_sag = cubuk.right;
             if ses_goster {
                 // ses degisince saatin yerinde ses gostergesi cikar (ust uste binmesin)
                 let (s, m) = (self.ses_durum.seviye, self.ses_durum.sessiz);
@@ -362,7 +400,9 @@ impl Ada {
                     self.bolgeler.push((r, Eylem::GenelSayfa(genel)));
                 }
             } else {
-                self.yazi(rt, f, &clock::saat_yazi(&z, self.ayar_kopya.as_ref().is_some_and(|x| x.saat_12), false), &self.b.merkez_kalin, dikdortgen(saat_x - 40.0, 9.0, 80.0, 30.0), BEYAZ, a);
+                let saat = clock::saat_yazi(&z, self.ayar_kopya.as_ref().is_some_and(|x| x.saat_12), false);
+                saat_sag = saat_x + self.olc(&saat, &self.b.merkez_kalin) / 2.0;
+                self.yazi(rt, f, &saat, &self.b.merkez_kalin, dikdortgen(saat_x - 40.0, 9.0, 80.0, 30.0), BEYAZ, a);
             }
             // sag ust: acik kalsin igne ve gorunus ayarlari
             let ir = dikdortgen(x0 + w - 82.0, 10.0, 30.0, 28.0);
@@ -387,7 +427,8 @@ impl Ada {
             }
             // yeni surum varsa: guncelle dugmesi
             // ayar sayfasi aciksa hap saatin/ayar dugmelerinin ustune binmesin: guncelleme orada, Genel sayfasinda
-            let hap = if self.ayar_acik { None } else { crate::battery::kilit(&crate::updater::YENI).clone() };
+            // ses gostergesi saatin yerindeyken de cizilmez (1,5 sn sonra geri gelir)
+            let hap = if self.ayar_acik || ses_goster { None } else { crate::battery::kilit(&crate::updater::YENI).clone() };
             if let Some(v) = hap {
                 let durum = crate::updater::DURUM.load(std::sync::atomic::Ordering::Relaxed);
                 let metin = match durum {
@@ -396,14 +437,28 @@ impl Ada {
                     3 => crate::i18n::m("Yeniden başlıyor…").to_string(),
                     _ => crate::i18n::f("Güncelle · {v}", &[("v", &v)]),
                 };
-                let gw = (self.olc(&metin, &self.b.kucuk) + 24.0).clamp(90.0, 220.0);
                 let sagk = if sekme_ayarli { 118.0 } else { 82.0 };
-                let r = dikdortgen(x0 + w - sagk - 10.0 - gw, 11.0, gw, 26.0);
-                let ust = self.ustunde(&r) && durum != 1;
-                self.kutu(rt, f, r, 9.0, if durum == 2 { KIRMIZI } else { self.vurgu() }, if ust { 0.42 } else { 0.28 } * a);
-                self.yazi(rt, f, &metin, &self.b.kucuk, r, BEYAZ, a);
-                if durum != 1 && durum != 3 {
-                    self.bolgeler.push((r, Eylem::Guncelle));
+                let sag = x0 + w - sagk - 10.0;
+                // hap saat ile sagdaki dugmeler arasindaki boslugu asmaz; sigmazsa kisa yazi (surum / isaret)
+                let bosluk = sag - saat_sag.max(cubuk.right) - 10.0;
+                let mut metin = metin;
+                let mut gw = (self.olc(&metin, &self.b.kucuk) + 24.0).clamp(90.0, 220.0);
+                if gw > bosluk {
+                    metin = match durum {
+                        2 => "!".to_string(),
+                        0 => format!("↑ {v}"),
+                        _ => "…".to_string(),
+                    };
+                    gw = (self.olc(&metin, &self.b.kucuk) + 18.0).max(28.0);
+                }
+                if gw <= bosluk {
+                    let r = dikdortgen(sag - gw, 11.0, gw, 26.0);
+                    let ust = self.ustunde(&r) && durum != 1;
+                    self.kutu(rt, f, r, 9.0, if durum == 2 { KIRMIZI } else { self.vurgu() }, if ust { 0.42 } else { 0.28 } * a);
+                    self.yazi(rt, f, &metin, &self.b.kucuk, r, BEYAZ, a);
+                    if durum != 1 && durum != 3 {
+                        self.bolgeler.push((r, Eylem::Guncelle));
+                    }
                 }
             }
             // --- icerik ---
@@ -427,7 +482,7 @@ impl Ada {
                 Sekme::Muzik => self.muzik_ciz(rt, f, cx, cg, y0, alt, a),
                 Sekme::Ses => self.ses_ciz(rt, f, cx, cg, y0, a),
                 Sekme::Pil => self.pil_ciz(rt, f, cx, cg, y0, a),
-                Sekme::Pano => self.pano_ciz(rt, f, cx, cg, y0, a),
+                Sekme::Pano => self.pano_ciz(rt, f, cx, cg, y0, alt, a),
                 Sekme::Raf => self.raf_ciz(rt, f, cx, cg, y0, a),
                 Sekme::Saat => self.saat_ciz(rt, f, cx, cg, y0, alt, a),
                 Sekme::Hava => self.hava_ciz(rt, f, cx, cg, y0, alt, a),

@@ -27,6 +27,8 @@ pub enum AgOlay {
 
 pub static AG: Mutex<AgDurum> = Mutex::new(AgDurum { indirme: 0.0, yukleme: 0.0, gecmis: VecDeque::new(), cevrimici: true });
 pub static OLAYLAR: Mutex<Vec<AgOlay>> = Mutex::new(Vec::new());
+/// Internet koptu/geldi bildirimi acik mi (kapaliyken internet durumu seyrek yoklanir)
+pub static BILDIRIM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// Uykudan uyaninca bu ana kadar (ms, baslangictan beri) kopma haberi verilmez
 static SUSTUR: AtomicU64 = AtomicU64::new(0);
 
@@ -109,8 +111,8 @@ pub fn baslat(haber: fn()) {
                     }
                 }
                 let mut olay = None;
-                // internet: 2 sn'de bir bak; 3 kez ust uste farkliysa degismis say
-                if tur % 2 == 0 {
+                // internet: 2 sn'de bir bak (bildirim kapaliysa 10 sn'de bir, sadece Sistem sekmesi icin); 3 kez ust uste farkliysa degismis say
+                if tur % if BILDIRIM.load(Ordering::Relaxed) { 2 } else { 10 } == 0 {
                     let var = internet_var();
                     if var != cevrimici {
                         farkli += 1;

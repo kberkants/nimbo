@@ -727,9 +727,21 @@ impl Ada {
             }
             Eylem::RafSatir(i) => {
                 if let Some(p) = self.raf.dosyalar.get(i) {
+                    // calistirilabilir dosyalar tek tikla calismasin: klasorde secili gosterilir
+                    let calisir = p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        const UZANTILAR: [&str; 22] = [
+                            "exe", "com", "scr", "pif", "msi", "msp", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "reg", "cpl", "jar",
+                        ];
+                        UZANTILAR.iter().any(|u| e.eq_ignore_ascii_case(u))
+                    });
                     let w: Vec<u16> = p.to_string_lossy().encode_utf16().chain(Some(0)).collect();
                     unsafe {
-                        windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), windows::core::PCWSTR(w.as_ptr()), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+                        if calisir {
+                            let arg: Vec<u16> = format!("/select,\"{}\"", p.to_string_lossy()).encode_utf16().chain(Some(0)).collect();
+                            windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), w!("explorer.exe"), windows::core::PCWSTR(arg.as_ptr()), None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+                        } else {
+                            windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), windows::core::PCWSTR(w.as_ptr()), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+                        }
                     }
                 }
             }

@@ -167,6 +167,8 @@ pub fn baslat(haber: fn()) {
             let mut kapak_anahtar = String::new();
             let mut kapak: Option<Arc<Kapak>> = None;
             let mut kapak_deneme = 0u8;
+            // bu turda calan bir kaynak var mi (yoksa daha seyrek bakilir)
+            let mut biri_caliyor = false;
             loop {
                 if ACIK.load(Ordering::Relaxed) {
                     if yonetici.is_none() {
@@ -176,9 +178,12 @@ pub fn baslat(haber: fn()) {
                     let mut oturum_secili: Option<Oturum> = None;
                     if let Some(y) = yonetici.as_ref() {
                         let liste = oturumlar(y);
+                        // her oturumun calma durumu turda bir kez okunur
+                        let calan: Vec<bool> = liste.iter().map(|(_, o)| caliyor_mu(o)).collect();
+                        biri_caliyor = calan.iter().any(|c| *c);
                         let onceki = kilit(&KAYNAKLAR).clone();
-                        for (id, o) in &liste {
-                            if !ilk && caliyor_mu(o) && !onceki.iter().any(|k| k.id == *id && k.caliyor) {
+                        for ((id, _), c) in liste.iter().zip(&calan) {
+                            if !ilk && *c && !onceki.iter().any(|k| k.id == *id && k.caliyor) {
                                 *kilit(&SECILI) = Some(id.clone());
                             }
                         }
@@ -187,10 +192,11 @@ pub fn baslat(haber: fn()) {
                         let secili = secili.map(|x| x.0);
                         let yeni: Vec<Kaynak> = liste
                             .iter()
-                            .map(|(id, o)| Kaynak {
+                            .zip(&calan)
+                            .map(|((id, _), c)| Kaynak {
                                 id: id.clone(),
                                 ad: kaynak_adi(id.rsplit_once('#').map(|x| x.0).unwrap_or(id)),
-                                caliyor: caliyor_mu(o),
+                                caliyor: *c,
                                 secili: secili.as_deref() == Some(id.as_str()),
                             })
                             .collect();
@@ -254,7 +260,14 @@ pub fn baslat(haber: fn()) {
                     }
                 }
 
-                let bekle = if YAVAS.load(Ordering::Relaxed) || !ACIK.load(Ordering::Relaxed) { 5000 } else { 1000 };
+                // hicbir sey calmiyorsa 2 sn'de bir bakmak yeter (dugme komutlari yine aninda islenir)
+                let bekle = if YAVAS.load(Ordering::Relaxed) || !ACIK.load(Ordering::Relaxed) {
+                    5000
+                } else if biri_caliyor || kilit(&SARKI).as_ref().is_some_and(|s| s.caliyor) {
+                    1000
+                } else {
+                    2000
+                };
                 match rx.recv_timeout(Duration::from_millis(bekle)) {
                     Ok(k) => {
                         if let Some(o) = yonetici.as_ref().and_then(secili_oturum).map(|x| x.1) {

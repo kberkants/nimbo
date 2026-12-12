@@ -3,7 +3,7 @@
 use super::*;
 
 impl Ada {
-    pub(super) unsafe fn pano_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
+    pub(super) unsafe fn pano_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, alt: f32, a: f32) {
         unsafe {
             let n = self.pano.ogeler.len();
             let sabitler = self.pano.sabit_sayisi();
@@ -132,9 +132,13 @@ impl Ada {
                 // fare satirin ustunde duruyorsa tam metin kutusu (ilk satirlar sagda/solda kirpilmasin diye 8 satirla sinirli)
                 let genislik = cg - 24.0;
                 let satirlar: usize = tam.lines().map(|l| (l.chars().count() as f32 * 6.6 / (genislik - 20.0)).ceil().max(1.0) as usize).sum::<usize>().min(8);
-                let yuk = satirlar as f32 * 17.0 + 14.0;
+                // kutu sekme cubuguna ya da adanin altina tasmasin: satirin altinda/ustunde hangi taraf genisse oraya, sigacak kadar
                 let sy = y0 + 26.0 + j as f32 * 26.0;
-                let ky = if j >= 2 { sy - yuk - 2.0 } else { sy + 26.0 };
+                let (ust_bos, alt_bos) = (sy - 2.0 - (y0 - 4.0), alt - (sy + 26.0));
+                let altta = alt_bos >= satirlar as f32 * 17.0 + 14.0 || alt_bos >= ust_bos;
+                let sigan = (((if altta { alt_bos } else { ust_bos }) - 14.0) / 17.0).floor().max(1.0) as usize;
+                let yuk = satirlar.min(sigan) as f32 * 17.0 + 14.0;
+                let ky = if altta { sy + 26.0 } else { sy - yuk - 2.0 };
                 let kr = dikdortgen(cx + 12.0, ky, genislik, yuk);
                 self.kutu(rt, f, kr, 8.0, ZEMIN, 0.97 * a);
                 self.kutu(rt, f, kr, 8.0, BEYAZ, 0.12 * a);

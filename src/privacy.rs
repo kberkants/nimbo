@@ -34,6 +34,8 @@ pub static DURUM: Mutex<Durum> = Mutex::new(Durum { kamera: Vec::new(), mikrofon
 
 /// Mikrofon kullanan bir program varken gercekten konusuluyor mu (ses seviyesi esigi asti)
 pub static KONUSUYOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Mikrofon isigi ayari acik mi (kapaliyken ses seviyesi olculmez)
+pub static MIK_ACIK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Varsayilan mikrofonun anlik ses seviyesine bakar (sadece okur). Konusma baslayinca/bitince `haber` cagrilir.
 fn konusma_izle(haber: fn()) {
@@ -53,7 +55,7 @@ fn konusma_izle(haber: fn()) {
             loop {
                 // program bazli degil: varsayilan mikrofonda ses varsa yanar
                 // mikrofonu kullanan program yoksa saniyede bir bakmak yeter (bos yere 10 kez uyanmasin)
-                let kullaniliyor = !kilit(&DURUM).mikrofon.is_empty();
+                let kullaniliyor = MIK_ACIK.load(Ordering::Relaxed) && !kilit(&DURUM).mikrofon.is_empty();
                 if !kullaniliyor {
                     sayac = None;
                     if KONUSUYOR.swap(false, Ordering::Relaxed) {

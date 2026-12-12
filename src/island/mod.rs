@@ -439,6 +439,8 @@ pub struct Ada {
     eski_bmp: HGDIOBJ,
     pg: i32,
     py: i32,
+    /// Son karede cizilen alan (piksel); None: bir dahaki kare tum yuzeyi yeniler
+    kirli: Option<RECT>,
     olcek: f32,
     konum: POINT,
 
@@ -651,6 +653,7 @@ impl Ada {
                 eski_bmp: HGDIOBJ::default(),
                 pg: 0,
                 py: 0,
+                kirli: None,
                 olcek: 1.0,
                 konum: POINT::default(),
                 boy: (0.0, 0.0),
@@ -872,6 +875,7 @@ impl Ada {
             self.dc = dc;
             self.pg = pg;
             self.py = py;
+            self.kirli = None;
         }
         if self.rt.is_none() {
             self.rt_kur();
