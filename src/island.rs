@@ -1852,7 +1852,11 @@ impl Ada {
             }
             Eylem::SesCubugu => {
                 self.ses.seviye_ayarla(oran);
-                self.ses_durum = self.ses.durum();
+                // surukleme sirasinda oturum listesini yeniden taramadan sadece seviyeyi guncelle
+                self.ses_durum.seviye = oran;
+                if oran > 0.0 {
+                    self.ses_durum.sessiz = false;
+                }
             }
             Eylem::UygSes(i) => self.uyg_ses(i, oran),
             Eylem::Parlaklik(i) => self.parlaklik_ayarla(i, oran),
