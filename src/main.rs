@@ -5,6 +5,7 @@
 mod island;
 mod network;
 mod settings;
+mod setup;
 mod battery_hid;
 mod visualizer;
 mod i18n;
@@ -670,6 +671,9 @@ fn main() {
     if std::env::args().any(|a| a == "--uninstall") {
         let ayar = Ayarlar::ac();
         i18n::ayarla(&ayar.dil);
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
         uninstall::sor_ve_baslat();
         return;
     }
@@ -689,20 +693,26 @@ fn main() {
         if ayar.hava_konum.is_none() {
             ayar.hava_konum = ayar.hava_sehir.take().and_then(|a| weather::eski_sehir(&a));
         }
+        // Ilk acilis: kucuk kurulum penceresi (masaustu kisayolu, Windows ile baslama, Baslat menusu)
+        if ayar.masaustu_sorulsun {
+            ayar.masaustu_sorulsun = false;
+            let Some(s) = setup::goster(setup::Secim { masaustu: ayar.masaustu_kisayol, baslangic: ayar.baslangicta, baslat: ayar.uygulama_listesi }) else {
+                // kurulum iptal edildi: hicbir sey yazilmadan kapan (bir sonraki acilista yine sorulur)
+                gunluk("kurulum iptal edildi");
+                return;
+            };
+            ayar.masaustu_kisayol = s.masaustu;
+            ayar.baslangicta = s.baslangic;
+            ayar.uygulama_listesi = s.baslat;
+            ayar.kaydet();
+        }
         // Baslangic kaydi elle silinmis ya da exe tasinmis olabilir: ayara uydur
         if ayar.baslangicta != settings::baslangicta_mi() {
             settings::baslangic_ayarla(ayar.baslangicta);
         }
         // Windows uygulama listesi kaydi (yol ve surum guncel kalsin)
         uninstall::liste_kaydi(ayar.uygulama_listesi);
-        // Masaustu kisayolu: ilk acilista bir kez sor, sonra ayara uydur
-        if ayar.masaustu_sorulsun {
-            ayar.masaustu_sorulsun = false;
-            if !ayar.masaustu_kisayol && uninstall::masaustu_sor() {
-                ayar.masaustu_kisayol = true;
-            }
-            ayar.kaydet();
-        }
+        // Masaustu kisayolu ayara uysun
         uninstall::masaustu_kisayolu(ayar.masaustu_kisayol);
 
         let ornek = GetModuleHandleW(None).unwrap_or_default();

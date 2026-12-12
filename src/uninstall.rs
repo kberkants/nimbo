@@ -7,9 +7,6 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS, REG_SZ, RegCloseKey,
     RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    IDCANCEL, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNOCANCEL, MessageBoxW,
-};
 use windows::core::{HSTRING, PCWSTR};
 
 const LISTE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nimbo";
@@ -85,15 +82,6 @@ pub fn masaustu_kisayolu(ac: bool) {
     kisayol_yaz(ac, true);
 }
 
-/// "Masaustune de kisayol eklensin mi?" sorusu; evet ise true.
-pub fn masaustu_sor() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_YESNO};
-    let m = crate::i18n::m;
-    let metin = HSTRING::from(m("Nimbo'yu Başlat menüsünde artık \"nimbo\" yazarak bulabilirsin.\n\nMasaüstüne de kısayol eklensin mi?\n\n(Sonradan tepsi menüsünden değiştirebilirsin.)"));
-    let baslik = HSTRING::from(m("Nimbo kısayolu"));
-    unsafe { MessageBoxW(None, &metin, &baslik, MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) == IDYES }
-}
-
 /// Windows'un "Yuklu uygulamalar" listesindeki Nimbo kaydini ve Baslat kisayolunu yazar (ac) ya da siler. Yonetici izni gerekmez.
 pub fn liste_kaydi(ac: bool) {
     kisayol_yaz(ac, false);
@@ -139,18 +127,7 @@ fn ps_tirnak(s: &str) -> String {
 
 /// Soru sorar, onaylanirsa kayitlari temizler ve silme betigini baslatir. Dogru donerse program kapanmalidir.
 pub fn sor_ve_baslat() -> bool {
-    let m = crate::i18n::m;
-    let metin = HSTRING::from(m(
-        "Nimbo bu bilgisayardan kaldırılacak.\n\nEvet: Nimbo'yu ve ayarlarımı sil\nHayır: Nimbo'yu sil, ayarlarımı sakla\nİptal: vazgeç\n\nCPU sıcaklık yardımcısı kurulduysa, onu kaldırmak için Windows bir kez izin isteyecek.",
-    ));
-    let baslik = HSTRING::from(m("Nimbo'yu kaldır"));
-    let cevap = unsafe {
-        MessageBoxW(None, &metin, &baslik, MB_YESNOCANCEL | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND)
-    };
-    if cevap == IDCANCEL {
-        return false;
-    }
-    let ayarlari_sil = cevap == IDYES;
+    let Some(ayarlari_sil) = crate::setup::kaldir_sor() else { return false };
     baslat(ayarlari_sil)
 }
 
