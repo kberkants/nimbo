@@ -25,8 +25,23 @@ pub static ISTEK: AtomicBool = AtomicBool::new(false);
 /// 0..1 arasi bant seviyeleri (bastan sona: bas -> tiz)
 pub static CUBUKLAR: Mutex<[f32; BANT]> = Mutex::new([0.0; BANT]);
 
+/// Dalga is parcacigi (iste(true) uyandirsin diye)
+static ISCI: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
+
+/// Hann penceresi bir kez hesaplanir
+fn pencere_tablosu() -> &'static [f32; N] {
+    static T: std::sync::OnceLock<[f32; N]> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let mut t = [0f32; N];
+        for (i, v) in t.iter_mut().enumerate() {
+            *v = 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (N - 1) as f32).cos();
+        }
+        t
+    })
+}
+
 pub fn baslat() {
-    std::thread::Builder::new()
+    let tutamac = std::thread::Builder::new()
         .name("dalga".into())
         .stack_size(256 * 1024)
         .spawn(|| unsafe {
@@ -46,11 +61,19 @@ pub fn baslat() {
             }
         })
         .ok();
+    if let Some(t) = tutamac {
+        *crate::battery::kilit(&ISCI) = Some(t.thread().clone());
+    }
 }
 
 /// Uyuyan is parcacigini hemen uyandirmak icin
 pub fn iste(acik: bool) {
-    ISTEK.store(acik, Ordering::Relaxed);
+    let onceki = ISTEK.swap(acik, Ordering::Relaxed);
+    if acik && !onceki {
+        if let Some(t) = crate::battery::kilit(&ISCI).as_ref() {
+            t.unpark();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -68,6 +91,9 @@ struct Dinleyici {
     /// Su an dinlenen muzik sureci (None: tum ses)
     pid: Option<u32>,
     duzgun: [f32; BANT],
+    /// Bant sinirlari (FFT sirasi); ornekleme hizi degisince yeniden hesaplanir
+    bant_k: [(usize, usize); BANT],
+    bant_hz: f32,
 }
 
 /// Programa ozel dinleme acilinca haber veren nesne.
@@ -300,19 +326,26 @@ impl Dinleyici {
         }
         let mut re = [0f32; N];
         let mut im = [0f32; N];
+        let tablo = pencere_tablosu();
         for i in 0..N {
-            let pencere = 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (N - 1) as f32).cos();
-            re[i] = self.halka[i] * pencere;
+            re[i] = self.halka[i] * tablo[i];
         }
         fft(&mut re, &mut im);
         // logaritmik bantlar: 50 Hz .. 14 kHz
-        let (alt, ust) = (50.0f32, 14000.0f32.min(self.hz / 2.0 - 100.0));
+        if self.bant_hz != self.hz {
+            let (alt, ust) = (50.0f32, 14000.0f32.min(self.hz / 2.0 - 100.0));
+            for b in 0..BANT {
+                let f0 = alt * (ust / alt).powf(b as f32 / BANT as f32);
+                let f1 = alt * (ust / alt).powf((b + 1) as f32 / BANT as f32);
+                let k0 = ((f0 / self.hz * N as f32) as usize).max(1);
+                let k1 = ((f1 / self.hz * N as f32) as usize).max(k0 + 1).min(N / 2);
+                self.bant_k[b] = (k0, k1);
+            }
+            self.bant_hz = self.hz;
+        }
         let mut bantlar = [0f32; BANT];
         for (b, deger) in bantlar.iter_mut().enumerate() {
-            let f0 = alt * (ust / alt).powf(b as f32 / BANT as f32);
-            let f1 = alt * (ust / alt).powf((b + 1) as f32 / BANT as f32);
-            let k0 = ((f0 / self.hz * N as f32) as usize).max(1);
-            let k1 = ((f1 / self.hz * N as f32) as usize).max(k0 + 1).min(N / 2);
+            let (k0, k1) = self.bant_k[b];
             let mut m = 0f32;
             for k in k0..k1 {
                 m = m.max((re[k] * re[k] + im[k] * im[k]).sqrt());
