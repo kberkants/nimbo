@@ -73,5 +73,4 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 Start-ScheduledTask -TaskName $task
 Write-Host "Done. The CPU temperature shows up in Nimbo's System tab within a few seconds."
-Write-Host 'If you move the Nimbo folder later, run this script again.'
 Read-Host 'Press Enter to close'

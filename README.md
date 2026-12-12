@@ -14,9 +14,9 @@ Music, volume, brightness, device batteries, clipboard, file shelf, timer, weath
 
 <p align="center"><a href="#install"><b>Install</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
 
-<p align="center"><b>~20 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.6 MB</b> single exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
+<p align="center"><b>~20 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.5 MB</b> main exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
 
-<p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, clock, weather and system tabs"></p>
+<p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, file shelf, clock, weather and system tabs"></p>
 
 ---
 
@@ -24,25 +24,25 @@ Music, volume, brightness, device batteries, clipboard, file shelf, timer, weath
 
 Nimbo lives as a tiny strip at the top center of your screen. Hover it and it smoothly opens into a panel with tabs; move the mouse away and it folds back. While music plays the strip turns into a mini player, and short alerts (low battery, timer done, song changed) pop out of it.
 
-<sub>Memory: about 20 MB private (Task Manager Details shows about 60 MB "working set", mostly shared Windows and Direct2D DLLs), with the island open and music playing. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Download: about 1.1 MB zipped. Measured on Windows 11.</sub>
+<sub>Memory: about 20 MB private (Task Manager Details shows about 60 MB "working set", mostly shared Windows and Direct2D DLLs), with the island open and music playing. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Download: about 0.9 MB zipped. Measured on Windows 11.</sub>
 
 ## Install
 
 1. Download `Nimbo-x.y.z-windows-x64.zip` from [Releases](https://github.com/kberkants/nimbo/releases/latest).
 2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
-3. On the first run a small setup window asks three things: desktop shortcut, start with Windows, show in the Start menu. "Start with Windows" can be changed later from the tray menu or Settings > General; "Cancel setup" closes Nimbo without saving anything. The setup and remove windows also work with the keyboard: Tab / arrow keys move the focus, Space switches an option or presses a button, Enter confirms, Esc cancels.
+3. On the first run a small setup window asks three things: desktop shortcut, start with Windows, show in the Start menu. "Start with Windows" can be changed later from the tray menu or Settings > General; "Cancel setup" closes Nimbo without saving anything. The setup and uninstall windows also work with the keyboard: Tab / arrow keys move the focus, Space switches an option or presses a button, Esc cancels. Enter confirms the setup window; in the uninstall window Enter never removes anything by itself (press Space on the button).
 4. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
 
-No installer and no admin rights are needed. Settings are kept in a `data` folder next to the exe, so the whole folder is portable. 
+No installer and no admin rights are needed. Settings are kept in a `data` folder next to the exe. The only things outside it are the shortcuts and the "start with Windows" / app-list entries you chose in setup, and the optional temperature helper (in `Program Files\Nimbo`).
 
 > [!NOTE]
 > The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway". To check your download, compare `Get-FileHash Nimbo-x.y.z-windows-x64.zip` (PowerShell) with the `.zip.sha256` file next to it in the release.
 
-Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. It uses no Windows 11-only features, so it should work on Windows 10, but that has not been tested yet; reports are welcome.
+Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. On Windows 10 it has not been tested yet: its icons use the Segoe Fluent Icons font, which comes with Windows 11; on Windows 10 install that font from Microsoft first, or the icons may show as boxes. Reports are welcome.
 
 ### Uninstall
 
-Right-click the tray icon > **Remove Nimbo…** (or Windows Settings > Apps > Installed apps > Nimbo, if you picked "Show in the Start menu" during setup). You can keep or delete your settings; if you installed the optional CPU temperature helper, Windows asks for permission once to remove it. Manual way: quit Nimbo, run `setup-temperature.ps1 -Remove` (if you installed the helper) and delete the Nimbo folder.
+Right-click the tray icon > **Uninstall Nimbo…** (or Windows Settings > Apps > Installed apps > Nimbo, if you picked "Show in the Start menu" during setup). You can keep or delete your settings; if you installed the optional CPU temperature helper, Windows asks for permission once to remove it. Manual way: quit Nimbo, run `setup-temperature.ps1 -Remove` (if you installed the helper) and delete the Nimbo folder; then remove the shortcuts and turn Nimbo off under Settings > Apps > Startup if you had chosen them. The PawnIO driver installed by the temperature helper stays; remove it from Settings > Apps if you like.
 
 ### CPU temperature (optional)
 
@@ -51,7 +51,7 @@ Right-click the tray icon > **Remove Nimbo…** (or Windows Settings > Apps > In
 
 Windows does not let normal programs read the CPU temperature, so this part is a separate helper that needs a signed kernel driver ([PawnIO](https://pawnio.eu)). Nimbo itself never runs as admin.
 
-Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on in `Program Files\Nimbo\`. Run it with `-Remove` to undo. AMD Ryzen and Intel Core CPUs are supported (Intel reads the CPU package sensor). If the temperature does not show up, please open an issue and attach `C:\Program Files\Nimbo\temperature.log`. Everything else works without it.
+Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on in `Program Files\Nimbo\`. To undo, run `powershell -ExecutionPolicy Bypass -File setup-temperature.ps1 -Remove` in the Nimbo folder (PawnIO itself stays installed). If winget is missing, install PawnIO from [pawnio.eu](https://pawnio.eu) first. AMD Ryzen and Intel Core CPUs are supported (Intel reads the CPU package sensor). If the temperature does not show up, please open an issue and attach `C:\Program Files\Nimbo\temperature.log`. Everything else works without it.
 
 </details>
 
@@ -67,6 +67,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 ### Sound
 - System volume slider (drag or scroll the mouse wheel anywhere on the island), mute.
 - Microphone mute with one click.
+- Volume and mute for each app that is playing sound.
 - Switch the output device (speakers, headset, monitor) without opening Windows settings.
 
 ### Brightness
@@ -85,7 +86,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
 - Search, pin important items, drag pinned items to reorder, delete one or clear all. Hover a long or multi-line item to see its full text.
 - Optional: unpinned items clear themselves after a time you set (5 minutes up to 24 hours, in the clipboard settings).
-- Copies made in password managers (KeePass, 1Password, Bitwarden, LastPass, Dashlane, Enpass) are not recorded; the program list is `pano_dislanan` in `data\settings.json`.
+- Copies made in password managers (KeePass, KeePassXC, 1Password, Bitwarden, LastPass, Dashlane, Enpass) are not recorded; the program list is `pano_dislanan` in `data\settings.json`.
 - Text history stays in memory; only pinned items are saved. Copied images are kept as temporary files (see Privacy).
 
 ### Clock
@@ -97,6 +98,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ### File shelf
 - Drop a file on the island, then drag it out anywhere (a folder, a chat window, an email).
+- Click a file to open it. Programs, scripts and shortcuts (exe, bat, ps1, lnk…) are never run from the shelf: clicking them shows the file in Explorer instead.
 
 ### Weather
 - Current weather and the next hours for any city in the world (built-in city search).
@@ -105,15 +107,15 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ### System
 - CPU, GPU and memory usage with a 60-second CPU graph.
-- GPU temperature, and CPU temperature with the optional helper ([optional helper](#cpu-temperature-optional), AMD Ryzen and Intel).
+- GPU temperature, and CPU temperature with the [optional helper](#cpu-temperature-optional) (AMD Ryzen and Intel).
 
 ### Everything else
 - Put the island on any monitor, or just drag it to another screen.
 - Hides in full-screen games (optional), but still shows critical alerts.
-- Short pop-ups for song changes, volume changes, Caps Lock / Num Lock, internet drops and returns, plus optional camera and microphone in-use lights and sounds.
+- Short pop-ups for song changes, volume changes, Caps Lock / Num Lock, internet drops and returns, plus optional camera and microphone in-use lights.
 - Pin button keeps the island open.
 - Do not disturb (tray menu or Settings > General): silences pop-ups, song/volume/lock indicators and camera/microphone lights until you turn it off. Critical battery alerts still show. Resets when Nimbo restarts.
-- Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the strength in `mavi_oto_guc`. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (use the left/right arrows to move each by 30 minutes).
+- Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the night strength you set with the blue light sliders while Auto is on. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (use the left/right arrows to move each by 30 minutes).
 - "Write device list to file" (tray menu) saves every connected HID device's VID/PID/usage to `data\hid-devices.json`, useful for asking for battery support for a new device.
 - Change background, text and accent colors and the transparency (Settings > Look).
 - Island size slider (75–150%, Settings > Look) on top of the automatic per-screen size.
@@ -150,8 +152,8 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
   - [Open-Meteo](https://open-meteo.com) for weather and city search (only the chosen city's coordinates).
   - api.bigdatacloud.net, only when you press "Find my location", to turn your coordinates into a city name.
   - GitHub, to check for a new Nimbo release. This can be turned off in the System tab settings; an update is only installed when you click it, and its SHA-256 checksum is verified first.
-- Clipboard text history is kept in memory; only pinned items are written to disk. Copied images are saved as temporary files in `data\clipboard-images` (the last few; turn this off in the clipboard settings).
-- Everything is stored next to the program in `data\`.
+- Clipboard text history is kept in memory; only pinned items are written to disk. Copied images are saved as temporary files in `data\clipboard-images` (up to 5; turn this off in the clipboard settings).
+- All app data is stored next to the program in `data\`.
 
 ## Build from source
 
@@ -161,17 +163,17 @@ Requirements: [Rust](https://rustup.rs) 1.85 or newer. The Windows SDK is option
 git clone https://github.com/kberkants/nimbo
 cd nimbo
 cargo build --release
-powershell -File install.ps1            # copies the exe to program\ and adds a Start menu shortcut
+powershell -File install.ps1            # copies the exe to program\, adds a Start menu shortcut and starts Nimbo
 powershell -File install.ps1 -Autostart # same, and start with Windows
 ```
 
-The source code comments are in Turkish; file names are in English. Adding a new wireless receiver means adding one entry to `src/battery_hid.rs`.
+The source code comments and the file names under `src/island/` are in Turkish; the other file names are in English. `cargo build --release` also builds the temperature helper (`src/bin/nimbo-temperature.rs`). Adding a new wireless receiver means adding one entry to `src/battery_hid.rs`.
 
 ## Credits
 
-- CPU temperature method based on LibreHardwareMonitor; modules from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1+)
+- CPU temperature method based on [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor); modules from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1+)
 - Weather data: [Open-Meteo](https://open-meteo.com)
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party parts keep their own licenses.
+MIT, see [LICENSE](LICENSE). Third-party parts keep their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

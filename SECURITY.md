@@ -8,8 +8,7 @@ Only the latest release receives fixes. Please update to the newest version from
 
 Please do not open a public issue for a security problem. Report it privately:
 
-- Use **Security > Report a vulnerability** on this repository's page, or
-- open a normal issue that only says you have a security report, without details, and I will contact you.
+- Use **Security > Report a vulnerability** on this repository's page (private, only the maintainer sees it).
 
 Useful details: Nimbo version, Windows version, what you did and what happened. I aim to answer within a few days.
 
