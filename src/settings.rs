@@ -64,6 +64,8 @@ pub struct Ayarlar {
     pub ses_gostergesi: bool,
     /// Caps Lock / Num Lock basinca kisa gosterge
     pub kilit_gostergesi: bool,
+    /// Ada boyutu ekran cozunurlugune gore buyur (1080p: 1x, 2K: ~1.33x)
+    pub oto_boyut: bool,
     /// Internet kopunca / gelince bildirim
     pub ag_bildirim: bool,
     /// Kamera / mikrofon kullanilirken isik
@@ -141,6 +143,7 @@ impl Default for Ayarlar {
             zaman_ses: true,
             ses_gostergesi: true,
             kilit_gostergesi: true,
+            oto_boyut: true,
             ag_bildirim: true,
             kamera_isigi: true,
             mik_isigi: true,

@@ -195,6 +195,7 @@ const YAZILAR: &[[&str; 8]] = &[
     ["Şimdi", "Now", "现在", "अभी", "Ahora", "الآن", "Maintenant", "এখন"],
     ["Ses değişince göster", "Show when volume changes", "音量变化时显示", "आवाज़ बदलने पर दिखाएँ", "Mostrar al cambiar el volumen", "إظهار عند تغيير الصوت", "Afficher quand le volume change", "ভলিউম বদলালে দেখান"],
     ["Caps / Num Lock göster", "Show Caps / Num Lock", "显示 Caps / Num Lock", "Caps / Num Lock दिखाएँ", "Mostrar Bloq Mayús / Num", "إظهار Caps / Num Lock", "Afficher Verr. Maj / Num", "Caps / Num Lock দেখান"],
+    ["Ekrana göre boyut", "Size follows screen", "按屏幕调整大小", "स्क्रीन के अनुसार आकार", "Tamaño según pantalla", "الحجم حسب الشاشة", "Taille selon l'écran", "স্ক্রিন অনুযায়ী আকার"],
     ["Ağ", "Network", "网络", "नेटवर्क", "Red", "الشبكة", "Réseau", "নেটওয়ার্ক"],
     ["Bağlantı yok", "No connection", "无连接", "कनेक्शन नहीं", "Sin conexión", "لا يوجد اتصال", "Pas de connexion", "সংযোগ নেই"],
     ["İnternet koptu", "Internet disconnected", "网络已断开", "इंटरनेट बंद हो गया", "Internet desconectado", "انقطع الإنترنت", "Internet coupé", "ইন্টারনেট বিচ্ছিন্ন"],

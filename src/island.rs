@@ -520,6 +520,8 @@ pub struct Ada {
     /// Kapali adada ses gostergesi / Caps-Num gostergesi ne zamana kadar
     osd_bitis: Option<Instant>,
     kilit_bitis: Option<Instant>,
+    /// Fare adanin ustundeyken ya da son tus basisinda (arama/yazma acik kalip kapanmasin diye)
+    yazma_son: Instant,
     /// (true Caps / false Num, acik mi)
     kilit: (bool, bool),
     gizlilik: crate::privacy::Durum,
@@ -692,6 +694,7 @@ impl Ada {
                 ses_goster_bitis: None,
                 osd_bitis: None,
                 kilit_bitis: None,
+                yazma_son: Instant::now(),
                 kilit: (true, false),
                 gizlilik: Default::default(),
                 uyg_kaydir: 0,
@@ -760,7 +763,15 @@ impl Ada {
         unsafe {
             let _ = GetDpiForMonitor(e.hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
         }
-        let olcek = dx as f32 / 96.0;
+        let dpi_olcek = dx as f32 / 96.0;
+        // Mantiksal ekran yuksekligi 1080den buyukse (2K gibi) ada da orantili buyur; 1080 ve alti ayni kalir.
+        let ek = if ayar.oto_boyut {
+            let mantiksal = (e.alan.bottom - e.alan.top) as f32 / dpi_olcek;
+            (mantiksal / 1080.0).clamp(1.0, 1.5)
+        } else {
+            1.0
+        };
+        let olcek = dpi_olcek * ek;
         let pg = (PEN_G * olcek).ceil() as i32;
         let py = (PEN_Y * olcek).ceil() as i32;
         if pg != self.pg || py != self.py || self.dc.is_invalid() {
@@ -1100,6 +1111,17 @@ impl Ada {
         // Gorunur bir sey degisti mi? Bosta/gizliyken bos yere cizmemek icin (CPU).
         let mut degisti = false;
         let bildirim_sayisi = self.bildirimler.len();
+        // Arama/yazma kutusu acikken ada acik tutulur; ama fare disarida ve 10 sn tus basilmadiysa birak
+        if self.fare_ustunde {
+            self.yazma_son = simdi;
+        } else if (self.sehir_ara.is_some() || self.pano_ara.is_some() || self.duzen.is_some())
+            && simdi.duration_since(self.yazma_son) > Duration::from_secs(10)
+        {
+            self.sehir_ara = None;
+            self.pano_ara = None;
+            self.duzen_bitir();
+            degisti = true;
+        }
         // fare cikis mesaji kacmis olabilir: imlec gercekten adanin ustunde mi bak
         if self.fare_ustunde && self.surukle.is_none() && self.tasima.is_none() {
             let p = imlec();
@@ -1644,6 +1666,7 @@ impl Ada {
     /// Fare tekerlegi: pano sekmesinde listeyi kaydirir, baska yerde sesi acar/kisar.
     /// Klavyeden gelen karakter (zamanlayiciya yazarken).
     pub fn tus(&mut self, c: u32, ayar: &Ayarlar) {
+        self.yazma_son = Instant::now();
         if let Some(mut sorgu) = self.pano_ara.take() {
             match c {
                 27 => {
@@ -2345,9 +2368,8 @@ impl Ada {
 
     /// Klavye odagi gitti: bos aramayi kapat.
     pub fn odak_gitti(&mut self) {
-        if self.pano_ara.as_deref() == Some("") {
-            self.pano_ara = None;
-        }
+        // odak gittiyse tus alamayiz: arama kutusu acik kalip adayi tutmasin
+        self.pano_ara = None;
     }
 
     /// Disaridan bir dosya adanin ustune geldi: raf sekmesini ac.
@@ -2928,6 +2950,7 @@ impl Ada {
         let sol = cg / 2.0 - 8.0;
         let liste = vec![
             ("kilit_gosterge", "Caps / Num Lock göster"),
+            ("oto_boyut", "Ekrana göre boyut"),
             ("kamera_isigi", "Kamera ışığı"),
             ("mik_isigi", "Mikrofon ışığı"),
             ("oyun", "Oyunda gizle"),
@@ -3032,6 +3055,7 @@ impl Ada {
                     "zaman_ses" => ay.zaman_ses,
                     "ses_gosterge" => ay.ses_gostergesi,
                     "kilit_gosterge" => ay.kilit_gostergesi,
+                    "oto_boyut" => ay.oto_boyut,
                     "kamera_isigi" => ay.kamera_isigi,
                     "mik_isigi" => ay.mik_isigi,
                     "oyun" => ay.oyunda_gizle,

@@ -350,6 +350,10 @@ impl Uygulama {
             }
             "ses_gosterge" => a.ses_gostergesi = !a.ses_gostergesi,
             "kilit_gosterge" => a.kilit_gostergesi = !a.kilit_gostergesi,
+            "oto_boyut" => {
+                a.oto_boyut = !a.oto_boyut;
+                yerlestir = true;
+            }
             "ag_bildirim" => a.ag_bildirim = !a.ag_bildirim,
             "kamera_isigi" => a.kamera_isigi = !a.kamera_isigi,
             "mik_isigi" => a.mik_isigi = !a.mik_isigi,
