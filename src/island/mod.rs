@@ -587,12 +587,26 @@ impl Ada {
         unsafe {
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            // Simgeler Windows 11'in Segoe Fluent Icons yazi tipinde; Windows 10'da o yoksa ayni kodlari
+            // tasiyan Segoe MDL2 Assets kullanilir (kutucuk gorunmesin)
+            let fluent_var = {
+                let mut koleksiyon = None;
+                let mut sira = 0u32;
+                let mut var = windows::core::BOOL(0);
+                dw.GetSystemFontCollection(&mut koleksiyon, false).is_ok()
+                    && koleksiyon.is_some_and(|k| k.FindFamilyName(w!("Segoe Fluent Icons"), &mut sira, &mut var).is_ok() && var.as_bool())
+                    && !(cfg!(feature = "deneme") && std::env::var_os("NIMBO_MDL2").is_some())
+            };
+            let simge_aile = if fluent_var { w!("Segoe Fluent Icons") } else { w!("Segoe MDL2 Assets") };
+            if !fluent_var {
+                gunluk("Segoe Fluent Icons yok: simgeler Segoe MDL2 Assets ile ciziliyor");
+            }
             let bicim = |simge: bool,
                          kalinlik: DWRITE_FONT_WEIGHT,
                          boyut: f32,
                          hiza: DWRITE_TEXT_ALIGNMENT|
              -> windows::core::Result<IDWriteTextFormat> {
-                let aile = if simge { w!("Segoe Fluent Icons") } else { w!("Segoe UI") };
+                let aile = if simge { simge_aile } else { w!("Segoe UI") };
                 let f = dw.CreateTextFormat(
                     aile,
                     None,

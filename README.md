@@ -38,7 +38,7 @@ No installer and no admin rights are needed. Settings are kept in a `data` folde
 > [!NOTE]
 > The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway". To check your download, compare `Get-FileHash Nimbo-x.y.z-windows-x64.zip` (PowerShell) with the `.zip.sha256` file next to it in the release.
 
-Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. On Windows 10 it has not been tested yet: its icons use the Segoe Fluent Icons font, which comes with Windows 11; on Windows 10 install that font from Microsoft first, or the icons may show as boxes. Reports are welcome.
+Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. It should also work on Windows 10 (icons fall back to the built-in Segoe MDL2 Assets font when Segoe Fluent Icons is missing), but that has not been tested on a real Windows 10 PC yet; reports are welcome.
 
 ### Uninstall
 
