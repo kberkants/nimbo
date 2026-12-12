@@ -30,23 +30,23 @@ fn yaz_d(k: HKEY, ad: &str, deger: u32) {
 }
 
 /// Baslat menusundeki kisayol dosyasi (Programlar klasoru). Deneme surumu gercek kisayola dokunmaz.
-fn kisayol_yolu() -> Option<std::path::PathBuf> {
-    use windows::Win32::UI::Shell::{FOLDERID_Programs, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+fn kisayol_yolu(masaustu: bool) -> Option<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Programs, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     let ad = if cfg!(feature = "deneme") { "Nimbo (deneme).lnk" } else { "Nimbo.lnk" };
     unsafe {
-        let p = SHGetKnownFolderPath(&FOLDERID_Programs, KF_FLAG_DEFAULT, None).ok()?;
+        let p = SHGetKnownFolderPath(if masaustu { &FOLDERID_Desktop } else { &FOLDERID_Programs }, KF_FLAG_DEFAULT, None).ok()?;
         let yol = p.to_string().ok();
         windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
         Some(std::path::PathBuf::from(yol?).join(ad))
     }
 }
 
-/// Baslat menusune "Nimbo" kisayolunu yazar (ac) ya da siler; "nimbo" yazinca uygulama bulunsun.
-fn baslat_kisayolu(ac: bool) {
+/// Baslat menusune ya da masaustune "Nimbo" kisayolunu yazar (ac) ya da siler; "nimbo" yazinca uygulama bulunsun.
+fn kisayol_yaz(ac: bool, masaustu: bool) {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
-    let Some(yol) = kisayol_yolu() else {
-        settings::gunluk("baslat kisayolu: klasor bulunamadi");
+    let Some(yol) = kisayol_yolu(masaustu) else {
+        settings::gunluk("kisayol: klasor bulunamadi");
         return;
     };
     if !ac {
@@ -76,13 +76,27 @@ fn baslat_kisayolu(ac: bool) {
         dosya.Save(&w(&yol), true)
     })();
     if let Err(e) = sonuc {
-        settings::gunluk(&format!("baslat kisayolu yazilamadi: {e}"));
+        settings::gunluk(&format!("kisayol yazilamadi: {e}"));
     }
+}
+
+/// Masaustu kisayolunu yazar ya da siler.
+pub fn masaustu_kisayolu(ac: bool) {
+    kisayol_yaz(ac, true);
+}
+
+/// "Masaustune de kisayol eklensin mi?" sorusu; evet ise true.
+pub fn masaustu_sor() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_YESNO};
+    let m = crate::i18n::m;
+    let metin = HSTRING::from(m("Nimbo'yu Başlat menüsünde artık \"nimbo\" yazarak bulabilirsin.\n\nMasaüstüne de kısayol eklensin mi?\n\n(Sonradan tepsi menüsünden değiştirebilirsin.)"));
+    let baslik = HSTRING::from(m("Nimbo kısayolu"));
+    unsafe { MessageBoxW(None, &metin, &baslik, MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) == IDYES }
 }
 
 /// Windows'un "Yuklu uygulamalar" listesindeki Nimbo kaydini ve Baslat kisayolunu yazar (ac) ya da siler. Yonetici izni gerekmez.
 pub fn liste_kaydi(ac: bool) {
-    baslat_kisayolu(ac);
+    kisayol_yaz(ac, false);
     unsafe {
         if !ac {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(LISTE));
@@ -146,6 +160,7 @@ fn baslat(ayarlari_sil: bool) -> bool {
     // sadece bizim dosyalar; klasorun tamamina dokunulmaz
     settings::baslangic_ayarla(false);
     liste_kaydi(false);
+    masaustu_kisayolu(false);
     let betik = format!(
         r#"$ErrorActionPreference = 'SilentlyContinue'
 $exe = {exe}

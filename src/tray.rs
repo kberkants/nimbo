@@ -21,6 +21,7 @@ pub struct Tepsi {
     m_oyun: CheckMenuItem,
     m_baslangic: CheckMenuItem,
     m_liste: CheckMenuItem,
+    m_masaustu: CheckMenuItem,
     m_rahatsiz: CheckMenuItem,
     mavi_oto_ogeler: Vec<(u8, CheckMenuItem)>,
     sekme_ogeler: Vec<(&'static str, CheckMenuItem)>,
@@ -86,6 +87,7 @@ impl Tepsi {
         let m_oyun = kutu("oyun", "Oyunda gizle", ayar.oyunda_gizle);
         let m_baslangic = kutu("baslangic", "Başlangıçta çalış", ayar.baslangicta);
         let m_liste = kutu("liste", "Windows uygulama listesinde göster", ayar.uygulama_listesi);
+        let m_masaustu = kutu("masaustu", "Masaüstünde kısayol", ayar.masaustu_kisayol);
         let m_kaldir = MenuItem::with_id("kaldir", crate::i18n::m("Nimbo'yu kaldır…"), true, None);
         let sekme_alt = Submenu::new(crate::i18n::m("Sekmeler"), true);
         let mut sekme_ogeler = Vec::new();
@@ -138,6 +140,7 @@ impl Tepsi {
             &ayrac2,
             &m_baslangic,
             &m_liste,
+            &m_masaustu,
             &ayrac3,
             &m_kaldir,
             &cik,
@@ -150,6 +153,7 @@ impl Tepsi {
             m_oyun,
             m_baslangic,
             m_liste,
+            m_masaustu,
             m_rahatsiz,
             mavi_oto_ogeler,
             sekme_ogeler,
@@ -195,6 +199,7 @@ impl Tepsi {
         self.m_oyun.set_checked(ayar.oyunda_gizle);
         self.m_baslangic.set_checked(ayar.baslangicta);
         self.m_liste.set_checked(ayar.uygulama_listesi);
+        self.m_masaustu.set_checked(ayar.masaustu_kisayol);
         self.m_rahatsiz.set_checked(ayar.rahatsiz);
         for (v, o) in &self.mavi_oto_ogeler {
             o.set_checked(ayar.mavi_oto == *v);

@@ -29,6 +29,10 @@ pub struct Ayarlar {
     pub baslangicta: bool,
     /// Windows'un "Yuklu uygulamalar" listesinde gorunsun mu (kaldirabilmek icin)
     pub uygulama_listesi: bool,
+    /// Masaustunde Nimbo kisayolu olsun mu
+    pub masaustu_kisayol: bool,
+    /// Masaustu kisayolu sorusu daha sorulmadi (bir kez sorulur)
+    pub masaustu_sorulsun: bool,
     /// Panelin zemin saydamligi (%40-100)
     pub saydamlik: u8,
     /// Kapali sekmeler: "muzik", "ses", "pil", "pano", "saat", "hava", "sistem"
@@ -118,6 +122,8 @@ impl Default for Ayarlar {
             oyunda_gizle: true,
             baslangicta: false,
             uygulama_listesi: true,
+            masaustu_kisayol: false,
+            masaustu_sorulsun: true,
             saydamlik: 96,
             gizli_sekmeler: Vec::new(),
             son_sekme: "muzik".into(),

@@ -287,6 +287,10 @@ impl Uygulama {
                 }
                 return;
             }
+            "masaustu" => {
+                a.masaustu_kisayol = !a.masaustu_kisayol;
+                uninstall::masaustu_kisayolu(a.masaustu_kisayol);
+            }
             "kaldir" => {
                 if uninstall::sor_ve_baslat() {
                     blue_light::sifirla();
@@ -691,6 +695,15 @@ fn main() {
         }
         // Windows uygulama listesi kaydi (yol ve surum guncel kalsin)
         uninstall::liste_kaydi(ayar.uygulama_listesi);
+        // Masaustu kisayolu: ilk acilista bir kez sor, sonra ayara uydur
+        if ayar.masaustu_sorulsun {
+            ayar.masaustu_sorulsun = false;
+            if !ayar.masaustu_kisayol && uninstall::masaustu_sor() {
+                ayar.masaustu_kisayol = true;
+            }
+            ayar.kaydet();
+        }
+        uninstall::masaustu_kisayolu(ayar.masaustu_kisayol);
 
         let ornek = GetModuleHandleW(None).unwrap_or_default();
         let sinif = WNDCLASSW {
