@@ -1,0 +1,455 @@
+//! Pano gecmisi: son kopyalanan 50 yazi. Sabitlenenler listenin basinda, kullanicinin verdigi sirada durur. Sabitlenenler veri\pano.json'da saklanir, gerisi
+//! program kapaninca silinir.
+
+use crate::settings::{gunluk, veri_klasoru};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
+    SetClipboardData,
+};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::Foundation::GlobalFree;
+use windows::core::w;
+use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
+
+const EN_FAZLA: usize = 50;
+const EN_UZUN: usize = 20_000;
+
+pub struct Oge {
+    pub metin: String,
+    pub sabit: bool,
+    pub zaman: Instant,
+    /// Resimse: tam boy dosyada (veri\pano-resimler), bellekte sadece kucuk onizleme
+    pub resim: Option<Resim>,
+}
+
+pub const KUCUK_G: u32 = 68;
+pub const KUCUK_Y: u32 = 40;
+const EN_BUYUK_RESIM: usize = 48 * 1024 * 1024;
+
+pub struct Resim {
+    pub dosya: std::path::PathBuf,
+    /// KUCUK_G x KUCUK_Y, BGRA
+    pub kucuk: Vec<u8>,
+    hash: u64,
+}
+
+impl Drop for Resim {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.dosya);
+    }
+}
+
+fn resim_klasoru() -> std::path::PathBuf {
+    veri_klasoru().join("pano-resimler")
+}
+
+pub struct Pano {
+    pub ogeler: Vec<Oge>,
+    /// Kendi koydugumuz yaziyi tekrar eklememek icin
+    son_koydugumuz: Option<String>,
+    son_resim: Option<u64>,
+    /// En fazla kac resim tutulur (0 = resimler kapali)
+    pub resim_siniri: usize,
+}
+
+impl Pano {
+    pub fn ac() -> Pano {
+        let mut ogeler = Vec::new();
+        if let Ok(m) = std::fs::read_to_string(veri_klasoru().join("pano.json")) {
+            if let Ok(liste) = serde_json::from_str::<Vec<String>>(m.trim_start_matches('\u{feff}')) {
+                for metin in liste {
+                    ogeler.push(Oge { metin, sabit: true, zaman: Instant::now(), resim: None });
+                }
+            }
+        }
+        // onceki oturumdan kalan resim dosyalari
+        if let Ok(d) = std::fs::read_dir(resim_klasoru()) {
+            for e in d.flatten() {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        Pano { ogeler, son_koydugumuz: None, son_resim: None, resim_siniri: 5 }
+    }
+
+    fn kaydet(&self) {
+        let liste: Vec<&String> = self.ogeler.iter().filter(|o| o.sabit && o.resim.is_none()).map(|o| &o.metin).collect();
+        if let Ok(m) = serde_json::to_string_pretty(&liste) {
+            let gecici = veri_klasoru().join("pano.json.yeni");
+            if std::fs::write(&gecici, m).is_ok() {
+                crate::settings::yer_degistir(&gecici, &veri_klasoru().join("pano.json"));
+            }
+        }
+    }
+
+    /// WM_CLIPBOARDUPDATE geldiginde: panodaki yaziyi listenin basina al.
+    pub fn degisti(&mut self, hwnd: HWND) -> bool {
+        let Some(metin) = pano_oku(hwnd) else {
+            return self.resim_degisti(hwnd);
+        };
+        if self.son_koydugumuz.take().as_deref() == Some(metin.as_str()) {
+            return false;
+        }
+        self.ekle(metin);
+        true
+    }
+
+    /// Deneme kapisi: panoya dokunmadan listeye yazi ekle.
+    #[allow(dead_code)]
+    pub fn deneme_ekle(&mut self, metin: &str) {
+        self.ekle(metin.to_string());
+    }
+
+    fn ekle(&mut self, metin: String) {
+        if metin.trim().is_empty() || metin.len() > EN_UZUN {
+            return;
+        }
+        // sabitlenmis bir yazi tekrar kopyalandiysa yerinde kalir
+        if let Some(i) = self.ogeler.iter().position(|o| o.metin == metin) {
+            if self.ogeler[i].sabit {
+                self.ogeler[i].zaman = Instant::now();
+                return;
+            }
+            self.ogeler.remove(i);
+        }
+        // yeni yazi sabitlenenlerin hemen altina girer
+        let yer = self.sabit_sayisi();
+        self.ogeler.insert(yer, Oge { metin, sabit: false, zaman: Instant::now(), resim: None });
+        // sabit olmayanlar 20'yi gecmesin
+        let mut say = 0;
+        self.ogeler.retain(|o| {
+            if o.sabit {
+                return true;
+            }
+            say += 1;
+            say <= EN_FAZLA
+        });
+    }
+
+    /// Panoda yazi yok: resim varsa listeye ekle.
+    fn resim_degisti(&mut self, hwnd: HWND) -> bool {
+        if self.resim_siniri == 0 {
+            return false;
+        }
+        let Some(dib) = resim_oku(hwnd) else { return false };
+        let Some((en, boy, kucuk)) = dib_kucult(&dib) else { return false };
+        let hash = dib.iter().step_by((dib.len() / 4096).max(1)).fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3)) ^ dib.len() as u64;
+        if self.son_resim.take() == Some(hash) {
+            return false;
+        }
+        // ayni resim zaten varsa eskisi gider, yenisi basa gelir
+        if let Some(i) = self.ogeler.iter().position(|o| o.resim.as_ref().is_some_and(|r| r.hash == hash)) {
+            if self.ogeler[i].sabit {
+                self.ogeler[i].zaman = Instant::now();
+                return true;
+            }
+            self.ogeler.remove(i);
+        }
+        let klasor = resim_klasoru();
+        let _ = std::fs::create_dir_all(&klasor);
+        let ad = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let dosya = klasor.join(format!("{ad}.bmp"));
+        let mut b = Vec::with_capacity(14 + dib.len());
+        b.extend_from_slice(b"BM");
+        b.extend_from_slice(&((14 + dib.len()) as u32).to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(&(14 + dib_piksel_basi(&dib).unwrap_or(40) as u32).to_le_bytes());
+        b.extend_from_slice(&dib);
+        if std::fs::write(&dosya, b).is_err() {
+            return false;
+        }
+        let yer = self.sabit_sayisi();
+        self.ogeler.insert(
+            yer,
+            Oge { metin: crate::i18n::f("Resim {en}×{boy}", &[("en", &en.to_string()), ("boy", &boy.to_string())]), sabit: false, zaman: Instant::now(), resim: Some(Resim { dosya, kucuk, hash }) },
+        );
+        // sabit olmayan resimler sinirda kalsin (en eskiler gider)
+        let mut say = 0;
+        let sinir = self.resim_siniri;
+        self.ogeler.retain(|o| {
+            if o.sabit || o.resim.is_none() {
+                return true;
+            }
+            say += 1;
+            say <= sinir
+        });
+        true
+    }
+
+    /// Tiklanan ogeyi tekrar panoya koyar; liste oldugu gibi kalir (oge yerinden oynamaz).
+    pub fn kopyala(&mut self, i: usize, hwnd: HWND) -> bool {
+        let Some(o) = self.ogeler.get(i) else { return false };
+        if let Some(r) = &o.resim {
+            let hash = r.hash;
+            let Ok(b) = std::fs::read(&r.dosya) else { return false };
+            if b.len() > 14 && resim_yaz(hwnd, &b[14..]) {
+                self.son_resim = Some(hash);
+                return true;
+            }
+            return false;
+        }
+        let metin = o.metin.clone();
+        if pano_yaz(hwnd, &metin) {
+            self.son_koydugumuz = Some(metin);
+            return true;
+        }
+        false
+    }
+
+    /// Tek bir ogeyi siler.
+    pub fn sil(&mut self, i: usize) {
+        if i < self.ogeler.len() {
+            let o = self.ogeler.remove(i);
+            if o.sabit {
+                self.kaydet();
+            }
+        }
+    }
+
+    pub fn sabit_sayisi(&self) -> usize {
+        self.ogeler.iter().take_while(|o| o.sabit).count()
+    }
+
+    /// Sabitle: sabitlenenlerin sonuna tasinir. Sabitlikten cikar: sabitsizlerin basina tasinir.
+    pub fn sabitle(&mut self, i: usize) {
+        if i >= self.ogeler.len() {
+            return;
+        }
+        let mut o = self.ogeler.remove(i);
+        o.sabit = !o.sabit;
+        let yer = self.sabit_sayisi();
+        self.ogeler.insert(yer, o);
+        self.kaydet();
+    }
+
+    /// Sabitlenmis bir ogeyi baska bir sabit yere tasi (surukleme sirasinda; kaydetmez).
+    pub fn tasi(&mut self, i: usize, hedef: usize) -> usize {
+        let n = self.sabit_sayisi();
+        if i >= n || n == 0 {
+            return i;
+        }
+        let hedef = hedef.min(n - 1);
+        if hedef != i {
+            let o = self.ogeler.remove(i);
+            self.ogeler.insert(hedef, o);
+        }
+        hedef
+    }
+
+    pub fn sirayi_kaydet(&self) {
+        self.kaydet();
+    }
+
+    /// Hepsini siler, sabitlenenler dahil.
+    pub fn sifirla(&mut self) {
+        let sabit_vardi = self.ogeler.iter().any(|o| o.sabit);
+        self.ogeler.clear();
+        if sabit_vardi {
+            self.kaydet();
+        }
+        gunluk("pano sifirlandi");
+    }
+}
+
+/// "2 dk", "1 sa" gibi.
+pub fn ne_zaman(z: Instant) -> String {
+    let s = z.elapsed();
+    if s < Duration::from_secs(60) {
+        crate::i18n::m("şimdi").into()
+    } else if s < Duration::from_secs(3600) {
+        crate::i18n::f("{n} dk", &[("n", &(s.as_secs() / 60).to_string())])
+    } else if s < Duration::from_secs(86400) {
+        crate::i18n::f("{n} sa", &[("n", &(s.as_secs() / 3600).to_string())])
+    } else {
+        crate::i18n::f("{n} gün", &[("n", &(s.as_secs() / 86400).to_string())])
+    }
+}
+
+fn pano_ac(hwnd: HWND) -> bool {
+    // Baska bir program panoyu tutuyor olabilir: birkac kez dene
+    for _ in 0..5 {
+        if unsafe { OpenClipboard(Some(hwnd)) }.is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    false
+}
+
+/// Sifre yoneticileri ve benzeri programlar kopyaladiklari seyin gecmise alinmamasini bu iki bicimle isteyebilir.
+fn gizli_kopya(hwnd: HWND) -> bool {
+    unsafe {
+        let dislanan = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+        if dislanan != 0 && IsClipboardFormatAvailable(dislanan).is_ok() {
+            return true;
+        }
+        let gecmis = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+        if gecmis != 0 && IsClipboardFormatAvailable(gecmis).is_ok() && pano_ac(hwnd) {
+            let mut yasak = false;
+            if let Ok(h) = GetClipboardData(gecmis) {
+                let g = HGLOBAL(h.0);
+                let p = GlobalLock(g) as *const u32;
+                if !p.is_null() {
+                    // 0 = geçmişe alma
+                    yasak = GlobalSize(g) >= 4 && *p == 0;
+                    let _ = GlobalUnlock(g);
+                }
+            }
+            let _ = CloseClipboard();
+            return yasak;
+        }
+        false
+    }
+}
+
+fn pano_oku(hwnd: HWND) -> Option<String> {
+    unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).is_err() || gizli_kopya(hwnd) || !pano_ac(hwnd) {
+            return None;
+        }
+        let mut sonuc = None;
+        if let Ok(h) = GetClipboardData(CF_UNICODETEXT.0 as u32) {
+            let g = HGLOBAL(h.0);
+            let p = GlobalLock(g) as *const u16;
+            if !p.is_null() {
+                let en_fazla = GlobalSize(g) / 2;
+                let mut n = 0;
+                while n < en_fazla && *p.add(n) != 0 {
+                    n += 1;
+                }
+                sonuc = Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, n)));
+                let _ = GlobalUnlock(g);
+            }
+        }
+        let _ = CloseClipboard();
+        sonuc
+    }
+}
+
+fn pano_yaz(hwnd: HWND, metin: &str) -> bool {
+    let w: Vec<u16> = metin.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        if !pano_ac(hwnd) {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let mut tamam = false;
+        if let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2) {
+            let p = GlobalLock(g) as *mut u16;
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(w.as_ptr(), p, w.len());
+                let _ = GlobalUnlock(g);
+                tamam = SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(g.0))).is_ok();
+            }
+            if !tamam {
+                // pano sahiplenmediyse bellek bizde kalir
+                let _ = GlobalFree(Some(g));
+            }
+        }
+        let _ = CloseClipboard();
+        tamam
+    }
+}
+
+/// DIB'in piksel verisinin basladigi yer (baslik + renk maskeleri + palet).
+fn dib_piksel_basi(d: &[u8]) -> Option<usize> {
+    if d.len() < 40 {
+        return None;
+    }
+    let u = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+    let boyut = u(0) as usize;
+    let sikistirma = u(16);
+    let renkler = u(32) as usize;
+    let ek = if sikistirma == 3 && boyut == 40 { 12 } else { 0 };
+    boyut.checked_add(ek)?.checked_add(renkler.checked_mul(4)?)
+}
+
+/// 24 ve 32 bit DIB'ten (en, boy, KUCUK_G x KUCUK_Y BGRA onizleme): ortadan kirpilarak sigdirilir.
+fn dib_kucult(d: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let bas = dib_piksel_basi(d)?;
+    let u = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+    let (g, y) = (u(4) as i32, u(8) as i32);
+    let bit = u16::from_le_bytes([d[14], d[15]]) as usize;
+    let sikistirma = u(16);
+    if g <= 0 || y == 0 || !(bit == 24 || bit == 32) || !(sikistirma == 0 || sikistirma == 3) {
+        return None;
+    }
+    let (g, ust_alt, yuk) = (g as usize, y < 0, y.unsigned_abs() as usize);
+    let adim = g.checked_mul(bit)?.div_ceil(32).checked_mul(4)?;
+    if bas.checked_add(adim.checked_mul(yuk)?)? > d.len() {
+        return None;
+    }
+    let bayt = bit / 8;
+    let olcek = (KUCUK_G as f32 / g as f32).max(KUCUK_Y as f32 / yuk as f32);
+    let mut cikti = vec![255u8; (KUCUK_G * KUCUK_Y * 4) as usize];
+    let (mx, my) = (g as f32 / 2.0, yuk as f32 / 2.0);
+    for ty in 0..KUCUK_Y {
+        for tx in 0..KUCUK_G {
+            let (mut t, mut n) = ([0u32; 3], 0u32);
+            for oy in 0..3 {
+                for ox in 0..3 {
+                    let sx = mx + (tx as f32 + (ox as f32 + 0.5) / 3.0 - KUCUK_G as f32 / 2.0) / olcek;
+                    let sy = my + (ty as f32 + (oy as f32 + 0.5) / 3.0 - KUCUK_Y as f32 / 2.0) / olcek;
+                    let (sx, sy) = ((sx as usize).min(g - 1), (sy as usize).min(yuk - 1));
+                    let satir = if ust_alt { sy } else { yuk - 1 - sy };
+                    let p = bas + satir * adim + sx * bayt;
+                    t[0] += d[p] as u32;
+                    t[1] += d[p + 1] as u32;
+                    t[2] += d[p + 2] as u32;
+                    n += 1;
+                }
+            }
+            let o = ((ty * KUCUK_G + tx) * 4) as usize;
+            cikti[o] = (t[0] / n) as u8;
+            cikti[o + 1] = (t[1] / n) as u8;
+            cikti[o + 2] = (t[2] / n) as u8;
+        }
+    }
+    Some((g as u32, yuk as u32, cikti))
+}
+
+fn resim_oku(hwnd: HWND) -> Option<Vec<u8>> {
+    unsafe {
+        if IsClipboardFormatAvailable(CF_DIB.0 as u32).is_err() || gizli_kopya(hwnd) || !pano_ac(hwnd) {
+            return None;
+        }
+        let mut sonuc = None;
+        if let Ok(h) = GetClipboardData(CF_DIB.0 as u32) {
+            let g = HGLOBAL(h.0);
+            let boy = GlobalSize(g);
+            let p = GlobalLock(g) as *const u8;
+            if !p.is_null() && boy > 40 && boy <= EN_BUYUK_RESIM {
+                sonuc = Some(std::slice::from_raw_parts(p, boy).to_vec());
+            }
+            if !p.is_null() {
+                let _ = GlobalUnlock(g);
+            }
+        }
+        let _ = CloseClipboard();
+        sonuc
+    }
+}
+
+fn resim_yaz(hwnd: HWND, dib: &[u8]) -> bool {
+    unsafe {
+        if !pano_ac(hwnd) {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let mut tamam = false;
+        if let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, dib.len()) {
+            let p = GlobalLock(g) as *mut u8;
+            if !p.is_null() {
+                std::ptr::copy_nonoverlapping(dib.as_ptr(), p, dib.len());
+                let _ = GlobalUnlock(g);
+                tamam = SetClipboardData(CF_DIB.0 as u32, Some(HANDLE(g.0))).is_ok();
+            }
+            if !tamam {
+                let _ = GlobalFree(Some(g));
+            }
+        }
+        let _ = CloseClipboard();
+        tamam
+    }
+}

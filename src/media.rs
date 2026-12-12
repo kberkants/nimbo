@@ -20,7 +20,7 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, Co
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::UI::Shell::SHCreateMemStream;
 
-use crate::pil::kilit;
+use crate::battery::kilit;
 
 /// Kapak: KAPAK_BOY x KAPAK_BOY, BGRA (on carpilmis), ve ondan cikan vurgu rengi (0xRRGGBB).
 pub const KAPAK_BOY: u32 = 112;
@@ -87,6 +87,59 @@ pub static ACIK: AtomicBool = AtomicBool::new(true);
 pub static YAVAS: AtomicBool = AtomicBool::new(false);
 static KANAL: Mutex<Option<Sender<Komut>>> = Mutex::new(None);
 
+/// Medya calan programlar (Windows'un medya oturumlari), sirasiyla.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kaynak {
+    /// Program kimligi + ayni programin kacinci oturumu ("chrome.exe#1")
+    pub id: String,
+    pub ad: String,
+    pub caliyor: bool,
+    /// Adada gosterilen bu mu
+    pub secili: bool,
+}
+pub static KAYNAKLAR: Mutex<Vec<Kaynak>> = Mutex::new(Vec::new());
+/// Kullanicinin sectigi kaynak (None: Windows'un simdiki oturumu)
+static SECILI: Mutex<Option<String>> = Mutex::new(None);
+
+/// Bu kaynagi goster ve dugmeler ona gitsin.
+pub fn kaynak_sec(id: &str) {
+    *kilit(&SECILI) = Some(id.to_string());
+    komut(Komut::Yenile);
+}
+
+/// Butun oturumlar ve kimlikleri.
+fn oturumlar(y: &Yonetici) -> Vec<(String, Oturum)> {
+    let mut v: Vec<(String, Oturum)> = Vec::new();
+    let Ok(liste) = y.GetSessions() else { return v };
+    let n = liste.Size().unwrap_or(0);
+    for i in 0..n {
+        let Ok(o) = liste.GetAt(i) else { continue };
+        let aumid = o.SourceAppUserModelId().map(|s| s.to_string_lossy()).unwrap_or_default();
+        let sira = v.iter().filter(|(id, _)| id.rsplit_once('#').map(|x| x.0) == Some(aumid.as_str())).count();
+        v.push((format!("{aumid}#{sira}"), o));
+    }
+    v
+}
+
+/// Gosterilecek oturum: secilen varsa o, yoksa Windows'un simdiki oturumu.
+fn secili_oturum(y: &Yonetici) -> Option<(String, Oturum)> {
+    let liste = oturumlar(y);
+    let secili = kilit(&SECILI).clone();
+    if let Some(id) = secili {
+        if let Some(x) = liste.iter().find(|(i, _)| *i == id) {
+            return Some(x.clone());
+        }
+    }
+    let simdiki = y.GetCurrentSession().ok()?;
+    let aumid = simdiki.SourceAppUserModelId().ok()?.to_string_lossy();
+    let id = liste.iter().find(|(i, _)| i.rsplit_once('#').map(|x| x.0) == Some(aumid.as_str())).map(|x| x.0.clone()).unwrap_or(format!("{aumid}#0"));
+    Some((id, simdiki))
+}
+
+fn caliyor_mu(o: &Oturum) -> bool {
+    o.GetPlaybackInfo().and_then(|b| b.PlaybackStatus()).map(|d| d == Calma::Playing).unwrap_or(false)
+}
+
 pub fn komut(k: Komut) {
     if let Some(t) = kilit(&KANAL).as_ref() {
         let _ = t.send(k);
@@ -116,7 +169,31 @@ pub fn baslat(haber: fn()) {
                     if yonetici.is_none() {
                         yonetici = Yonetici::RequestAsync().and_then(|o| o.join()).ok();
                     }
-                    let oturum = yonetici.as_ref().and_then(|y| y.GetCurrentSession().ok());
+                    // kaynak listesi; yeni calmaya baslayan bir kaynak olursa ona gec
+                    if let Some(y) = yonetici.as_ref() {
+                        let liste = oturumlar(y);
+                        let onceki = kilit(&KAYNAKLAR).clone();
+                        for (id, o) in &liste {
+                            if !ilk && caliyor_mu(o) && !onceki.iter().any(|k| k.id == *id && k.caliyor) {
+                                *kilit(&SECILI) = Some(id.clone());
+                            }
+                        }
+                        let secili = secili_oturum(y).map(|x| x.0);
+                        let yeni: Vec<Kaynak> = liste
+                            .iter()
+                            .map(|(id, o)| Kaynak {
+                                id: id.clone(),
+                                ad: kaynak_adi(id.rsplit_once('#').map(|x| x.0).unwrap_or(id)),
+                                caliyor: caliyor_mu(o),
+                                secili: secili.as_deref() == Some(id.as_str()),
+                            })
+                            .collect();
+                        if yeni != onceki {
+                            *kilit(&KAYNAKLAR) = yeni;
+                            haber();
+                        }
+                    }
+                    let oturum = yonetici.as_ref().and_then(secili_oturum).map(|x| x.1);
                     let mut yeni = oturum.as_ref().and_then(oku);
                     if let (Some(s), Some(o)) = (yeni.as_mut(), oturum.as_ref()) {
                         let anahtar = format!("{}\u{1}{}", s.baslik, s.sanatci);
@@ -156,14 +233,23 @@ pub fn baslat(haber: fn()) {
                         a.okundu = b.okundu;
                     }
                     ilk = false;
-                } else if kilit(&SARKI).take().is_some() {
-                    haber();
+                } else {
+                    let a = kilit(&SARKI).take().is_some();
+                    let b = {
+                        let mut k = kilit(&KAYNAKLAR);
+                        let var = !k.is_empty();
+                        k.clear();
+                        var
+                    };
+                    if a || b {
+                        haber();
+                    }
                 }
 
                 let bekle = if YAVAS.load(Ordering::Relaxed) || !ACIK.load(Ordering::Relaxed) { 5000 } else { 1000 };
                 match rx.recv_timeout(Duration::from_millis(bekle)) {
                     Ok(k) => {
-                        if let Some(o) = yonetici.as_ref().and_then(|y| y.GetCurrentSession().ok()) {
+                        if let Some(o) = yonetici.as_ref().and_then(secili_oturum).map(|x| x.1) {
                             let sonuc = match k {
                                 Komut::Onceki => o.TrySkipPreviousAsync().and_then(|a| a.join()),
                                 Komut::OynatDuraklat => o.TryTogglePlayPauseAsync().and_then(|a| a.join()),
@@ -174,7 +260,7 @@ pub fn baslat(haber: fn()) {
                                 Komut::Yenile => Ok(true),
                             };
                             if !matches!(k, Komut::Yenile) {
-                                crate::ayarlar::gunluk(&format!("muzik komutu {k:?}: {sonuc:?}"));
+                                crate::settings::gunluk(&format!("muzik komutu {k:?}: {sonuc:?}"));
                             }
                         }
                         // komuttan sonra durumu cabuk guncelle
@@ -352,4 +438,57 @@ fn vurgu_rengi(bgra: &[u8]) -> u32 {
     };
     let to = |f: f32| (((f + m) * 255.0).round() as u32).min(255);
     (to(r1) << 16) | (to(g1) << 8) | to(b1)
+}
+
+/// Kapaga tiklaninca calan programin penceresini one getirir (en iyi tahmin: program adi, kaynak
+/// kimligiyle eslesen ilk gorunen pencere). Bulamazsa false.
+pub fn kaynagi_one_getir(id: &str) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let aumid = id.rsplit_once('#').map(|x| x.0).unwrap_or(id).to_lowercase();
+    if aumid.is_empty() {
+        return false;
+    }
+    struct Ara {
+        aumid: String,
+        bulunan: Option<HWND>,
+    }
+    unsafe extern "system" fn gez(h: HWND, p: LPARAM) -> windows::core::BOOL {
+        unsafe {
+            let a = &mut *(p.0 as *mut Ara);
+            if !IsWindowVisible(h).as_bool() || GetWindowTextLengthW(h) == 0 || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid()) {
+                return true.into();
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return true.into() };
+            let mut tampon = [0u16; 520];
+            let mut n = tampon.len() as u32;
+            let tamam = QueryFullProcessImageNameW(ph, PROCESS_NAME_FORMAT(0), windows::core::PWSTR(tampon.as_mut_ptr()), &mut n).is_ok();
+            let _ = CloseHandle(ph);
+            if tamam {
+                let yol = String::from_utf16_lossy(&tampon[..n as usize]).to_lowercase();
+                let ad = yol.rsplit('\\').next().unwrap_or("").trim_end_matches(".exe").to_string();
+                if ad.len() >= 3 && (a.aumid.contains(&ad) || ad.contains(a.aumid.trim_end_matches(".exe"))) {
+                    a.bulunan = Some(h);
+                    return false.into();
+                }
+            }
+            true.into()
+        }
+    }
+    let mut a = Ara { aumid, bulunan: None };
+    unsafe {
+        let _ = EnumWindows(Some(gez), LPARAM(&mut a as *mut Ara as isize));
+        let Some(h) = a.bulunan else { return false };
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        // tiklama bizim penceremizden geldi; yine de Windows arka plandan one almayi engelleyebilir
+        windows::Win32::UI::Input::KeyboardAndMouse::keybd_event(0x12, 0, Default::default(), 0);
+        windows::Win32::UI::Input::KeyboardAndMouse::keybd_event(0x12, 0, windows::Win32::UI::Input::KeyboardAndMouse::KEYEVENTF_KEYUP, 0);
+        let _ = SetForegroundWindow(h);
+    }
+    true
 }

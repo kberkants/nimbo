@@ -1,6 +1,6 @@
 # Nimbo (eski adi Ada): derlenmis exe'yi program klasorune koyar ve Baslat menusune kisayol ekler.
-# Kullanim: powershell -File kur.ps1            (sadece kopyala + kisayol)
-#           powershell -File kur.ps1 -Baslangic (ayrica Windows acilinca baslasin)
+# Kullanim: powershell -File install.ps1            (sadece kopyala + kisayol)
+#           powershell -File install.ps1 -Baslangic (ayrica Windows acilinca baslasin)
 param([switch]$Baslangic)
 $kok = Split-Path $MyInvocation.MyCommand.Path
 $exe = Join-Path $kok 'program\nimbo.exe'
@@ -34,10 +34,10 @@ if ($Baslangic) {
     # Ada acilisinda ayarlar.json'daki "baslangicta" degerine gore kaydi kendisi duzeltir
     $ayar = Join-Path $kok 'program\veri\ayarlar.json'
     if (Test-Path $ayar) {
-        $j = Get-Content $ayar -Raw | ConvertFrom-Json
+        $j = [IO.File]::ReadAllText($ayar, [Text.Encoding]::UTF8) | ConvertFrom-Json
         $j.baslangicta = $true
         # BOM'suz yaz: Ada'nin okuyucusu BOM'u kabul etmez
-        [IO.File]::WriteAllText($ayar, ($j | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+        [IO.File]::WriteAllText($ayar, ($j | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false))
     }
     Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Ada -ErrorAction SilentlyContinue
     Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Nimbo -Value "`"$exe`""
@@ -45,5 +45,6 @@ if ($Baslangic) {
 }
 
 if (-not (Get-Process nimbo -ErrorAction SilentlyContinue)) {
-    Start-Process $exe -WorkingDirectory (Split-Path $exe)
+    # Yonetici penceresinden acilirsa Nimbo da yonetici olur ve Explorer'dan dosya birakilamaz: sade yetkiyle ac
+    Start-Process explorer.exe -ArgumentList "`"$exe`""
 }

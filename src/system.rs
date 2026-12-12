@@ -1,13 +1,13 @@
 //! Sistem: islemci ve bellek kullanimi, ekran karti kullanimi ve sicakligi.
 //! Sadece Sistem sekmesi acikken saniyede bir olculur; baska zaman hic calismaz.
 //! Ekran karti sicakligi, Gorev Yoneticisi'nin kullandigi D3DKMT sorgusuyla okunur (yonetici izni gerekmez).
-//! Islemci sicakligi: yonetici yetkisiyle calisan ada-sicaklik.exe (PawnIO) veri\sicaklik.txt'ye yazar;
+//! Islemci sicakligi: yonetici yetkisiyle calisan nimbo-sicaklik.exe (PawnIO) veri\sicaklik.txt'ye yazar;
 //! burada sadece o dosya okunur. Yardimci calismiyorsa Gorev Zamanlayici'daki "Nimbo Sicaklik" gorevi baslatilir.
 
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PdhAddEnglishCounterW,
-    PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+    PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
@@ -70,6 +70,9 @@ pub struct Olcum {
     pub kart: Option<f32>,
     pub kart_sicaklik: Option<f32>,
     pub islemci_sicaklik: Option<f32>,
+    /// Nimbo'nun kendi bellegi (MB) ve islemci kullanimi (%, tum cekirdeklerin yuzdesi)
+    pub nimbo_bellek: f32,
+    pub nimbo_islemci: f32,
 }
 
 #[derive(Default)]
@@ -81,10 +84,22 @@ pub struct Sistem {
     /// Son 60 saniyenin islemci kullanimi
     pub gecmis: Vec<f32>,
     son_baslatma: Option<std::time::Instant>,
+    kart_sayac_yok: bool,
+    nimbo_onceki: Option<(u64, std::time::Instant)>,
 }
 
 fn ft(f: FILETIME) -> u64 {
     ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
+}
+
+impl Drop for Sistem {
+    fn drop(&mut self) {
+        if let Some((q, _)) = self.sorgu.take() {
+            unsafe {
+                let _ = PdhCloseQuery(q);
+            }
+        }
+    }
 }
 
 impl Sistem {
@@ -113,6 +128,31 @@ impl Sistem {
                 o.bellek_kullanilan = (m.ullTotalPhys - m.ullAvailPhys) as f32 / gb;
             }
         }
+        // Nimbo'nun kendisi
+        unsafe {
+            use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+            use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
+            use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+            let p = GetCurrentProcess();
+            let mut pm = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
+            if K32GetProcessMemoryInfo(p, &mut pm, pm.cb).as_bool() {
+                o.nimbo_bellek = pm.WorkingSetSize as f32 / (1024.0 * 1024.0);
+            }
+            let (mut a, mut b, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+            if GetProcessTimes(p, &mut a, &mut b, &mut k, &mut u).is_ok() {
+                let toplam = ft(k) + ft(u);
+                let simdi = std::time::Instant::now();
+                if let Some((ot, oz)) = self.nimbo_onceki {
+                    let dt = simdi.duration_since(oz).as_secs_f64() * 1e7;
+                    let mut si = SYSTEM_INFO::default();
+                    GetSystemInfo(&mut si);
+                    if dt > 0.0 {
+                        o.nimbo_islemci = (toplam.saturating_sub(ot) as f64 / dt / si.dwNumberOfProcessors.max(1) as f64 * 100.0) as f32;
+                    }
+                }
+                self.nimbo_onceki = Some((toplam, simdi));
+            }
+        }
         o.kart = self.kart_kullanim();
         o.kart_sicaklik = self.kart_sicaklik();
         o.islemci_sicaklik = self.islemci_sicaklik();
@@ -126,16 +166,20 @@ impl Sistem {
     /// Sekme kapaninca: bir sonraki acilista ilk olcum sifirdan baslasin.
     pub fn dinlen(&mut self) {
         self.onceki = None;
+        self.nimbo_onceki = None;
     }
 
     /// Yardimcinin yazdigi son sicaklik (10 sn'den eskiyse yok sayilir).
     fn islemci_sicaklik(&mut self) -> Option<f32> {
-        let yol = crate::ayarlar::veri_klasoru().join("sicaklik.txt");
+        let yol = crate::settings::veri_klasoru().join("sicaklik.txt");
         let taze = std::fs::metadata(&yol)
             .and_then(|m| m.modified())
             .ok()
             .and_then(|z| z.elapsed().ok())
             .is_some_and(|g| g.as_secs() < 10);
+        if taze {
+            BASARISIZ.store(0, std::sync::atomic::Ordering::Relaxed);
+        }
         if !taze {
             yardimci_baslat(&mut self.son_baslatma);
             return None;
@@ -145,6 +189,9 @@ impl Sistem {
 
     fn kart_kullanim(&mut self) -> Option<f32> {
         unsafe {
+            if self.kart_sayac_yok {
+                return None;
+            }
             if self.sorgu.is_none() {
                 let mut q = PDH_HQUERY::default();
                 if PdhOpenQueryW(PCWSTR::null(), 0, &mut q) != 0 {
@@ -153,6 +200,9 @@ impl Sistem {
                 let mut c = PDH_HCOUNTER::default();
                 // Turkce Windows'ta sayac adlari cevrilmis olur: Ingilizce adla ekle
                 if PdhAddEnglishCounterW(q, w!("\\GPU Engine(*engtype_3D)\\Utilization Percentage"), 0, &mut c) != 0 {
+                    // sayac yok: sorguyu kapat ve bir daha deneme
+                    let _ = PdhCloseQuery(q);
+                    self.kart_sayac_yok = true;
                     return None;
                 }
                 PdhCollectQueryData(q);
@@ -173,8 +223,17 @@ impl Sistem {
             if PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &mut boyut, &mut adet, Some(buf.as_mut_ptr())) != 0 {
                 return None;
             }
+            if adet as usize > n {
+                return None;
+            }
             buf.set_len(adet as usize);
-            let top: f64 = buf.iter().map(|i| i.FmtValue.Anonymous.doubleValue).sum();
+            // sadece gecerli okumalar (CStatus 0 / 1); NaN ya da bozuk deger %NaN gostermesin
+            let top: f64 = buf
+                .iter()
+                .filter(|i| i.FmtValue.CStatus == 0 || i.FmtValue.CStatus == 1)
+                .map(|i| i.FmtValue.Anonymous.doubleValue)
+                .filter(|v| v.is_finite())
+                .sum();
             Some(top.clamp(0.0, 100.0) as f32)
         }
     }
@@ -208,17 +267,32 @@ impl Sistem {
     }
 }
 
+static BASARISIZ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 /// "Nimbo Sicaklik" gorevini calistir (en fazla dakikada bir dener). Gorev yoksa sessizce gecer.
 pub fn yardimci_baslat(son: &mut Option<std::time::Instant>) {
-    if son.is_some_and(|z| z.elapsed().as_secs() < 60) {
+    // ise yaramazsa (gorev yok / calismiyor) aralik 1, 2, 4... en fazla 32 dakikaya uzar
+    let n = BASARISIZ.fetch_add(0, std::sync::atomic::Ordering::Relaxed).min(5);
+    if son.is_some_and(|z| z.elapsed().as_secs() < 60 << n) {
         return;
     }
+    BASARISIZ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     *son = Some(std::time::Instant::now());
     use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new("schtasks")
-        .args(["/run", "/tn", "Nimbo Sicaklik"])
-        .creation_flags(0x0800_0000) // pencere acma
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
+    let exe = std::env::var_os("SystemRoot").map(|r| std::path::PathBuf::from(r).join("System32").join("schtasks.exe")).unwrap_or_else(|| "schtasks.exe".into());
+    // gorev adi: kendi kurulumumuzda "Nimbo Sicaklik", yayin paketindeki setup-temperature.ps1'de "Nimbo Temperature"
+    std::thread::spawn(move || {
+        for ad in ["Nimbo Sicaklik", "Nimbo Temperature"] {
+            let ok = std::process::Command::new(&exe)
+                .args(["/run", "/tn", ad])
+                .creation_flags(0x0800_0000) // pencere acma
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if ok {
+                break;
+            }
+        }
+    });
 }

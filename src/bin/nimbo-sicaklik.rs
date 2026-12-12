@@ -1,5 +1,5 @@
 // Nimbo sicaklik yardimcisi: AMD Ryzen islemcinin sicakligini (Tctl) PawnIO surucusuyla okur ve
-// nimbo.exe'nin yanindaki veri\sicaklik.txt dosyasina yazar. Ada'nin kendisi yonetici izni olmadan
+// nimbo.exe'nin yanindaki veri\sicaklik.txt dosyasina yazar. Nimbo'nun kendisi yonetici izni olmadan
 // calisir; bu kucuk yardimci ise Gorev Zamanlayici'dan "en yuksek yetkiyle" baslatilir.
 //
 // Okuma yontemi LibreHardwareMonitor'dan (MPL-2.0): AMDFamily17 modulunun "ioctl_read_smn"
@@ -19,13 +19,17 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::w;
 
-static MODUL: &[u8] = include_bytes!("../../moduller/AMDFamily17.bin");
+static MODUL: &[u8] = include_bytes!("../../modules/AMDFamily17.bin");
 
 const IOCTL_YUKLE: u32 = 0xA1B2_2084;
 const IOCTL_CALISTIR: u32 = 0xA1B2_2104;
 const SMN_SICAKLIK: u64 = 0x0005_9800;
 
 fn veri_klasoru() -> PathBuf {
+    // Yetkili kopya korumali klasorden calisir; veriyi Nimbo'nun veri klasorune (ilk arguman) yazar.
+    if let Some(a) = std::env::args_os().nth(1) {
+        return PathBuf::from(a);
+    }
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|p| p.join("veri")))

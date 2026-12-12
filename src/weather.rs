@@ -3,11 +3,11 @@
 //! Sehir arama: Open-Meteo'nun ucretsiz yer arama servisi (geocoding-api.open-meteo.com); sadece yazilan
 //! arama metni ve dil kodu gonderilir.
 
-use crate::ayarlar::gunluk;
-use crate::pil::kilit;
+use crate::settings::gunluk;
+use crate::battery::kilit;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::Win32::Networking::WinHttp::{
     INTERNET_DEFAULT_HTTPS_PORT, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WinHttpCloseHandle,
     WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
@@ -17,11 +17,11 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 const SUNUCU: &str = "api.open-meteo.com";
 
-/// Basit HTTPS GET (WinHTTP). Windows'un WinRT HttpClient'i bu bilgisayarda sertifika iptal
+/// Basit HTTPS GET (WinHTTP). Windows'un WinRT HttpClient'i test edilen cihazlarda sertifika iptal
 /// kontrolunde 0x80072F8F hatasi verdi; WinHTTP varsayilan olarak bu kontrolu yapmaz.
-fn https_al(sunucu: &str, yol: &str) -> Result<String, String> {
+pub fn https_al(sunucu: &str, yol: &str) -> Result<String, String> {
     unsafe {
-        let oturum = WinHttpOpen(w!("Ada/1.0"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+        let oturum = WinHttpOpen(w!("Nimbo/0.1"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
         if oturum.is_null() {
             return Err("WinHttpOpen".into());
         }
@@ -43,6 +43,7 @@ fn https_al(sunucu: &str, yol: &str) -> Result<String, String> {
             }
             WinHttpSendRequest(istek, None, None, 0, 0, 0).map_err(|e| e.to_string())?;
             WinHttpReceiveResponse(istek, std::ptr::null_mut()).map_err(|e| e.to_string())?;
+            durum_200(istek)?;
             let mut veri = Vec::new();
             let mut parca = [0u8; 8192];
             loop {
@@ -58,6 +59,73 @@ fn https_al(sunucu: &str, yol: &str) -> Result<String, String> {
                 }
             }
             String::from_utf8(veri).map_err(|e| e.to_string())
+        })();
+        kapat(istek);
+        kapat(baglanti);
+        kapat(oturum);
+        sonuc
+    }
+}
+
+/// Cevabin HTTP durum kodu 200 degilse hata (404/403 sayfasi dosya diye islenmesin).
+unsafe fn durum_200(istek: *mut core::ffi::c_void) -> Result<(), String> {
+    use windows::Win32::Networking::WinHttp::{WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpQueryHeaders};
+    let mut kod = 0u32;
+    let mut boy = 4u32;
+    unsafe {
+        WinHttpQueryHeaders(
+            istek,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            PCWSTR::null(),
+            Some(&mut kod as *mut u32 as *mut _),
+            &mut boy,
+            std::ptr::null_mut(),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if kod == 200 { Ok(()) } else { Err(format!("sunucu {kod} dondurdu")) }
+}
+
+pub fn https_indir(sunucu: &str, yol: &str) -> Result<Vec<u8>, String> {
+    unsafe {
+        let oturum = WinHttpOpen(w!("Nimbo/0.1"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+        if oturum.is_null() {
+            return Err("WinHttpOpen".into());
+        }
+        let _ = WinHttpSetTimeouts(oturum, 10_000, 10_000, 30_000, 60_000);
+        let kapat = |h: *mut core::ffi::c_void| {
+            if !h.is_null() {
+                let _ = WinHttpCloseHandle(h);
+            }
+        };
+        let baglanti = WinHttpConnect(oturum, &HSTRING::from(sunucu), INTERNET_DEFAULT_HTTPS_PORT, 0);
+        let istek = if baglanti.is_null() {
+            std::ptr::null_mut()
+        } else {
+            WinHttpOpenRequest(baglanti, w!("GET"), &HSTRING::from(yol), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE)
+        };
+        let sonuc = (|| -> Result<Vec<u8>, String> {
+            if istek.is_null() {
+                return Err("baglanti kurulamadi".into());
+            }
+            WinHttpSendRequest(istek, None, None, 0, 0, 0).map_err(|e| e.to_string())?;
+            WinHttpReceiveResponse(istek, std::ptr::null_mut()).map_err(|e| e.to_string())?;
+            durum_200(istek)?;
+            let mut veri = Vec::new();
+            let mut parca = [0u8; 8192];
+            loop {
+                let mut okunan = 0u32;
+                WinHttpReadData(istek, parca.as_mut_ptr() as *mut _, parca.len() as u32, &mut okunan)
+                    .map_err(|e| e.to_string())?;
+                if okunan == 0 {
+                    break;
+                }
+                veri.extend_from_slice(&parca[..okunan as usize]);
+                if veri.len() > 64 << 20 {
+                    return Err("cevap cok buyuk".into());
+                }
+            }
+            Ok(veri)
         })();
         kapat(istek);
         kapat(baglanti);
@@ -133,7 +201,7 @@ pub fn gok(kod: u32, gunduz: bool) -> Gok {
 }
 
 pub fn gok_yazi(kod: u32) -> &'static str {
-    crate::dil::m(match kod {
+    crate::i18n::m(match kod {
         0 => "Açık",
         1 => "Çoğunlukla açık",
         2 => "Parçalı bulutlu",
@@ -158,6 +226,15 @@ pub struct Saatlik {
 }
 
 #[derive(Clone, Debug)]
+pub struct Gunluk {
+    /// 0 = Pazar
+    pub haftagunu: u32,
+    pub en_yuksek: f32,
+    pub en_dusuk: f32,
+    pub kod: u32,
+}
+
+#[derive(Clone, Debug)]
 pub struct Hava {
     pub sehir: String,
     pub sicaklik: f32,
@@ -167,7 +244,7 @@ pub struct Hava {
     pub kod: u32,
     pub gunduz: bool,
     pub saatlik: Vec<Saatlik>,
-    pub zaman: Instant,
+    pub gunluk: Vec<Gunluk>,
 }
 
 /// Secilen yer: ad (ekranda gorunen), enlem, boylam.
@@ -209,6 +286,11 @@ pub fn ara(sorgu: &str, dil: &str) {
     }
     let dil = dil.to_string();
     std::thread::spawn(move || {
+        // hizli yazarken her harfe istek gitmesin: 300 ms icinde metin degistiyse bu istegi birak
+        std::thread::sleep(Duration::from_millis(300));
+        if kilit(&ARAMA).0 != sorgu {
+            return;
+        }
         let kodlu: String = sorgu
             .bytes()
             .map(|b| if b.is_ascii_alphanumeric() || b == b'-' || b == b'.' { (b as char).to_string() } else { format!("%{b:02X}") })
@@ -243,6 +325,48 @@ pub fn ara(sorgu: &str, dil: &str) {
 }
 
 /// Yeri degistir (None: kapat) ve hemen yenile.
+/// "Konumumu bul" sonucu: bulunan yer ya da hata yazisi. Pencere alip siler.
+pub static KONUM_SONUC: Mutex<Option<Result<Konum, String>>> = Mutex::new(None);
+
+/// Windows konum servisinden yeri bul (arka planda), sonra yerin adini bul.
+/// Ad icin enlem/boylam BigDataCloud'un ucretsiz, anahtarsiz servisine gonderilir.
+pub fn konum_bul(dil: &str) {
+    let dil = dil.to_string();
+    std::thread::spawn(move || {
+        let sonuc = (|| -> Result<Konum, String> {
+            use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator};
+            let izin = Geolocator::RequestAccessAsync().and_then(|a| a.join()).map_err(|e| e.to_string())?;
+            if izin != GeolocationAccessStatus::Allowed {
+                return Err("izin".into());
+            }
+            let g = Geolocator::new().map_err(|e| e.to_string())?;
+            let p = g.GetGeopositionAsync().and_then(|a| a.join()).map_err(|e| e.to_string())?;
+            let c = p.Coordinate().and_then(|c| c.Point()).and_then(|n| n.Position()).map_err(|e| e.to_string())?;
+            let (enlem, boylam) = ((c.Latitude * 1000.0).round() / 1000.0, (c.Longitude * 1000.0).round() / 1000.0);
+            let yol = format!("/data/reverse-geocode-client?latitude={enlem}&longitude={boylam}&localityLanguage={dil}");
+            let ad = https_al("api.bigdatacloud.net", &yol)
+                .ok()
+                .and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok())
+                .and_then(|j| {
+                    [&j["city"], &j["locality"], &j["principalSubdivision"]]
+                        .into_iter()
+                        .filter_map(|v| v.as_str())
+                        .find(|s| !s.is_empty())
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| crate::i18n::m("Konumum").to_string());
+            Ok(Konum { ad, enlem, boylam })
+        })();
+        if let Err(e) = &sonuc {
+            gunluk(&format!("konum bulunamadi: {e}"));
+        }
+        *kilit(&KONUM_SONUC) = Some(sonuc);
+        if let Some(h) = *kilit(&HABER) {
+            h();
+        }
+    });
+}
+
 pub fn sehir_sec(sehir: Option<Konum>) {
     if let Some(t) = kilit(&KANAL).as_ref() {
         let _ = t.send(sehir);
@@ -298,11 +422,16 @@ fn getir(k: &Konum) -> Result<Hava, String> {
     let yol = format!(
         "/v1/forecast?latitude={enlem}&longitude={boylam}\
          &current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day\
-         &hourly=temperature_2m,weather_code,is_day&forecast_hours=7&timezone=auto"
+         &hourly=temperature_2m,weather_code,is_day&forecast_hours=24\
+         &daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=auto"
     );
     let metin = https_al(SUNUCU, &yol)?;
     let j: serde_json::Value = serde_json::from_str(&metin).map_err(|e| e.to_string())?;
     let c = &j["current"];
+    // hata cevabi (hiz siniri vb.) ya da eksik veri: sahte 0 derece gostermek yerine hata say
+    if !c["temperature_2m"].is_number() {
+        return Err(j["reason"].as_str().unwrap_or("hava verisi eksik").to_string());
+    }
     let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
     let mut saatlik = Vec::new();
     let h = &j["hourly"];
@@ -320,6 +449,17 @@ fn getir(k: &Konum) -> Result<Hava, String> {
             });
         }
     }
+    let mut gunluk = Vec::new();
+    let d = &j["daily"];
+    if let (Some(t), Some(y), Some(a), Some(k)) =
+        (d["time"].as_array(), d["temperature_2m_max"].as_array(), d["temperature_2m_min"].as_array(), d["weather_code"].as_array())
+    {
+        for i in 0..t.len().min(y.len()).min(a.len()).min(k.len()) {
+            // "2026-12-12"
+            let Some(haftagunu) = t[i].as_str().and_then(hafta_gunu) else { continue };
+            gunluk.push(Gunluk { haftagunu, en_yuksek: f(&y[i]), en_dusuk: f(&a[i]), kod: k[i].as_u64().unwrap_or(3) as u32 });
+        }
+    }
     Ok(Hava {
         sehir: k.ad.clone(),
         sicaklik: f(&c["temperature_2m"]),
@@ -329,6 +469,28 @@ fn getir(k: &Konum) -> Result<Hava, String> {
         kod: c["weather_code"].as_u64().unwrap_or(3) as u32,
         gunduz: c["is_day"].as_u64() != Some(0),
         saatlik,
-        zaman: Instant::now(),
+        gunluk,
     })
+}
+
+/// "YYYY-MM-DD" -> haftanin gunu (0 = Pazar), Sakamoto yontemi.
+fn hafta_gunu(t: &str) -> Option<u32> {
+    let y: i32 = t.get(0..4)?.parse().ok()?;
+    let m: usize = t.get(5..7)?.parse().ok()?;
+    let d: i32 = t.get(8..10)?.parse().ok()?;
+    if !(1..=12).contains(&m) {
+        return None;
+    }
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if m < 3 { y - 1 } else { y };
+    Some(((y + y / 4 - y / 100 + y / 400 + T[m - 1] + d).rem_euclid(7)) as u32)
+}
+
+#[cfg(test)]
+mod testler {
+    #[test]
+    fn hafta_gunu() {
+        assert_eq!(super::hafta_gunu("2026-12-12"), Some(6)); // Cumartesi
+        assert_eq!(super::hafta_gunu("2024-02-29"), Some(4)); // Persembe
+    }
 }

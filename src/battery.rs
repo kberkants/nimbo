@@ -2,7 +2,7 @@
 //! ortak listeye koyar, olaylari (baglandi, sarj basladi, doldu, azaldi) kuyruga ekler ve
 //! pencereye haber verir.
 
-use crate::cihazlar::{self, Durum};
+use crate::battery_hid::{self, Durum};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -56,6 +56,15 @@ pub fn kilit<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Okuma turunu hemen baslatir.
+/// Elle baslatilan tarama suruyor mu (arayuzde "Taraniyor" icin)
+pub static TARANIYOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tarama dugmesi: ayni okuma, ama bitene kadar TARANIYOR yanar.
+pub fn tara_istegi() {
+    TARANIYOR.store(true, Ordering::Relaxed);
+    simdi_oku();
+}
+
 pub fn simdi_oku() {
     if let Some(t) = kilit(&TETIK).as_ref() {
         let _ = t.send(());
@@ -77,7 +86,7 @@ pub fn baslat(haber: fn()) {
                 match hidapi::HidApi::new() {
                     Ok(a) => break a,
                     Err(e) => {
-                        crate::ayarlar::gunluk(&format!("hidapi acilamadi: {e}"));
+                        crate::settings::gunluk(&format!("hidapi acilamadi: {e}"));
                         std::thread::sleep(Duration::from_secs(10));
                     }
                 }
@@ -86,6 +95,7 @@ pub fn baslat(haber: fn()) {
             loop {
                 tur_yap(&mut api, ilk);
                 ilk = false;
+                TARANIYOR.store(false, Ordering::Relaxed);
                 haber();
                 match rx.recv_timeout(Duration::from_secs(60)) {
                     Ok(()) | Err(RecvTimeoutError::Timeout) => {
@@ -99,13 +109,35 @@ pub fn baslat(haber: fn()) {
         .ok();
 }
 
+/// Bir cihaz en son ne zaman listede goruldu. Uykudan uyanan kablosuz cihazlar icin "baglandi" denmesin diye:
+/// sadece uzun suredir (BAGLANDI_ARA) hic gorulmeyen ya da ilk kez gelen cihaz "baglandi" sayilir.
+static SON_GORULME: Mutex<Vec<(&'static str, std::time::Instant)>> = Mutex::new(Vec::new());
+const BAGLANDI_ARA: Duration = Duration::from_secs(30 * 60);
+
+/// Cihaz uzun suredir yoksa (ya da hic gorulmediyse) true; her cagrida son gorulmeyi tazeler.
+fn uzun_suredir_yoktu(id: &'static str) -> bool {
+    let simdi = std::time::Instant::now();
+    let mut l = kilit(&SON_GORULME);
+    match l.iter_mut().find(|x| x.0 == id) {
+        Some(x) => {
+            let uzun = simdi.duration_since(x.1) >= BAGLANDI_ARA;
+            x.1 = simdi;
+            uzun
+        }
+        None => {
+            l.push((id, simdi));
+            true
+        }
+    }
+}
+
 fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
-    let sonuclar = cihazlar::tara(api);
+    let sonuclar = battery_hid::tara(api);
     let sinir = SINIR.load(Ordering::Relaxed);
     let mut yeni: Vec<Cihaz> = Vec::new();
     let mut olaylar: Vec<Olay> = Vec::new();
     {
-        let eski = kilit(&CIHAZLAR);
+        let eski: Vec<Cihaz> = kilit(&CIHAZLAR).clone(); // kilit tarama boyunca tutulmaz
         for (s, durum) in sonuclar {
             let hal = match durum {
                 Durum::Yok => continue,
@@ -119,7 +151,11 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
                 }
             };
             let onceki = eski.iter().find(|c| c.id == s.id).map(|c| c.hal);
-            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk) {
+            let acik = matches!(hal, Hal::Acik { .. });
+            // alici takiliyken (uykuda olsa bile) cihaz "burada" sayilir: uykudan uyaninca "baglandi" denmez
+            let uzun = uzun_suredir_yoktu(s.id);
+            let yeni_gelen = acik && uzun && !matches!(onceki, Some(Hal::Acik { .. }));
+            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk, yeni_gelen) {
                 if let Hal::Acik { seviye, .. } = hal {
                     olaylar.push(Olay { tur, ad: s.urun, cihaz_tur: s.tur, seviye });
                 }
@@ -127,13 +163,14 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
             yeni.push(Cihaz { id: s.id, ad: s.urun, tur: s.tur, hal });
         }
         // Markadan bagimsiz: Bluetooth, oyun kollari, laptop pili
-        for g in crate::genel::tara() {
+        for g in crate::battery_generic::tara() {
             if yeni.iter().any(|c| c.id == g.id) {
                 continue;
             }
             let hal = Hal::Acik { seviye: g.okuma.seviye, sarj: g.okuma.sarj };
             let onceki = eski.iter().find(|c| c.id == g.id).map(|c| c.hal);
-            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk) {
+            let yeni_gelen = uzun_suredir_yoktu(g.id) && !matches!(onceki, Some(Hal::Acik { .. }));
+            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk, yeni_gelen) {
                 olaylar.push(Olay { tur, ad: g.ad, cihaz_tur: g.tur, seviye: g.okuma.seviye });
             }
             yeni.push(Cihaz { id: g.id, ad: g.ad, tur: g.tur, hal });
@@ -146,14 +183,22 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
 }
 
 /// Pil Paneli'ndeki kurallarin adaya uyarlanmis hali.
-fn olay_bul(onceki: Option<Hal>, simdi: Hal, sinir: u8, ilk: bool) -> Option<OlayTur> {
+/// `yeni_gelen`: cihaz uzun suredir yoktu (uykudan uyanma degil); sadece o zaman "baglandi" denir.
+fn olay_bul(onceki: Option<Hal>, simdi: Hal, sinir: u8, ilk: bool, yeni_gelen: bool) -> Option<OlayTur> {
     let Hal::Acik { seviye, sarj } = simdi else { return None };
     let (eski_acik, eski_seviye, eski_sarj) = match onceki {
         Some(Hal::Acik { seviye, sarj }) => (true, Some(seviye), sarj),
         Some(Hal::Kapali { son }) => (false, son, false),
         None => (false, None, false),
     };
-    if !eski_acik && !ilk {
+    if !eski_acik && !ilk && yeni_gelen {
+        // pili zaten azsa "baglandi" yerine uyari ver, yoksa uyari bir daha hic gelmez
+        if !sarj && seviye <= KRITIK {
+            return Some(OlayTur::Kritik);
+        }
+        if sinir > 0 && !sarj && seviye <= sinir {
+            return Some(OlayTur::Azaldi);
+        }
         return Some(OlayTur::Baglandi);
     }
     if sarj && !eski_sarj && eski_acik {
@@ -178,13 +223,15 @@ mod testler {
     #[test]
     fn kurallar() {
         let a = |s, c| Hal::Acik { seviye: s, sarj: c };
-        assert_eq!(olay_bul(None, a(50, false), 20, true), None);
-        assert_eq!(olay_bul(None, a(15, false), 20, true), Some(OlayTur::Azaldi));
-        assert_eq!(olay_bul(Some(Hal::Kapali { son: Some(50) }), a(50, false), 20, false), Some(OlayTur::Baglandi));
-        assert_eq!(olay_bul(Some(a(50, false)), a(50, true), 20, false), Some(OlayTur::SarjBasladi));
-        assert_eq!(olay_bul(Some(a(99, true)), a(100, true), 20, false), Some(OlayTur::Doldu));
-        assert_eq!(olay_bul(Some(a(21, false)), a(20, false), 20, false), Some(OlayTur::Azaldi));
-        assert_eq!(olay_bul(Some(a(19, false)), a(18, false), 20, false), None);
-        assert_eq!(olay_bul(Some(a(6, false)), a(5, false), 20, false), Some(OlayTur::Kritik));
+        assert_eq!(olay_bul(None, a(50, false), 20, true, true), None);
+        assert_eq!(olay_bul(None, a(15, false), 20, true, true), Some(OlayTur::Azaldi));
+        assert_eq!(olay_bul(Some(Hal::Kapali { son: Some(50) }), a(50, false), 20, false, true), Some(OlayTur::Baglandi));
+        // uykudan uyandi: baglandi denmez
+        assert_eq!(olay_bul(Some(Hal::Kapali { son: Some(50) }), a(50, false), 20, false, false), None);
+        assert_eq!(olay_bul(Some(a(50, false)), a(50, true), 20, false, true), Some(OlayTur::SarjBasladi));
+        assert_eq!(olay_bul(Some(a(99, true)), a(100, true), 20, false, true), Some(OlayTur::Doldu));
+        assert_eq!(olay_bul(Some(a(21, false)), a(20, false), 20, false, true), Some(OlayTur::Azaldi));
+        assert_eq!(olay_bul(Some(a(19, false)), a(18, false), 20, false, true), None);
+        assert_eq!(olay_bul(Some(a(6, false)), a(5, false), 20, false, true), Some(OlayTur::Kritik));
     }
 }

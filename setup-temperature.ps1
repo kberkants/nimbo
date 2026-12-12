@@ -52,8 +52,18 @@ if ($pawnio) {
     }
 }
 
+# The helper runs with admin rights, so it must not sit in a folder normal programs can write to:
+# copy it to Program Files (admin-only) and tell it where Nimbo's data folder is.
+$installDir = Join-Path $env:ProgramFiles 'Nimbo'
+New-Item -ItemType Directory -Force $installDir | Out-Null
+Get-Process nimbo-sicaklik -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 300
+$secureHelper = Join-Path $installDir 'nimbo-sicaklik.exe'
+Copy-Item $helper $secureHelper -Force
+$dataDir = Join-Path $folder 'veri'
+
 $user = "$env:USERDOMAIN\$env:USERNAME"
-$action = New-ScheduledTaskAction -Execute $helper -WorkingDirectory $folder
+$action = New-ScheduledTaskAction -Execute $secureHelper -Argument ('"{0}"' -f $dataDir) -WorkingDirectory $installDir
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest

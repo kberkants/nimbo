@@ -36,7 +36,7 @@ pub fn baslat() {
                 if !ISTEK.load(Ordering::Relaxed) {
                     if d.istemci.is_some() {
                         d.kapat();
-                        *crate::pil::kilit(&CUBUKLAR) = [0.0; BANT];
+                        *crate::battery::kilit(&CUBUKLAR) = [0.0; BANT];
                     }
                     std::thread::park_timeout(Duration::from_millis(500));
                     continue;
@@ -65,6 +65,8 @@ struct Dinleyici {
     son_kontrol: Option<Instant>,
     tepe: f32,
     uyarildi: bool,
+    /// Su an dinlenen muzik sureci (None: tum ses)
+    pid: Option<u32>,
     duzgun: [f32; BANT],
 }
 
@@ -82,7 +84,7 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Bitti_Impl {
 /// Muzik kaynaginin ("Chrome", "Spotify" ...) ana surecinin kimligi.
 fn kaynak_pid() -> Option<u32> {
     use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
-    let kaynak = crate::pil::kilit(&crate::muzik::SARKI).as_ref()?.kaynak.to_lowercase();
+    let kaynak = crate::battery::kilit(&crate::media::SARKI).as_ref()?.kaynak.to_lowercase();
     if kaynak.is_empty() {
         return None;
     }
@@ -178,13 +180,14 @@ impl Dinleyici {
     }
 
     unsafe fn ac(&mut self) -> windows::core::Result<()> {
-        if let Some(pid) = kaynak_pid() {
+        self.pid = kaynak_pid();
+        if let Some(pid) = self.pid {
             match unsafe { self.surec_ac(pid) } {
                 Ok(()) => return Ok(()),
                 Err(e) => {
                     if !self.uyarildi {
                         self.uyarildi = true;
-                        crate::ayarlar::gunluk(&format!("muzik sureci dinlenemedi, tum ses dinlenecek: {e}"));
+                        crate::settings::gunluk(&format!("muzik sureci dinlenemedi, tum ses dinlenecek: {e}"));
                     }
                 }
             }
@@ -222,8 +225,12 @@ impl Dinleyici {
     unsafe fn adim(&mut self) {
         // varsayilan cikis degismis olabilir: ara sira yeniden ac
         let simdi = Instant::now();
-        if self.istemci.is_none() || self.son_kontrol.is_none_or(|k| simdi - k > Duration::from_secs(5)) {
+        // sadece dinlenecek surec degistiyse yeniden ac (her seferinde kapatmak sesi kesiyordu)
+        let kontrol = self.son_kontrol.is_none_or(|k| simdi - k > Duration::from_secs(5));
+        if kontrol {
             self.son_kontrol = Some(simdi);
+        }
+        if self.istemci.is_none() || (kontrol && kaynak_pid() != self.pid) {
             self.kapat();
             if unsafe { self.ac() }.is_err() {
                 return;
@@ -252,10 +259,17 @@ impl Dinleyici {
                     if !sessiz && !veri.is_null() {
                         for k in 0..self.kanal {
                             let j = i * self.kanal + k;
-                            t += if self.bit == 16 {
-                                *(veri as *const i16).add(j) as f32 / 32768.0
-                            } else {
-                                *(veri as *const f32).add(j)
+                            t += match self.bit {
+                                16 => *(veri as *const i16).add(j) as f32 / 32768.0,
+                                32 => {
+                                    let v = *(veri as *const f32).add(j);
+                                    if v.is_finite() { v } else { 0.0 }
+                                }
+                                24 => {
+                                    let b = veri.add(j * 3);
+                                    (i32::from_le_bytes([0, *b, *b.add(1), *b.add(2)]) >> 8) as f32 / 8_388_608.0
+                                }
+                                _ => 0.0,
                             };
                         }
                     }
@@ -321,7 +335,7 @@ impl Dinleyici {
             *d += (hedef - *d) * if hedef > *d { 0.6 } else { 0.18 };
             sonuc[b] = *d;
         }
-        *crate::pil::kilit(&CUBUKLAR) = sonuc;
+        *crate::battery::kilit(&CUBUKLAR) = sonuc;
     }
 }
 

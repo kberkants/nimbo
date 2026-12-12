@@ -1,4 +1,4 @@
-//! Ayarlar (veri\ayarlar.json), gunluk (veri\ada.log) ve "baslangicta calis" kaydi.
+//! Ayarlar (veri\ayarlar.json), gunluk (veri\nimbo.log) ve "baslangicta calis" kaydi.
 //! Dosyalar exe'nin yanindaki veri klasorunde durur; %APPDATA% kullanilmaz.
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,9 @@ pub struct Ayarlar {
     pub sag_alt_simgeler: bool,
     pub pil_bildirim: bool,
     pub dusuk_sinir: u8,
+    /// Hava tahmini araligi: 1 = saatlik, 4 = 4 saatlik, 24 = gunluk
+    #[serde(default = "bir")]
+    pub hava_aralik: u8,
     pub muzik: bool,
     pub sarki_degisince: bool,
     pub ince_cizgi: bool,
@@ -37,7 +40,7 @@ pub struct Ayarlar {
     /// Eski surumlerin sehir adi; acilista hava_konum'a tasinir
     #[serde(skip_serializing)]
     pub hava_sehir: Option<String>,
-    pub hava_konum: Option<crate::hava::Konum>,
+    pub hava_konum: Option<crate::weather::Konum>,
     /// Ada icindeki gorunus ayarlari
     pub zemin_renk: u32,
     pub yazi_renk: u32,
@@ -48,6 +51,41 @@ pub struct Ayarlar {
     pub acik_kalsin: bool,
     /// Arayuz dili: "" = Windows'un dili, yoksa "tr", "en"...
     pub dil: String,
+    /// Pil uyarilarinda ses cal
+    pub pil_ses: bool,
+    /// Zamanlayici dolunca ses cal
+    pub zaman_ses: bool,
+    /// Ses degisince kisa gosterge
+    pub ses_gostergesi: bool,
+    /// Caps Lock / Num Lock basinca kisa gosterge
+    pub kilit_gostergesi: bool,
+    /// Internet kopunca / gelince bildirim
+    pub ag_bildirim: bool,
+    /// Kamera / mikrofon kullanilirken isik
+    pub kamera_isigi: bool,
+    pub mik_isigi: bool,
+    /// Panoda kopyalanan resimleri de tut (en fazla 5)
+    pub pano_resim: bool,
+    /// Hava: Fahrenheit ve mil/saat
+    pub hava_f: bool,
+    pub hava_mph: bool,
+    /// Saat 12 saatlik (AM/PM) gosterilsin
+    pub saat_12: bool,
+    /// Pomodoro: calisma / mola / uzun mola dakikasi ve tur sayisi
+    pub pomo_calisma: u32,
+    pub pomo_mola: u32,
+    pub pomo_uzun: u32,
+    pub pomo_tur: u8,
+    /// Nimbo'nun yeni surumu cikinca haber ver
+    pub guncelleme_bildirim: bool,
+    /// En son haber verilen surum (ayni surumu tekrar soylememek icin)
+    pub bildirilen_surum: String,
+    /// Ayar dosyasi bicimi (ileride eski dosyalari tasimak icin)
+    pub sema: u32,
+    /// Mavi isik filtresi gucu, ekran basina ("\\\\.\\DISPLAY1" -> 0..100); yoksa kapali
+    pub mavi: std::collections::BTreeMap<String, u8>,
+    /// Saat kartinda saniye gorunsun
+    pub saat_saniye: bool,
 }
 
 impl Default for Ayarlar {
@@ -57,11 +95,12 @@ impl Default for Ayarlar {
             sag_alt_simgeler: true,
             pil_bildirim: true,
             dusuk_sinir: 20,
+            hava_aralik: 1,
             muzik: true,
             sarki_degisince: true,
             ince_cizgi: true,
             oyunda_gizle: true,
-            baslangicta: true,
+            baslangicta: false,
             saydamlik: 96,
             gizli_sekmeler: Vec::new(),
             son_sekme: "muzik".into(),
@@ -75,12 +114,32 @@ impl Default for Ayarlar {
             vurgu: None,
             acik_kalsin: false,
             dil: String::new(),
+            pil_ses: true,
+            zaman_ses: true,
+            ses_gostergesi: true,
+            kilit_gostergesi: true,
+            ag_bildirim: true,
+            kamera_isigi: true,
+            mik_isigi: true,
+            pano_resim: true,
+            hava_f: false,
+            hava_mph: false,
+            saat_12: false,
+            pomo_calisma: 25,
+            pomo_mola: 5,
+            pomo_uzun: 15,
+            pomo_tur: 4,
+            guncelleme_bildirim: true,
+            bildirilen_surum: String::new(),
+            sema: 1,
+            mavi: Default::default(),
+            saat_saniye: true,
         }
     }
 }
 
 pub fn exe_yolu() -> PathBuf {
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("ada.exe"))
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("nimbo.exe"))
 }
 
 pub fn veri_klasoru() -> &'static PathBuf {
@@ -103,6 +162,8 @@ impl Ayarlar {
                 Ok(a) => a,
                 Err(e) => {
                     gunluk(&format!("ayarlar.json bozuk, varsayilanlar kullaniliyor: {e}"));
+                    // sonraki kayit bozuk dosyanin ustune yazmasin
+                    let _ = fs::copy(&yol, yol.with_extension("json.bozuk"));
                     Ayarlar::default()
                 }
             },
@@ -115,15 +176,29 @@ impl Ayarlar {
         let gecici = veri_klasoru().join("ayarlar.json.yeni");
         if let Ok(m) = serde_json::to_string_pretty(self) {
             if fs::write(&gecici, m).is_ok() {
-                let _ = fs::rename(&gecici, &yol);
+                yer_degistir(&gecici, &yol);
             }
         }
     }
 }
 
-/// veri\ada.log'a zamanli bir satir yazar; 256 KB'i gecerse eski yarisini atar.
+/// Gecici dosyayi asil dosyanin yerine koy; antivirus anlik kilitlerse birkac kez dener.
+pub fn yer_degistir(gecici: &std::path::Path, yol: &std::path::Path) {
+    for deneme in 0..4 {
+        match fs::rename(gecici, yol) {
+            Ok(()) => return,
+            Err(e) if deneme == 3 => gunluk(&format!("dosya kaydedilemedi ({}): {e}", yol.display())),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(120)),
+        }
+    }
+}
+
+/// veri\nimbo.log'a zamanli bir satir yazar; 256 KB'i gecerse eski yarisini atar.
 pub fn gunluk(metin: &str) {
-    let yol = veri_klasoru().join("ada.log");
+    // birden cok is parcacigi ayni anda yazip kirpmasin
+    static KILIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _k = KILIT.lock().unwrap_or_else(|e| e.into_inner());
+    let yol = veri_klasoru().join("nimbo.log");
     if let Ok(m) = fs::metadata(&yol) {
         if m.len() > 256 * 1024 {
             if let Ok(eski) = fs::read(&yol) {
@@ -226,4 +301,8 @@ pub fn baslangic_ayarla(ac: bool) {
         }
         let _ = RegCloseKey(k);
     }
+}
+
+fn bir() -> u8 {
+    1
 }

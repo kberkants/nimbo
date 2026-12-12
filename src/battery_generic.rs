@@ -5,7 +5,7 @@
 //! - Laptop pili: GetSystemPowerStatus.
 //! Hicbir cihaza bir sey gonderilmez; sadece Windows'un zaten bildigi okunur.
 
-use crate::cihazlar::Okuma;
+use crate::battery_hid::Okuma;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -62,6 +62,16 @@ fn tur_tahmin(ad: &str) -> &'static str {
 
 pub fn tara() -> Vec<Genel> {
     let mut liste = bluetooth();
+    // HID pil sinifi: ayni cihaz Bluetooth'tan zaten geldiyse tekrar eklenmez
+    for h in hid_piller() {
+        let k = h.ad.to_lowercase();
+        if !liste.iter().any(|x| {
+            let o = x.ad.to_lowercase();
+            o.contains(&k) || k.contains(&o)
+        }) {
+            liste.push(h);
+        }
+    }
     liste.extend(kollar());
     liste.extend(laptop());
     liste
@@ -80,7 +90,8 @@ fn ozellik(h: windows::Win32::Devices::DeviceAndDriverInstallation::HDEVINFO, d:
 fn sade_ad(ad: &str) -> String {
     let mut s = ad.trim().to_string();
     for ek in [" Hands-Free AG", " Hands-Free", " Avrcp Transport", " A2DP SNK", " Stereo", " LE", " Audio"] {
-        if s.len() > ek.len() + 2 && s.to_lowercase().ends_with(&ek.to_lowercase()) {
+        let n = s.len();
+        if n > ek.len() + 2 && s.is_char_boundary(n - ek.len()) && s[n - ek.len()..].eq_ignore_ascii_case(ek) {
             s.truncate(s.len() - ek.len());
             s = s.trim().to_string();
         }
@@ -214,4 +225,108 @@ fn laptop() -> Option<Genel> {
         tur: "laptop",
         okuma: Okuma { seviye: d.BatteryLifePercent, sarj: d.BatteryFlag & 8 != 0, mv: None },
     })
+}
+
+/// Windows'un "pil" sinifindaki HID cihazlar (standart HID pil raporu veren fare, klavye, kulaklik...).
+/// Laptopun kendi (ACPI) pili atlanir; o `laptop()` ile geliyor. Sadece okunur.
+fn hid_piller() -> Vec<Genel> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        DIGCF_DEVICEINTERFACE, GUID_DEVCLASS_BATTERY, SP_DEVICE_INTERFACE_DATA, SetupDiEnumDeviceInterfaces,
+        SetupDiGetDeviceInterfaceDetailW,
+    };
+    use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
+    use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows::Win32::System::IO::DeviceIoControl;
+    use windows::core::PCWSTR;
+    let mut liste = Vec::new();
+    unsafe {
+        let Ok(h) = SetupDiGetClassDevsW(Some(&GUID_DEVCLASS_BATTERY), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else {
+            return liste;
+        };
+        let mut i = 0;
+        loop {
+            let mut ara = SP_DEVICE_INTERFACE_DATA { cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+            if SetupDiEnumDeviceInterfaces(h, None, &GUID_DEVCLASS_BATTERY, i, &mut ara).is_err() {
+                break;
+            }
+            i += 1;
+            // ayrinti: cbSize (4) + yol (UTF-16); x64'te cbSize = 8
+            let mut tampon = vec![0u64; 256];
+            let detay = tampon.as_mut_ptr() as *mut windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+            (*detay).cbSize = 8;
+            if SetupDiGetDeviceInterfaceDetailW(h, &ara, Some(detay), (tampon.len() * 8) as u32, None, None).is_err() {
+                continue;
+            }
+            let yol_ptr = std::ptr::addr_of!((*detay).DevicePath) as *const u16;
+            let mut n = 0;
+            while *yol_ptr.add(n) != 0 && n < 900 {
+                n += 1;
+            }
+            let yol = String::from_utf16_lossy(std::slice::from_raw_parts(yol_ptr, n));
+            if !yol.to_lowercase().contains("hid#") {
+                continue;
+            }
+            let Ok(dosya) = CreateFileW(
+                PCWSTR(HSTRING::from(yol.as_str()).as_ptr()),
+                GENERIC_READ.0 | GENERIC_WRITE.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            ) else {
+                continue;
+            };
+            let mut dondu = 0u32;
+            let mut etiket = 0u32;
+            let bekle = 0u32;
+            let ok = DeviceIoControl(dosya, 0x294040, Some(&bekle as *const u32 as *const _), 4, Some(&mut etiket as *mut u32 as *mut _), 4, Some(&mut dondu), None).is_ok();
+            if ok && etiket != 0 {
+                let sor = |seviye: u32, cikti: &mut [u8]| -> bool {
+                    let mut girdi = [0u8; 12];
+                    girdi[..4].copy_from_slice(&etiket.to_le_bytes());
+                    girdi[4..8].copy_from_slice(&seviye.to_le_bytes());
+                    let mut d = 0u32;
+                    DeviceIoControl(dosya, 0x294044, Some(girdi.as_ptr() as *const _), 12, Some(cikti.as_mut_ptr() as *mut _), cikti.len() as u32, Some(&mut d), None).is_ok()
+                };
+                let mut bilgi = [0u8; 32];
+                let mut ad_ham = [0u8; 256];
+                let bilgi_ok = sor(0, &mut bilgi);
+                let ad = if sor(4, &mut ad_ham) { yazi(&ad_ham) } else { String::new() };
+                let mut bekle = [0u8; 20];
+                bekle[..4].copy_from_slice(&etiket.to_le_bytes());
+                let mut durum = [0u8; 16];
+                let mut d = 0u32;
+                let durum_ok = DeviceIoControl(dosya, 0x29404C, Some(bekle.as_ptr() as *const _), 20, Some(durum.as_mut_ptr() as *mut _), 16, Some(&mut d), None).is_ok();
+                if bilgi_ok && durum_ok {
+                    let u = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+                    let (yetenek, tam) = (u(&bilgi, 0), u(&bilgi, 16));
+                    let (guc, kap) = (u(&durum, 0), u(&durum, 4));
+                    let seviye = if yetenek & 0x4000_0000 != 0 || tam == 0 { kap.min(100) } else { (kap as u64 * 100 / tam as u64).min(100) as u32 };
+                    if kap != 0xFFFF_FFFF {
+                        let ad = if ad.is_empty() { "HID".to_string() } else { ad };
+                        liste.push(Genel {
+                            id: sabitle(format!("hid:{ad}")),
+                            tur: tur_tahmin(&ad),
+                            ad: sabitle(ad),
+                            okuma: Okuma { seviye: seviye as u8, sarj: guc & 4 != 0, mv: None },
+                        });
+                    }
+                }
+            }
+            let _ = CloseHandle(dosya);
+        }
+        let _ = SetupDiDestroyDeviceInfoList(h);
+    }
+    liste
+}
+
+#[cfg(test)]
+mod testler {
+    #[test]
+    fn tarama_calisir() {
+        for g in super::tara() {
+            println!("{} | {} | {} | %{} sarj={}", g.id, g.ad, g.tur, g.okuma.seviye, g.okuma.sarj);
+        }
+    }
 }

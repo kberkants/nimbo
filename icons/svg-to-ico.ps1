@@ -40,13 +40,13 @@ foreach ($n in $boylar) {
 $kaynak.Dispose()
 
 # Adanin bostaki seridi icin zeminsiz maskot (hale + bulut), seridin ortasina konur
-$maskot = Join-Path $PSScriptRoot 'nimbo-maskot.png'
+$maskot = Join-Path $PSScriptRoot 'nimbo-mascot.png'
 $m = [IO.File]::ReadAllText($Svg) -replace '<rect x="8"[^>]*/>', '' -replace '<rect x="10"[^>]*/>', '' -replace '<circle cx="128" cy="124" r="96"[^>]*/>', ''
-$m = $m -replace 'viewBox="0 0 256 256" width="256" height="256"', 'viewBox="26 46 204 148" width="408" height="296"'
+$m = $m -replace 'viewBox="0 0 256 256" width="256" height="256"', 'viewBox="26 46 204 148" width="816" height="592"'
 [IO.File]::WriteAllText("$gecici\m.html", "<!DOCTYPE html><html><body style='margin:0;background:transparent'>$m</body></html>")
 Remove-Item $maskot -ErrorAction SilentlyContinue
 & $edge --headless=new --disable-gpu --hide-scrollbars --default-background-color=00000000 `
-    --window-size=408,296 "--screenshot=$maskot" "--user-data-dir=$gecici\profil" "file:///$gecici/m.html" 2>$null | Out-Null
+    --window-size=816,592 "--screenshot=$maskot" "--user-data-dir=$gecici\profil" "file:///$gecici/m.html" 2>$null | Out-Null
 for ($i = 0; $i -lt 50 -and -not (Test-Path $maskot); $i++) { Start-Sleep -Milliseconds 200 }
 $fs = [IO.File]::Create($Cikti)
 $w = New-Object IO.BinaryWriter $fs

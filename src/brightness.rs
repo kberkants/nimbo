@@ -37,7 +37,7 @@ enum Is {
 static KANAL: Mutex<Option<Sender<Is>>> = Mutex::new(None);
 
 fn gonder(i: Is) {
-    if let Some(k) = crate::pil::kilit(&KANAL).as_ref() {
+    if let Some(k) = crate::battery::kilit(&KANAL).as_ref() {
         let _ = k.send(i);
     }
 }
@@ -49,7 +49,7 @@ pub fn tara() {
 
 /// Bir monitorun parlakligini ayarla (0-100).
 pub fn ayarla(cihaz: &str, seviye: u8) {
-    if let Some(e) = crate::pil::kilit(&EKRANLAR).iter_mut().find(|e| e.cihaz == cihaz) {
+    if let Some(e) = crate::battery::kilit(&EKRANLAR).iter_mut().find(|e| e.cihaz == cihaz) {
         if e.seviye.is_some() {
             e.seviye = Some(seviye.min(100));
         }
@@ -59,7 +59,7 @@ pub fn ayarla(cihaz: &str, seviye: u8) {
 
 pub fn baslat(haber: fn()) {
     let (tx, rx) = mpsc::channel::<Is>();
-    *crate::pil::kilit(&KANAL) = Some(tx);
+    *crate::battery::kilit(&KANAL) = Some(tx);
     std::thread::Builder::new()
         .name("parlaklik".into())
         .stack_size(256 * 1024)
@@ -94,7 +94,7 @@ fn dongu(rx: Receiver<Is>, haber: fn()) {
         if tara || tutamaklar.is_empty() {
             kapat(&mut tutamaklar);
             let liste = unsafe { bul(&mut tutamaklar) };
-            *crate::pil::kilit(&EKRANLAR) = liste;
+            *crate::battery::kilit(&EKRANLAR) = liste;
             haber();
         }
         for (c, s) in ayarlar {
@@ -125,7 +125,7 @@ fn kapat(t: &mut Vec<Tutamak>) {
 unsafe fn bul(tutamaklar: &mut Vec<Tutamak>) -> Vec<Ekran> {
     let adlar = monitor_adlari();
     let mut liste = Vec::new();
-    for e in crate::ada::ekranlar() {
+    for e in crate::island::ekranlar() {
         let ad = adlar.iter().find(|(c, _)| *c == e.ad).map(|(_, a)| a.clone()).unwrap_or_default();
         let mut seviye = None;
         unsafe {
