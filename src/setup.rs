@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HBRUSH, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
-use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, GetKeyState, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DI_NORMAL, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawIconEx, GetClientRect, GetMessageW, GetSystemMetrics, IDC_ARROW,
     IDC_HAND, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadCursorW, LoadImageW, MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SetCursor,
@@ -86,6 +86,8 @@ thread_local! {
     static UZERINDE: Cell<i32> = const { Cell::new(-1) };
     static IZLE: Cell<bool> = const { Cell::new(false) };
     static BASILAN: Cell<i32> = const { Cell::new(-1) };
+    /// Klavyeyle secili oge (kartlar, sonra Iptal ve Tamam); -1: yok
+    static ODAK: Cell<i32> = const { Cell::new(-1) };
 }
 
 fn renk(c: u32, a: f32) -> D2D1_COLOR_F {
@@ -226,6 +228,15 @@ unsafe fn ciz(hwnd: HWND) {
             dolu(&rt, bitir, 12.0, if ust == n as i32 + 1 { r1 } else { r0 });
             yaz(&rt, c_tamam, &d.dugme, bitir, 0xffffff);
 
+            // klavye odagi: secili ogenin etrafinda ince halka
+            let odak = ODAK.get();
+            if odak >= 0 && (odak as usize) < a.len() {
+                f.SetColor(&renk(0xffffff, 0.85));
+                let r = a[odak as usize];
+                let yc = if (odak as usize) < n { 14.0 } else { 12.0 };
+                rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: dik(r.left - 2.0, r.top - 2.0, r.right - r.left + 4.0, r.bottom - r.top + 4.0), radiusX: yc + 2.0, radiusY: yc + 2.0 }, &f, 2.0, None);
+            }
+
             let _ = rt.EndDraw(None, None);
 
             // ikon (GDI): exe'nin kendi simgesi
@@ -315,10 +326,36 @@ unsafe extern "system" fn islem(hwnd: HWND, mesaj: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_KEYDOWN => {
                 let tehlike = ICERIK.with(|i| i.borrow().as_ref().is_some_and(|c| c.tehlike));
-                if wp.0 == VK_RETURN.0 as usize && !tehlike {
+                let n = SECIM.with(|s| s.borrow().len()) as i32;
+                let odak = ODAK.get();
+                let tus = wp.0;
+                let (sekme, yukari, asagi) = (tus == VK_TAB.0 as usize, tus == VK_UP.0 as usize, tus == VK_DOWN.0 as usize);
+                if sekme || yukari || asagi {
+                    // Tab / Shift+Tab / oklar: kartlar ve iki dugme arasinda gez
+                    let geri = yukari || (sekme && GetKeyState(VK_SHIFT.0 as i32) < 0);
+                    let toplam = n + 2;
+                    let yeni = if odak < 0 { if geri { toplam - 1 } else { 0 } } else if geri { (odak + toplam - 1) % toplam } else { (odak + 1) % toplam };
+                    ODAK.set(yeni);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                } else if tus == VK_SPACE.0 as usize && odak >= 0 {
+                    if odak < n {
+                        SECIM.with(|s| {
+                            let mut s = s.borrow_mut();
+                            s[odak as usize] = !s[odak as usize];
+                        });
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    } else {
+                        tamam(odak == n);
+                        let _ = DestroyWindow(hwnd);
+                    }
+                } else if tus == VK_RETURN.0 as usize && odak == n {
+                    // Iptal dugmesi secili iken Enter iptal eder
+                    tamam(true);
+                    let _ = DestroyWindow(hwnd);
+                } else if tus == VK_RETURN.0 as usize && !tehlike {
                     tamam(false);
                     let _ = DestroyWindow(hwnd);
-                } else if wp.0 == VK_ESCAPE.0 as usize {
+                } else if tus == VK_ESCAPE.0 as usize {
                     tamam(true);
                     let _ = DestroyWindow(hwnd);
                 }
@@ -388,6 +425,7 @@ fn pencere(ic: Icerik, ilk: Vec<bool>, hatada_iptal: bool) -> Option<Vec<bool>> 
     UZERINDE.set(-1);
     IZLE.set(false);
     BASILAN.set(-1);
+    ODAK.set(-1);
     IPTAL.set(true);
     let Some(durum) = kur() else { return hata(ilk) };
     DURUM.with(|d| *d.borrow_mut() = Some(durum));
