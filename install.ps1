@@ -1,7 +1,7 @@
 # Nimbo (eski adi Ada): derlenmis exe'yi program klasorune koyar ve Baslat menusune kisayol ekler.
 # Kullanim: powershell -File install.ps1            (sadece kopyala + kisayol)
 #           powershell -File install.ps1 -Autostart (ayrica Windows acilinca baslasin)
-param([switch]$Autostart)
+param([Alias("Baslangic")][switch]$Autostart)
 $kok = Split-Path $MyInvocation.MyCommand.Path
 $exe = Join-Path $kok 'program\nimbo.exe'
 $yeni = Join-Path $kok 'target\release\nimbo.exe'

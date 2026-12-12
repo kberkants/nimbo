@@ -32,7 +32,10 @@ Nimbo lives as a tiny strip at the top center of your screen. Hover it and it sm
 2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
 3. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
 
-No installer and no admin rights are needed. Settings are kept in a `data` folder next to the exe, so the whole folder is portable. The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway". To check your download, compare `Get-FileHash Nimbo-x.y.z-windows-x64.zip` (PowerShell) with the `.zip.sha256` file next to it in the release.
+No installer and no admin rights are needed. Settings are kept in a `data` folder next to the exe, so the whole folder is portable. 
+
+> [!NOTE]
+> The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway". To check your download, compare `Get-FileHash Nimbo-x.y.z-windows-x64.zip` (PowerShell) with the `.zip.sha256` file next to it in the release.
 
 Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. It uses no Windows 11-only features, so it should work on Windows 10, but that has not been tested yet; reports are welcome.
 
@@ -42,9 +45,14 @@ Turn off "Start with Windows" in Settings > General, quit Nimbo from the tray me
 
 ### CPU temperature (optional)
 
+<details>
+<summary>Needs a separate admin helper, AMD Ryzen only. Everything else works without it.</summary>
+
 Windows does not let normal programs read the CPU temperature, so this part is a separate helper that needs a signed kernel driver ([PawnIO](https://pawnio.eu)). Nimbo itself never runs as admin.
 
-Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on. Run it with `-Remove` to undo. If you upgraded from 0.1.2 or older, run it once more so the helper writes to the new `data` folder. Currently AMD Ryzen CPUs are supported. Everything else works without it.
+Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on. Run it with `-Remove` to undo. If you upgraded from 0.1.3 or older, run it once more so the helper writes to the new `data` folder. Currently AMD Ryzen CPUs are supported. Everything else works without it.
+
+</details>
 
 ## Features
 
@@ -94,7 +102,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ### System
 - CPU, GPU and memory usage with a 60-second CPU graph.
-- GPU temperature, and CPU temperature with the optional helper (AMD Ryzen, see below).
+- GPU temperature, and CPU temperature with the optional helper ([AMD Ryzen, optional helper](#cpu-temperature-optional)).
 
 ### Everything else
 - Put the island on any monitor, or just drag it to another screen.
@@ -129,7 +137,10 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 ## Privacy
 
 - No account, no telemetry, no analytics.
-- The only network requests go to [Open-Meteo](https://open-meteo.com) for weather and city search (the chosen city's coordinates and nothing else), and, only when you press "Find my location", to api.bigdatacloud.net to turn your coordinates into a city name; and to GitHub to check for a new Nimbo release. The update check can be turned off in the System tab settings; an update is only installed when you click it, and its SHA-256 checksum is verified first.
+- Network requests, and nothing else:
+  - [Open-Meteo](https://open-meteo.com) for weather and city search (only the chosen city's coordinates).
+  - api.bigdatacloud.net, only when you press "Find my location", to turn your coordinates into a city name.
+  - GitHub, to check for a new Nimbo release. This can be turned off in the System tab settings; an update is only installed when you click it, and its SHA-256 checksum is verified first.
 - Clipboard text history is kept in memory; only pinned items are written to disk. Copied images are saved as temporary files in `data\clipboard-images` (the last few; turn this off in the clipboard settings).
 - Everything is stored next to the program in `data\`.
 

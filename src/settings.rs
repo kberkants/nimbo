@@ -157,8 +157,19 @@ fn eski_veriyi_tasi(ana: &std::path::Path, yeni: &std::path::Path) {
     if !eski.is_dir() {
         return;
     }
-    if !yeni.exists() && fs::rename(&eski, yeni).is_err() {
-        return;
+    // Klasor bir butun olarak tasinamazsa (icinde acik dosya vs.) ya da data zaten varsa, parca parca tasi.
+    if !yeni.exists() && fs::rename(&eski, yeni).is_ok() {
+    } else {
+        let _ = fs::create_dir_all(yeni);
+        if let Ok(d) = fs::read_dir(&eski) {
+            for e in d.flatten() {
+                let hedef = yeni.join(e.file_name());
+                if !hedef.exists() {
+                    let _ = fs::rename(e.path(), hedef);
+                }
+            }
+        }
+        let _ = fs::remove_dir(&eski);
     }
     for (a, b) in [
         ("ayarlar.json", "settings.json"),
