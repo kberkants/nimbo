@@ -113,7 +113,7 @@ impl Tepsi {
         let m_dislama = kutu("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme", ayar.pano_dislama);
         let mavi_alt = Submenu::new(crate::i18n::m("Mavi ışık otomatiği"), true);
         let mut mavi_oto_ogeler = Vec::new();
-        for (v, ad) in [(0u8, "Kapalı"), (1, "Gün batımında aç"), (2, "Saat aralığında aç (21:00–07:00)")] {
+        for (v, ad) in [(0u8, "Kapalı"), (1, "Konuma göre aç (gün batımı – gün doğumu)")] {
             let o = CheckMenuItem::with_id(format!("mavi_oto:{v}"), crate::i18n::m(ad), true, ayar.mavi_oto == v, None);
             let _ = mavi_alt.append(&o);
             mavi_oto_ogeler.push((v, o));

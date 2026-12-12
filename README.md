@@ -83,7 +83,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 ### Clipboard
 - The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
 - Search, pin important items, drag pinned items to reorder, delete one or clear all.
-- Optional: unpinned items clear themselves after 10 minutes, 1 hour or 8 hours (tray menu > Clipboard).
+- Optional: unpinned items clear themselves after a time you set (5 minutes up to 24 hours, in the clipboard settings).
 - Copies made in password managers (KeePass, 1Password, Bitwarden, LastPass, Dashlane, Enpass) are not recorded; this can be turned off, and the program list is `pano_dislanan` in `data\settings.json`.
 - Text history stays in memory; only pinned items are saved. Copied images are kept as temporary files (see Privacy).
 
@@ -112,7 +112,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Short pop-ups for song changes, volume changes, Caps Lock / Num Lock, internet drops and returns, plus optional camera and microphone in-use lights and sounds.
 - Pin button keeps the island open.
 - Do not disturb (tray menu or Settings > General): silences pop-ups, song/volume/lock indicators and camera/microphone lights until you turn it off. Critical battery alerts still show. Resets when Nimbo restarts.
-- Optional blue light schedule (tray menu > Blue light schedule): switches the blue light filter on at sunset (from the weather data) or between set hours (21:00-07:00 by default; `mavi_bas` / `mavi_bit` in minutes in `data\settings.json`), at the strength in `mavi_oto_guc`.
+- Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the strength in `mavi_oto_guc`.
 - "Write device list to file" (tray menu) saves every connected HID device's VID/PID/usage to `data\hid-devices.json`, useful for asking for battery support for a new device.
 - Change background, text and accent colors and the transparency (Settings > Look).
 - Every tab can be hidden, every feature can be turned off; settings that belong to a tab live inside that tab.

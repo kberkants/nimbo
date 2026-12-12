@@ -2977,20 +2977,25 @@ impl Ada {
                 let satir = dikdortgen(cx, y, cg, sh);
                 if k == "pano_sure" {
                     self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 260.0, 30.0), BEYAZ, a);
-                    let secenekler: [(&'static str, u32, String); 4] = [("pano_sure:0", 0, crate::i18n::m("Kapalı").to_string()), ("pano_sure:10", 10, crate::i18n::f("{n} dk", &[("n", "10")])), ("pano_sure:60", 60, crate::i18n::f("{n} sa", &[("n", "1")])), ("pano_sure:480", 480, crate::i18n::f("{n} sa", &[("n", "8")]))];
-                    let n = secenekler.len() as f32;
-                    for (j, (id, v, yz)) in secenekler.into_iter().enumerate() {
-                        let r = dikdortgen(cx + cg - 8.0 - (n - j as f32) * 58.0, y + 2.0, 54.0, 26.0);
-                        let secili = ay.pano_sure_dk == v;
+                    let v = ay.pano_sure_dk;
+                    let yz = if v == 0 {
+                        crate::i18n::m("Kapalı").to_string()
+                    } else if v < 60 {
+                        crate::i18n::f("{n} dk", &[("n", &v.to_string())])
+                    } else if v % 60 == 0 {
+                        crate::i18n::f("{n} sa", &[("n", &(v / 60).to_string())])
+                    } else {
+                        format!("{} {}", crate::i18n::f("{n} sa", &[("n", &(v / 60).to_string())]), crate::i18n::f("{n} dk", &[("n", &(v % 60).to_string())]))
+                    };
+                    let bx = cx + cg - 8.0 - 190.0;
+                    for (dx, yazi, d) in [(0.0, "‹", -1), (162.0, "›", 1)] {
+                        let r = dikdortgen(bx + dx, y + 2.0, 28.0, 26.0);
                         let ust = self.ustunde(&r);
-                        if secili {
-                            self.kutu(rt, f, r, 7.0, self.vurgu(), 0.9 * a);
-                        } else {
-                            self.kutu(rt, f, r, 7.0, BEYAZ, if ust { 0.14 } else { 0.07 } * a);
-                        }
-                        self.yazi(rt, f, &yz, &self.b.merkez, r, if secili || ust { BEYAZ } else { IKINCIL }, a);
-                        self.bolgeler.push((r, Eylem::Secenek(id)));
+                        self.kutu(rt, f, r, 7.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
+                        self.yazi(rt, f, yazi, &self.b.merkez, r, if ust { BEYAZ } else { IKINCIL }, a);
+                        self.bolgeler.push((r, Eylem::Adim("pano_sure", d)));
                     }
+                    self.yazi(rt, f, &yz, &self.b.merkez_kalin, dikdortgen(bx + 30.0, y, 130.0, 30.0), BEYAZ, a);
                     continue;
                 }
                 if k == "sinir" {
@@ -4235,8 +4240,7 @@ impl Ada {
             if mavi_mod {
                 let oto = self.ayar_kopya.as_ref().map(|k| k.mavi_oto).unwrap_or(0);
                 let yz = match oto {
-                    1 => crate::i18n::m("Otomatik: gün batımı"),
-                    2 => crate::i18n::m("Otomatik: 21:00–07:00"),
+                    1 => crate::i18n::m("Otomatik: konuma göre"),
                     _ => crate::i18n::m("Otomatik: kapalı"),
                 };
                 let g2 = self.olc(yz, &self.b.kucuk) + 28.0;

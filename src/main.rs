@@ -49,6 +49,29 @@ use windows::core::w;
 
 static MAVI_OTO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
+/// Verilen konumda gunes su an ufkun altinda mi? (NOAA'nin sade gunes konumu formulu, saat dilimi gerekmez.)
+fn gunes_alcakta(enlem: f64, boylam: f64) -> bool {
+    use windows::Win32::System::SystemInformation::GetSystemTime;
+    let t = unsafe { GetSystemTime() };
+    // yilin gunu ve UTC saat
+    let ay_gun = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let artik = (t.wYear % 4 == 0 && t.wYear % 100 != 0) || t.wYear % 400 == 0;
+    let mut gun: f64 = (0..(t.wMonth as usize - 1)).map(|i| ay_gun[i] as f64).sum::<f64>() + t.wDay as f64;
+    if artik && t.wMonth > 2 {
+        gun += 1.0;
+    }
+    let saat = t.wHour as f64 + t.wMinute as f64 / 60.0;
+    let g = 2.0 * std::f64::consts::PI / 365.0 * (gun - 1.0 + (saat - 12.0) / 24.0);
+    let denklem = 229.18 * (0.000075 + 0.001868 * g.cos() - 0.032077 * g.sin() - 0.014615 * (2.0 * g).cos() - 0.040849 * (2.0 * g).sin());
+    let sapma = 0.006918 - 0.399912 * g.cos() + 0.070257 * g.sin() - 0.006758 * (2.0 * g).cos() + 0.000907 * (2.0 * g).sin() - 0.002697 * (3.0 * g).cos() + 0.00148 * (3.0 * g).sin();
+    let gercek_dk = saat * 60.0 + denklem + 4.0 * boylam;
+    let saat_acisi = (gercek_dk / 4.0 - 180.0).to_radians();
+    let en = enlem.to_radians();
+    let yukseklik = (en.sin() * sapma.sin() + en.cos() * sapma.cos() * saat_acisi.cos()).asin().to_degrees();
+    // -0.833: ufuk (kirilma ve gunes yaricapi)
+    yukseklik < -0.833
+}
+
 /// Otomatik mavi isik su an acik olmali mi?
 fn mavi_oto_aktif(a: &Ayarlar) -> bool {
     if a.mavi_oto == 0 {
@@ -56,6 +79,12 @@ fn mavi_oto_aktif(a: &Ayarlar) -> bool {
     }
     let z = clock::simdi();
     let dk = z.saat as u32 * 60 + z.dakika as u32;
+    if a.mavi_oto == 1 {
+        // once konumdan hesapla: gunes ufkun altindaysa gece
+        if let Some(k) = &a.hava_konum {
+            return gunes_alcakta(k.enlem, k.boylam);
+        }
+    }
     let aralikta = if a.mavi_bas <= a.mavi_bit { dk >= a.mavi_bas && dk < a.mavi_bit } else { dk >= a.mavi_bas || dk < a.mavi_bit };
     if a.mavi_oto == 1 {
         // gun batimi: havadan gelen gunduz/gece bilgisi; veri yoksa saat araligina bak
@@ -304,7 +333,7 @@ impl Uygulama {
                 // acik bildirimler hemen kalksin
                 self.ada.bildirimleri_temizle();
             }
-            "mavi_oto_dongu" => a.mavi_oto = (a.mavi_oto + 1) % 3,
+            "mavi_oto_dongu" => a.mavi_oto = if a.mavi_oto == 0 { 1 } else { 0 },
             "pano_dislama" => a.pano_dislama = !a.pano_dislama,
             "hid_tani" => {
                 self.ada.hid_tani_yaz();
@@ -335,6 +364,19 @@ impl Uygulama {
                         "pomo_calisma" => a.pomo_calisma = ayar_u32(a.pomo_calisma, d, 1, 180),
                         "pomo_mola" => a.pomo_mola = ayar_u32(a.pomo_mola, d, 1, 60),
                         "pomo_uzun" => a.pomo_uzun = ayar_u32(a.pomo_uzun, d, 1, 120),
+                        "pano_sure" => {
+                            // basamak: 1 saate kadar 5 dk, 4 saate kadar 15 dk, sonra 1 saat
+                            let v = a.pano_sure_dk;
+                            let adim = |v: u32, yukari: bool| match (v, yukari) {
+                                (0..=59, true) => 5,
+                                (60..=239, true) => 15,
+                                (_, true) => 60,
+                                (1..=60, false) => 5,
+                                (61..=240, false) => 15,
+                                (_, false) => 60,
+                            };
+                            a.pano_sure_dk = if d > 0 { (v + adim(v, true)).min(1440) } else { v.saturating_sub(adim(v, false)) };
+                        }
                         "pomo_tur" => a.pomo_tur = ayar_u32(a.pomo_tur as u32, d, 1, 12) as u8,
                         _ => {}
                     }
