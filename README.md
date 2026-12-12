@@ -5,9 +5,16 @@
 <p align="center">A small, native "dynamic island" for Windows, written in Rust.<br>
 Music, volume, brightness, device batteries, clipboard, file shelf, timer, weather and system stats in one strip at the top of your screen.</p>
 
-<p align="center"><a href="https://github.com/kberkants/nimbo/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
+<p align="center">
+  <a href="https://github.com/kberkants/nimbo/releases/latest"><img src="https://img.shields.io/github/v/release/kberkants/nimbo?style=flat-square" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?style=flat-square" alt="Windows 10/11 x64">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/kberkants/nimbo?style=flat-square" alt="License"></a>
+  <a href="https://github.com/kberkants/nimbo/releases"><img src="https://img.shields.io/github/downloads/kberkants/nimbo/total?style=flat-square" alt="Downloads"></a>
+</p>
 
-<p align="center"><b>~20 MB RAM</b> (private; ~60 MB working set) &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> while playing music &nbsp;·&nbsp; <b>1.6 MB</b> exe &nbsp;·&nbsp; no installer, no Electron, no WebView</p>
+<p align="center"><a href="#install"><b>Install</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
+
+<p align="center"><b>~20 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.6 MB</b> single exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
 
 <p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, clock, weather and system tabs"></p>
 
@@ -17,17 +24,27 @@ Music, volume, brightness, device batteries, clipboard, file shelf, timer, weath
 
 Nimbo lives as a tiny strip at the top center of your screen. Hover it and it smoothly opens into a panel with tabs; move the mouse away and it folds back. While music plays the strip turns into a mini player, and short alerts (low battery, timer done, song changed) pop out of it.
 
-<p align="center"><img src="docs/kisa.png" width="420" alt="Folded island as a mini player"></p>
+<sub>Memory: about 20 MB private (Task Manager Details shows about 60 MB "working set", mostly shared Windows and Direct2D DLLs), with the island open and music playing. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Download: about 1.1 MB zipped. Measured on Windows 11.</sub>
 
-It is a single ~1.6 MB exe with no installer, no background services and no browser engine, written in Rust on top of plain Win32 and Direct2D.
+## Install
 
-| | Nimbo |
-| --- | --- |
-| Memory | about **20 MB** private (about 60 MB "working set" in Task Manager Details), island open with music playing |
-| CPU | under **0.1%** with the mini player and waveform running, close to 0% when idle |
-| Download size | about **1.1 MB** zipped |
+1. Download `Nimbo-x.y.z-windows-x64.zip` from [Releases](https://github.com/kberkants/nimbo/releases/latest).
+2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
+3. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
 
-<sub>Measured on Windows 11. Most of the working set is shared Windows and Direct2D system DLLs; Nimbo's own private memory is about 20 MB.</sub>
+No installer and no admin rights are needed. Settings are kept in a `data` folder next to the exe, so the whole folder is portable. The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway". To check your download, compare `Get-FileHash Nimbo-x.y.z-windows-x64.zip` (PowerShell) with the `.zip.sha256` file next to it in the release.
+
+Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. It uses no Windows 11-only features, so it should work on Windows 10, but that has not been tested yet; reports are welcome.
+
+### Uninstall
+
+Turn off "Start with Windows" in Settings > General, quit Nimbo from the tray menu, then delete the Nimbo folder. If you installed the optional CPU temperature helper, run `setup-temperature.ps1 -Remove` first.
+
+### CPU temperature (optional)
+
+Windows does not let normal programs read the CPU temperature, so this part is a separate helper that needs a signed kernel driver ([PawnIO](https://pawnio.eu)). Nimbo itself never runs as admin.
+
+Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on. Run it with `-Remove` to undo. If you upgraded from 0.1.2 or older, run it once more so the helper writes to the new `data` folder. Currently AMD Ryzen CPUs are supported. Everything else works without it.
 
 ## Features
 
@@ -92,6 +109,12 @@ It is a single ~1.6 MB exe with no installer, no background services and no brow
 
 ## Screenshots
 
+<img src="docs/kisa.png" width="420" alt="Folded island as a mini player"><br>Folded: mini player
+
+<details>
+<summary><b>View all screenshots</b></summary>
+<br>
+
 | | |
 | :---: | :---: |
 | <img src="docs/muzik.png" alt="Music"><br>Music | <img src="docs/ses.png" alt="Sound"><br>Sound |
@@ -101,32 +124,14 @@ It is a single ~1.6 MB exe with no installer, no background services and no brow
 | <img src="docs/takvim.png" alt="Calendar"><br>Calendar (click the clock) | <img src="docs/pil-ayar.png" alt="Tab settings"><br>Settings inside each tab |
 | <img src="docs/gorunus.png" alt="Colors"><br>Colors and transparency | <img src="docs/kisa.png" alt="Mini player"><br>Folded: mini player |
 
-## Install
-
-1. Download `Nimbo-x.y.z-windows-x64.zip` from [Releases](https://github.com/kberkants/nimbo/releases/latest).
-2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
-3. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
-
-No installer and no admin rights are needed. Settings are kept in a `veri` folder next to the exe, so the whole folder is portable. The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway". To check your download, compare `Get-FileHash Nimbo-x.y.z-windows-x64.zip` (PowerShell) with the `.zip.sha256` file next to it in the release.
-
-Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. It uses no Windows 11-only features, so it should work on Windows 10, but that has not been tested yet; reports are welcome.
-
-### Uninstall
-
-Turn off "Start with Windows" in Settings > General, quit Nimbo from the tray menu, then delete the Nimbo folder. If you installed the optional CPU temperature helper, run `setup-temperature.ps1 -Remove` first.
-
-### CPU temperature (optional)
-
-Windows does not let normal programs read the CPU temperature, so this part is a separate helper that needs a signed kernel driver ([PawnIO](https://pawnio.eu)). Nimbo itself never runs as admin.
-
-Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-sicaklik.exe` to start at log-on. Run it with `-Remove` to undo. Currently AMD Ryzen CPUs are supported. Everything else works without it.
+</details>
 
 ## Privacy
 
 - No account, no telemetry, no analytics.
 - The only network requests go to [Open-Meteo](https://open-meteo.com) for weather and city search (the chosen city's coordinates and nothing else), and, only when you press "Find my location", to api.bigdatacloud.net to turn your coordinates into a city name; and to GitHub to check for a new Nimbo release. The update check can be turned off in the System tab settings; an update is only installed when you click it, and its SHA-256 checksum is verified first.
-- Clipboard text history is kept in memory; only pinned items are written to disk. Copied images are saved as temporary files in `veri\pano-resimler` (the last few; turn this off in the clipboard settings).
-- Everything is stored next to the program in `veri\`.
+- Clipboard text history is kept in memory; only pinned items are written to disk. Copied images are saved as temporary files in `data\clipboard-images` (the last few; turn this off in the clipboard settings).
+- Everything is stored next to the program in `data\`.
 
 ## Build from source
 
@@ -137,7 +142,7 @@ git clone https://github.com/kberkants/nimbo
 cd nimbo
 cargo build --release
 powershell -File install.ps1            # copies the exe to program\ and adds a Start menu shortcut
-powershell -File install.ps1 -Baslangic # same, and start with Windows
+powershell -File install.ps1 -Autostart # same, and start with Windows
 ```
 
 The source code comments are in Turkish; file names are in English. Adding a new wireless receiver means adding one entry to `src/battery_hid.rs`.

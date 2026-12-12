@@ -490,7 +490,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         }
         #[cfg(feature = "deneme")]
         WM_COPYDATA => {
-            // Deneme kapisi sadece veri\deneme dosyasi varsa acik (programlar arasi komut yollamak icin)
+            // Deneme kapisi sadece data\deneme dosyasi varsa acik (programlar arasi komut yollamak icin)
             if lp.0 == 0 || !settings::veri_klasoru().join("deneme").exists() {
                 return LRESULT(0);
             }

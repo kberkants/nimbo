@@ -49,7 +49,7 @@ fn indir_ve_hazirla(surum: &str) -> Result<(), String> {
     if parcalar.len() != 3 || parcalar.iter().any(|p| p.is_empty() || p.len() > 4 || !p.chars().all(|c| c.is_ascii_digit())) {
         return Err("gecersiz surum".into());
     }
-    let klasor = crate::settings::veri_klasoru().join("guncelleme");
+    let klasor = crate::settings::veri_klasoru().join("update");
     let _ = std::fs::remove_dir_all(&klasor);
     std::fs::create_dir_all(&klasor).map_err(|e| e.to_string())?;
     let zip = klasor.join("nimbo.zip");
@@ -189,7 +189,7 @@ pub fn denetle(haber: fn()) {
 
 pub fn baslat(haber: fn()) {
     std::thread::Builder::new()
-        .name("guncelleme".into())
+        .name("update".into())
         .stack_size(256 * 1024)
         .spawn(move || {
             std::thread::sleep(Duration::from_secs(45));

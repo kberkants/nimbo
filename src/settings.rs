@@ -1,4 +1,4 @@
-//! Ayarlar (veri\ayarlar.json), gunluk (veri\nimbo.log) ve "baslangicta calis" kaydi.
+//! Ayarlar (data\settings.json), gunluk (data\nimbo.log) ve "baslangicta calis" kaydi.
 //! Dosyalar exe'nin yanindaki veri klasorunde durur; %APPDATA% kullanilmaz.
 
 use serde::{Deserialize, Serialize};
@@ -143,23 +143,47 @@ pub fn exe_yolu() -> PathBuf {
 pub fn veri_klasoru() -> &'static PathBuf {
     static K: OnceLock<PathBuf> = OnceLock::new();
     K.get_or_init(|| {
-        let k = exe_yolu()
-            .parent()
-            .map(|p| p.join("veri"))
-            .unwrap_or_else(|| PathBuf::from("veri"));
+        let ana = exe_yolu().parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let k = ana.join("data");
+        eski_veriyi_tasi(&ana, &k);
         let _ = fs::create_dir_all(&k);
         k
     })
 }
 
+/// 0.1.2 ve oncesinde klasor ve dosya adlari Turkceydi (veri, ayarlar.json...). Ilk acilista yenilerine tasir.
+fn eski_veriyi_tasi(ana: &std::path::Path, yeni: &std::path::Path) {
+    let eski = ana.join("veri");
+    if !eski.is_dir() {
+        return;
+    }
+    if !yeni.exists() && fs::rename(&eski, yeni).is_err() {
+        return;
+    }
+    for (a, b) in [
+        ("ayarlar.json", "settings.json"),
+        ("pano.json", "clipboard.json"),
+        ("raf.json", "shelf.json"),
+        ("pano-resimler", "clipboard-images"),
+        ("sicaklik.txt", "temperature.txt"),
+        ("sicaklik.log", "temperature.log"),
+        ("guncelleme", "update"),
+    ] {
+        let (ea, eb) = (yeni.join(a), yeni.join(b));
+        if ea.exists() && !eb.exists() {
+            let _ = fs::rename(&ea, &eb);
+        }
+    }
+}
+
 impl Ayarlar {
     pub fn ac() -> Ayarlar {
-        let yol = veri_klasoru().join("ayarlar.json");
+        let yol = veri_klasoru().join("settings.json");
         match fs::read_to_string(&yol) {
             Ok(m) => match serde_json::from_str(m.trim_start_matches('\u{feff}')) {
                 Ok(a) => a,
                 Err(e) => {
-                    gunluk(&format!("ayarlar.json bozuk, varsayilanlar kullaniliyor: {e}"));
+                    gunluk(&format!("settings.json bozuk, varsayilanlar kullaniliyor: {e}"));
                     // sonraki kayit bozuk dosyanin ustune yazmasin
                     let _ = fs::copy(&yol, yol.with_extension("json.bozuk"));
                     Ayarlar::default()
@@ -170,8 +194,8 @@ impl Ayarlar {
     }
 
     pub fn kaydet(&self) {
-        let yol = veri_klasoru().join("ayarlar.json");
-        let gecici = veri_klasoru().join("ayarlar.json.yeni");
+        let yol = veri_klasoru().join("settings.json");
+        let gecici = veri_klasoru().join("settings.json.yeni");
         if let Ok(m) = serde_json::to_string_pretty(self) {
             if fs::write(&gecici, m).is_ok() {
                 yer_degistir(&gecici, &yol);
@@ -191,7 +215,7 @@ pub fn yer_degistir(gecici: &std::path::Path, yol: &std::path::Path) {
     }
 }
 
-/// veri\nimbo.log'a zamanli bir satir yazar; 256 KB'i gecerse eski yarisini atar.
+/// data\nimbo.log'a zamanli bir satir yazar; 256 KB'i gecerse eski yarisini atar.
 pub fn gunluk(metin: &str) {
     // birden cok is parcacigi ayni anda yazip kirpmasin
     static KILIT: std::sync::Mutex<()> = std::sync::Mutex::new(());

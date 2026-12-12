@@ -1,9 +1,9 @@
 # Nimbo: optional CPU temperature setup (AMD Ryzen).
 # Reading the CPU temperature needs the signed PawnIO kernel driver, so it lives in a small helper,
-# nimbo-sicaklik.exe, that runs with admin rights. This script, run once:
+# nimbo-temperature.exe, that runs with admin rights. This script, run once:
 #   1. installs PawnIO (namazso.PawnIO via winget) if it is missing,
 #   2. registers the helper as a scheduled task that starts at log-on with the highest privileges.
-# The helper only writes the temperature to veri\sicaklik.txt next to nimbo.exe; Nimbo itself never runs as admin.
+# The helper only writes the temperature to data\temperature.txt next to nimbo.exe; Nimbo itself never runs as admin.
 #
 # Usage (right-click > Run with PowerShell, or from a terminal):
 #   powershell -ExecutionPolicy Bypass -File setup-temperature.ps1           install
@@ -26,15 +26,15 @@ if (-not $admin) {
 if ($Remove) {
     Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
-    Get-Process nimbo-sicaklik -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process nimbo-temperature -ErrorAction SilentlyContinue | Stop-Process -Force
     Write-Host "Removed the '$task' task. (PawnIO stays installed; remove it from Apps if you like.)"
     Read-Host 'Press Enter to close'
     exit
 }
 
-$helper = Join-Path $folder 'nimbo-sicaklik.exe'
+$helper = Join-Path $folder 'nimbo-temperature.exe'
 if (-not (Test-Path $helper)) {
-    Write-Host "nimbo-sicaklik.exe was not found next to this script ($folder)."
+    Write-Host "nimbo-temperature.exe was not found next to this script ($folder)."
     Read-Host 'Press Enter to close'
     exit 1
 }
@@ -56,11 +56,11 @@ if ($pawnio) {
 # copy it to Program Files (admin-only) and tell it where Nimbo's data folder is.
 $installDir = Join-Path $env:ProgramFiles 'Nimbo'
 New-Item -ItemType Directory -Force $installDir | Out-Null
-Get-Process nimbo-sicaklik -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process nimbo-temperature -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 300
-$secureHelper = Join-Path $installDir 'nimbo-sicaklik.exe'
+$secureHelper = Join-Path $installDir 'nimbo-temperature.exe'
 Copy-Item $helper $secureHelper -Force
-$dataDir = Join-Path $folder 'veri'
+$dataDir = Join-Path $folder 'data'
 
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $action = New-ScheduledTaskAction -Execute $secureHelper -Argument ('"{0}"' -f $dataDir) -WorkingDirectory $installDir

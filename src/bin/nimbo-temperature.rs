@@ -1,5 +1,5 @@
 // Nimbo sicaklik yardimcisi: AMD Ryzen islemcinin sicakligini (Tctl) PawnIO surucusuyla okur ve
-// nimbo.exe'nin yanindaki veri\sicaklik.txt dosyasina yazar. Nimbo'nun kendisi yonetici izni olmadan
+// nimbo.exe'nin yanindaki data\temperature.txt dosyasina yazar. Nimbo'nun kendisi yonetici izni olmadan
 // calisir; bu kucuk yardimci ise Gorev Zamanlayici'dan "en yuksek yetkiyle" baslatilir.
 //
 // Okuma yontemi LibreHardwareMonitor'dan (MPL-2.0): AMDFamily17 modulunun "ioctl_read_smn"
@@ -32,13 +32,13 @@ fn veri_klasoru() -> PathBuf {
     }
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|p| p.join("veri")))
-        .unwrap_or_else(|| PathBuf::from("veri"))
+        .and_then(|p| p.parent().map(|p| p.join("data")))
+        .unwrap_or_else(|| PathBuf::from("data"))
 }
 
 fn gunluk(metin: &str) {
     use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(veri_klasoru().join("sicaklik.log")) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(veri_klasoru().join("temperature.log")) {
         let _ = writeln!(f, "{metin}");
     }
 }
@@ -130,9 +130,9 @@ impl Pawn {
 
 fn yaz(t: f32) {
     let k = veri_klasoru();
-    let gecici = k.join("sicaklik.txt.yeni");
+    let gecici = k.join("temperature.txt.yeni");
     if std::fs::write(&gecici, format!("{t:.1}")).is_ok() {
-        let _ = std::fs::rename(&gecici, k.join("sicaklik.txt"));
+        let _ = std::fs::rename(&gecici, k.join("temperature.txt"));
     }
 }
 

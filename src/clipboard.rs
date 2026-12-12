@@ -1,4 +1,4 @@
-//! Pano gecmisi: son kopyalanan 50 yazi. Sabitlenenler listenin basinda, kullanicinin verdigi sirada durur. Sabitlenenler veri\pano.json'da saklanir, gerisi
+//! Pano gecmisi: son kopyalanan 50 yazi. Sabitlenenler listenin basinda, kullanicinin verdigi sirada durur. Sabitlenenler data\clipboard.json'da saklanir, gerisi
 //! program kapaninca silinir.
 
 use crate::settings::{gunluk, veri_klasoru};
@@ -20,7 +20,7 @@ pub struct Oge {
     pub metin: String,
     pub sabit: bool,
     pub zaman: Instant,
-    /// Resimse: tam boy dosyada (veri\pano-resimler), bellekte sadece kucuk onizleme
+    /// Resimse: tam boy dosyada (data\clipboard-images), bellekte sadece kucuk onizleme
     pub resim: Option<Resim>,
 }
 
@@ -42,7 +42,7 @@ impl Drop for Resim {
 }
 
 fn resim_klasoru() -> std::path::PathBuf {
-    veri_klasoru().join("pano-resimler")
+    veri_klasoru().join("clipboard-images")
 }
 
 pub struct Pano {
@@ -57,7 +57,7 @@ pub struct Pano {
 impl Pano {
     pub fn ac() -> Pano {
         let mut ogeler = Vec::new();
-        if let Ok(m) = std::fs::read_to_string(veri_klasoru().join("pano.json")) {
+        if let Ok(m) = std::fs::read_to_string(veri_klasoru().join("clipboard.json")) {
             if let Ok(liste) = serde_json::from_str::<Vec<String>>(m.trim_start_matches('\u{feff}')) {
                 for metin in liste {
                     ogeler.push(Oge { metin, sabit: true, zaman: Instant::now(), resim: None });
@@ -76,9 +76,9 @@ impl Pano {
     fn kaydet(&self) {
         let liste: Vec<&String> = self.ogeler.iter().filter(|o| o.sabit && o.resim.is_none()).map(|o| &o.metin).collect();
         if let Ok(m) = serde_json::to_string_pretty(&liste) {
-            let gecici = veri_klasoru().join("pano.json.yeni");
+            let gecici = veri_klasoru().join("clipboard.json.yeni");
             if std::fs::write(&gecici, m).is_ok() {
-                crate::settings::yer_degistir(&gecici, &veri_klasoru().join("pano.json"));
+                crate::settings::yer_degistir(&gecici, &veri_klasoru().join("clipboard.json"));
             }
         }
     }

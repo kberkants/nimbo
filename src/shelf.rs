@@ -27,7 +27,7 @@ pub struct Raf {
 impl Raf {
     pub fn ac() -> Raf {
         let mut dosyalar = Vec::new();
-        if let Ok(m) = std::fs::read_to_string(veri_klasoru().join("raf.json")) {
+        if let Ok(m) = std::fs::read_to_string(veri_klasoru().join("shelf.json")) {
             if let Ok(liste) = serde_json::from_str::<Vec<PathBuf>>(m.trim_start_matches('\u{feff}')) {
                 dosyalar = liste;
             }
@@ -39,9 +39,9 @@ impl Raf {
 
     fn kaydet(&self) {
         if let Ok(m) = serde_json::to_string_pretty(&self.dosyalar) {
-            let gecici = veri_klasoru().join("raf.json.yeni");
+            let gecici = veri_klasoru().join("shelf.json.yeni");
             if std::fs::write(&gecici, m).is_ok() {
-                crate::settings::yer_degistir(&gecici, &veri_klasoru().join("raf.json"));
+                crate::settings::yer_degistir(&gecici, &veri_klasoru().join("shelf.json"));
             }
         }
     }

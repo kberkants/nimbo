@@ -1,7 +1,7 @@
 //! Sistem: islemci ve bellek kullanimi, ekran karti kullanimi ve sicakligi.
 //! Sadece Sistem sekmesi acikken saniyede bir olculur; baska zaman hic calismaz.
 //! Ekran karti sicakligi, Gorev Yoneticisi'nin kullandigi D3DKMT sorgusuyla okunur (yonetici izni gerekmez).
-//! Islemci sicakligi: yonetici yetkisiyle calisan nimbo-sicaklik.exe (PawnIO) veri\sicaklik.txt'ye yazar;
+//! Islemci sicakligi: yonetici yetkisiyle calisan nimbo-temperature.exe (PawnIO) data\temperature.txt'ye yazar;
 //! burada sadece o dosya okunur. Yardimci calismiyorsa Gorev Zamanlayici'daki "Nimbo Sicaklik" gorevi baslatilir.
 
 use windows::Win32::Foundation::FILETIME;
@@ -171,7 +171,7 @@ impl Sistem {
 
     /// Yardimcinin yazdigi son sicaklik (10 sn'den eskiyse yok sayilir).
     fn islemci_sicaklik(&mut self) -> Option<f32> {
-        let yol = crate::settings::veri_klasoru().join("sicaklik.txt");
+        let yol = crate::settings::veri_klasoru().join("temperature.txt");
         let taze = std::fs::metadata(&yol)
             .and_then(|m| m.modified())
             .ok()
