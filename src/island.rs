@@ -2378,10 +2378,7 @@ impl Ada {
     }
 
     pub fn pano_degisti(&mut self) {
-        let dislanan: Vec<String> = match &self.ayar_kopya {
-            Some(a) if a.pano_dislama => a.pano_dislanan.clone(),
-            _ => Vec::new(),
-        };
+        let dislanan: Vec<String> = self.ayar_kopya.as_ref().map(|a| a.pano_dislanan.clone()).unwrap_or_default();
         if self.pano.degisti(self.hwnd, &dislanan) {
             self.pano_kaydir = 0;
             self.pano_kopyalanan = None;
@@ -2838,7 +2835,6 @@ impl Ada {
                 if self.ayar_kopya.as_ref().is_some_and(|a| a.pano_sure_acik) {
                     l.push(("pano_sure_zaman", "Silme süresi"));
                 }
-                l.push(("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme"));
                 l
             }
             Sekme::Pil => vec![
@@ -3036,7 +3032,6 @@ impl Ada {
                     "oyun" => ay.oyunda_gizle,
                     "baslangic" => ay.baslangicta,
                     "rahatsiz" => ay.rahatsiz,
-                    "pano_dislama" => ay.pano_dislama,
                     "pano_sure_ac" => ay.pano_sure_acik,
                     "pano_resim" => ay.pano_resim,
                     "ag_bildirim" => ay.ag_bildirim,

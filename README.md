@@ -84,7 +84,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
 - Search, pin important items, drag pinned items to reorder, delete one or clear all.
 - Optional: unpinned items clear themselves after a time you set (5 minutes up to 24 hours, in the clipboard settings).
-- Copies made in password managers (KeePass, 1Password, Bitwarden, LastPass, Dashlane, Enpass) are not recorded; this can be turned off, and the program list is `pano_dislanan` in `data\settings.json`.
+- Copies made in password managers (KeePass, 1Password, Bitwarden, LastPass, Dashlane, Enpass) are not recorded; the program list is `pano_dislanan` in `data\settings.json`.
 - Text history stays in memory; only pinned items are saved. Copied images are kept as temporary files (see Privacy).
 
 ### Clock

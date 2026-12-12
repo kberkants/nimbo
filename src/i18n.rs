@@ -212,7 +212,6 @@ const YAZILAR: &[[&str; 8]] = &[
     ["Silme süresi", "Clear after", "清除时间", "मिटाने का समय", "Borrar tras", "مدة المسح", "Effacer après", "মোছার সময়"],
     ["Rahatsız etme (bildirimleri sustur)", "Do not disturb (silence notifications)", "勿扰模式(静音通知)", "परेशान न करें (सूचनाएँ बंद)", "No molestar (silenciar avisos)", "عدم الإزعاج (كتم الإشعارات)", "Ne pas déranger (couper les notifications)", "বিরক্ত করবেন না (বিজ্ঞপ্তি বন্ধ)"],
     ["Rahatsız etme", "Do not disturb", "勿扰模式", "परेशान न करें", "No molestar", "عدم الإزعاج", "Ne pas déranger", "বিরক্ত করবেন না"],
-    ["Parola yöneticilerinden kopyalananı kaydetme", "Don't save copies from password managers", "不保存来自密码管理器的复制内容", "पासवर्ड मैनेजर से कॉपी किया गया न सहेजें", "No guardar lo copiado de gestores de contraseñas", "عدم حفظ ما يُنسخ من مديري كلمات المرور", "Ne pas enregistrer les copies des gestionnaires de mots de passe", "পাসওয়ার্ড ম্যানেজার থেকে কপি করা সংরক্ষণ করবেন না"],
     ["Mavi ışık otomatiği", "Blue light schedule", "蓝光自动计划", "ब्लू लाइट शेड्यूल", "Luz azul automática", "جدولة الضوء الأزرق", "Lumière bleue automatique", "ব্লু লাইট সময়সূচি"],
     ["Geçmişi kendiliğinden silme", "Don't auto-clear history", "不自动清除历史", "इतिहास अपने-आप न मिटाएँ", "No borrar el historial solo", "عدم مسح السجل تلقائيًا", "Ne pas effacer l'historique", "ইতিহাস নিজে মুছবে না"],
     ["10 dakika sonra sil", "Clear after 10 minutes", "10 分钟后清除", "10 मिनट बाद मिटाएँ", "Borrar tras 10 minutos", "المسح بعد 10 دقائق", "Effacer après 10 minutes", "১০ মিনিট পরে মুছুন"],

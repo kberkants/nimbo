@@ -340,7 +340,6 @@ impl Uygulama {
                     a.pano_sure_dk = 60;
                 }
             }
-            "pano_dislama" => a.pano_dislama = !a.pano_dislama,
             "hid_tani" => {
                 self.ada.hid_tani_yaz();
                 return;

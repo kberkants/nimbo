@@ -22,7 +22,6 @@ pub struct Tepsi {
     m_baslangic: CheckMenuItem,
     m_liste: CheckMenuItem,
     m_rahatsiz: CheckMenuItem,
-    m_dislama: CheckMenuItem,
     mavi_oto_ogeler: Vec<(u8, CheckMenuItem)>,
     sekme_ogeler: Vec<(&'static str, CheckMenuItem)>,
     ana: Option<TrayIcon>,
@@ -109,7 +108,6 @@ impl Tepsi {
             let _ = dil_alt.append(&CheckMenuItem::with_id(format!("dil:{kod}"), ad, true, ayar.dil == kod, None));
         }
         let m_rahatsiz = kutu("rahatsiz", "Rahatsız etme (bildirimleri sustur)", ayar.rahatsiz);
-        let m_dislama = kutu("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme", ayar.pano_dislama);
         let mavi_alt = Submenu::new(crate::i18n::m("Mavi ışık otomatiği"), true);
         let mut mavi_oto_ogeler = Vec::new();
         for (v, ad) in [(0u8, "Kapalı"), (1, "Konuma göre aç (gün batımı – gün doğumu)")] {
@@ -117,8 +115,6 @@ impl Tepsi {
             let _ = mavi_alt.append(&o);
             mavi_oto_ogeler.push((v, o));
         }
-        let pano_alt = Submenu::new(crate::i18n::m("Pano"), true);
-        let _ = pano_alt.append(&m_dislama);
         let m_hid = MenuItem::with_id("hid_tani", crate::i18n::m("Cihaz listesini dosyaya yaz"), true, None);
         let goster = MenuItem::with_id("goster", crate::i18n::m("Adayı göster"), true, None);
         let oku = MenuItem::with_id("oku", crate::i18n::m("Pilleri şimdi oku"), true, None);
@@ -138,7 +134,6 @@ impl Tepsi {
             &m_oyun,
             &m_rahatsiz,
             &mavi_alt,
-            &pano_alt,
             &m_hid,
             &ayrac2,
             &m_baslangic,
@@ -156,7 +151,6 @@ impl Tepsi {
             m_baslangic,
             m_liste,
             m_rahatsiz,
-            m_dislama,
             mavi_oto_ogeler,
             sekme_ogeler,
             ana: None,
@@ -202,7 +196,6 @@ impl Tepsi {
         self.m_baslangic.set_checked(ayar.baslangicta);
         self.m_liste.set_checked(ayar.uygulama_listesi);
         self.m_rahatsiz.set_checked(ayar.rahatsiz);
-        self.m_dislama.set_checked(ayar.pano_dislama);
         for (v, o) in &self.mavi_oto_ogeler {
             o.set_checked(ayar.mavi_oto == *v);
         }
