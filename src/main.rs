@@ -385,6 +385,14 @@ impl Uygulama {
                             if sa == 24 {
                                 dk = 0;
                             }
+                            // 0 sa 0 dk anlamsiz (anahtar acik ama hicbir sey silinmez): asagi inerken 24 saate, yukari cikarken 5 dakikaya gec
+                            if sa == 0 && dk == 0 {
+                                if d < 0 {
+                                    sa = 24;
+                                } else {
+                                    dk = 5;
+                                }
+                            }
                             a.pano_sure_dk = (sa * 60 + dk) as u32;
                         }
                         "pomo_tur" => a.pomo_tur = ayar_u32(a.pomo_tur as u32, d, 1, 12) as u8,
@@ -392,7 +400,10 @@ impl Uygulama {
                     }
                 } else if let Some((cihaz, v)) = id.strip_prefix("mavi:").and_then(|s| s.rsplit_once(':')).and_then(|(c, v)| Some((c, v.parse::<u8>().ok()?))) {
                     let v = v.min(100);
-                    if cihaz == "*" {
+                    if a.mavi_oto != 0 {
+                        // otomatik acik: kaydirici gece gucunu ayarlar
+                        a.mavi_oto_guc = v.clamp(1, 100);
+                    } else if cihaz == "*" {
                         for e in brightness::EKRANLAR.lock().map(|l| l.clone()).unwrap_or_default() {
                             a.mavi.insert(e.cihaz, v);
                         }
@@ -542,7 +553,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_SES => ile(|u| u.ada.ses_degisti(&u.ayar)),
         WM_SES_CIHAZ => {
             SES_IZLE.with(|s| {
-                if let Some(s) = s.borrow_mut().as_mut() {
+                if let Some(s) = s.try_borrow_mut().ok().as_mut().and_then(|g| g.as_mut()) {
                     s.yenile();
                 }
             });

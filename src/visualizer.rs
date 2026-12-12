@@ -226,7 +226,7 @@ impl Dinleyici {
             let b = *bicim;
             self.kanal = b.nChannels.max(1) as usize;
             self.bit = b.wBitsPerSample;
-            self.hz = b.nSamplesPerSec as f32;
+            self.hz = (b.nSamplesPerSec as f32).max(8000.0);
             let sonuc = istemci.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2_000_000, 0, bicim, None);
             CoTaskMemFree(Some(bicim as *const _));
             sonuc?;
@@ -286,9 +286,9 @@ impl Dinleyici {
                         for k in 0..self.kanal {
                             let j = i * self.kanal + k;
                             t += match self.bit {
-                                16 => *(veri as *const i16).add(j) as f32 / 32768.0,
+                                16 => std::ptr::read_unaligned((veri as *const i16).add(j)) as f32 / 32768.0,
                                 32 => {
-                                    let v = *(veri as *const f32).add(j);
+                                    let v = std::ptr::read_unaligned((veri as *const f32).add(j));
                                     if v.is_finite() { v } else { 0.0 }
                                 }
                                 24 => {
@@ -337,7 +337,7 @@ impl Dinleyici {
             for b in 0..BANT {
                 let f0 = alt * (ust / alt).powf(b as f32 / BANT as f32);
                 let f1 = alt * (ust / alt).powf((b + 1) as f32 / BANT as f32);
-                let k0 = ((f0 / self.hz * N as f32) as usize).max(1);
+                let k0 = ((f0 / self.hz * N as f32) as usize).clamp(1, N / 2 - 1);
                 let k1 = ((f1 / self.hz * N as f32) as usize).max(k0 + 1).min(N / 2);
                 self.bant_k[b] = (k0, k1);
             }

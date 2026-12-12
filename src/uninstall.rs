@@ -121,8 +121,20 @@ pub fn liste_kaydi(ac: bool) {
     }
 }
 
+/// PowerShell tek tirnakli metin icin kacis: ASCII ve tipografik tirnaklar (‘ ’ ‚ ‛) ikiye katlanir.
+pub fn ps_kac(s: &str) -> String {
+    let mut c = String::with_capacity(s.len());
+    for ch in s.chars() {
+        c.push(ch);
+        if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            c.push(ch);
+        }
+    }
+    c
+}
+
 fn ps_tirnak(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    format!("'{}'", ps_kac(s))
 }
 
 /// Soru sorar, onaylanirsa kayitlari temizler ve silme betigini baslatir. Dogru donerse program kapanmalidir.

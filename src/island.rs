@@ -2940,8 +2940,13 @@ impl Ada {
             let rx = cx + sol + 16.0;
             let rg = cg - sol - 16.0;
             self.yazi(rt, f, &format!("Nimbo v{}", env!("CARGO_PKG_VERSION")), &self.b.minik, dikdortgen(rx, y0, rg, 22.0), IKINCIL, a);
-            let durum = crate::updater::DENETIM.load(std::sync::atomic::Ordering::Relaxed);
             let yeni = crate::battery::kilit(&crate::updater::YENI).clone();
+            // arka plandaki denetim yeni surum bulduysa (dugmeye hic basilmasa da) dugme "Guncelle" olur
+            let durum = match crate::updater::DENETIM.load(std::sync::atomic::Ordering::Relaxed) {
+                1 => 1,
+                _ if yeni.is_some() => 3,
+                d => d,
+            };
             let etiket = match durum {
                 1 => crate::i18n::m("Denetleniyor…").to_string(),
                 2 => crate::i18n::m("Nimbo güncel").to_string(),
@@ -4175,6 +4180,8 @@ impl Ada {
                 let sur = self.mavi_surukle;
                 let seviye_k = |k: usize, c: &str| match sur {
                     Some((i, v)) if i == MAVI_TABAN + k || i == MAVI_IDX => v,
+                    // otomatik acikken kaydiricilar gecenin gucunu gosterir ve ayarlar (her ekran icin ayni)
+                    _ if kopya.mavi_oto != 0 => kopya.mavi_oto_guc.clamp(1, 100),
                     _ => kopya.mavi.get(c).copied().unwrap_or(0),
                 };
                 satirlar.clear();
@@ -4241,8 +4248,8 @@ impl Ada {
             if mavi_mod {
                 let oto = self.ayar_kopya.as_ref().map(|k| k.mavi_oto).unwrap_or(0);
                 let yz = match oto {
-                    1 => crate::i18n::m("Otomatik: konuma göre"),
-                    _ => crate::i18n::m("Otomatik: kapalı"),
+                    0 => crate::i18n::m("Otomatik: kapalı"),
+                    _ => crate::i18n::m("Otomatik: konuma göre"),
                 };
                 let g2 = self.olc(yz, &self.b.kucuk) + 28.0;
                 let r2 = dikdortgen(r.right + 10.0, y, g2, 26.0);

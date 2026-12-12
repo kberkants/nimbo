@@ -126,7 +126,7 @@ impl Pano {
             return;
         }
         // sabitlenmis bir yazi tekrar kopyalandiysa yerinde kalir
-        if let Some(i) = self.ogeler.iter().position(|o| o.metin == metin) {
+        if let Some(i) = self.ogeler.iter().position(|o| o.resim.is_none() && o.metin == metin) {
             if self.ogeler[i].sabit {
                 self.ogeler[i].zaman = Instant::now();
                 return;
@@ -405,6 +405,9 @@ fn dib_piksel_basi(d: &[u8]) -> Option<usize> {
     }
     let u = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
     let boyut = u(0) as usize;
+    if boyut < 40 || boyut > d.len() {
+        return None;
+    }
     let sikistirma = u(16);
     let renkler = u(32) as usize;
     let ek = if sikistirma == 3 && boyut == 40 { 12 } else { 0 };

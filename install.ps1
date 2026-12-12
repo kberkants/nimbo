@@ -35,7 +35,7 @@ if ($Autostart) {
     $ayar = Join-Path $kok 'program\data\settings.json'
     if (Test-Path $ayar) {
         $j = [IO.File]::ReadAllText($ayar, [Text.Encoding]::UTF8) | ConvertFrom-Json
-        $j.baslangicta = $true
+        $j | Add-Member -NotePropertyName baslangicta -NotePropertyValue $true -Force
         # BOM'suz yaz: Ada'nin okuyucusu BOM'u kabul etmez
         [IO.File]::WriteAllText($ayar, ($j | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding $false))
     }
