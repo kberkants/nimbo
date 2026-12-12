@@ -106,6 +106,30 @@ pub const SURUCULER: &[Surucu] = &[
     },
 ];
 
+/// Tani: bagli tum HID cihazlarini data\hid-devices.json dosyasina yazar (VID, PID, kullanim sayfasi).
+/// Yeni bir cihaz destegi istenirken bu dosya paylasilir. Cihazlara hicbir sey gonderilmez. Cihaz sayisini dondurur.
+pub fn tani_yaz() -> Option<usize> {
+    let mut api = HidApi::new().ok()?;
+    let _ = api.refresh_devices();
+    let liste: Vec<serde_json::Value> = api
+        .device_list()
+        .map(|d| {
+            serde_json::json!({
+                "vid": format!("0x{:04X}", d.vendor_id()),
+                "pid": format!("0x{:04X}", d.product_id()),
+                "usage_page": format!("0x{:04X}", d.usage_page()),
+                "usage": format!("0x{:04X}", d.usage()),
+                "uretici": d.manufacturer_string().unwrap_or(""),
+                "urun": d.product_string().unwrap_or(""),
+            })
+        })
+        .collect();
+    let n = liste.len();
+    let m = serde_json::to_string_pretty(&liste).ok()?;
+    std::fs::write(crate::settings::veri_klasoru().join("hid-devices.json"), m).ok()?;
+    Some(n)
+}
+
 /// Her cihaz id'si icin bir sonuc. Sira SURUCULER'deki ilk gorulus sirasidir.
 pub fn tara(api: &mut HidApi) -> Vec<(&'static Surucu, Durum)> {
     let _ = api.refresh_devices();

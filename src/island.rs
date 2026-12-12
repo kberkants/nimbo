@@ -853,7 +853,7 @@ impl Ada {
     // ---------------- durum ----------------
 
     pub fn pil_olayi(&mut self, o: &Olay, ayar: &Ayarlar) {
-        if !ayar.pil_bildirim {
+        if !ayar.pil_bildirim || (ayar.rahatsiz && o.tur != OlayTur::Kritik) {
             return;
         }
         if self.oyunda && o.tur != OlayTur::Kritik {
@@ -902,7 +902,7 @@ impl Ada {
         }
         self.ses_durum.seviye = (d & 0x7fff_ffff) as f32 / 1000.0;
         self.ses_durum.sessiz = d >> 31 == 1;
-        if !ayar.ses_gostergesi || self.oyunda {
+        if !ayar.ses_gostergesi || self.oyunda || ayar.rahatsiz {
             if !self.anim {
                 self.ciz();
             }
@@ -924,7 +924,7 @@ impl Ada {
 
     /// Caps Lock (caps true) ya da Num Lock basildi; acik: simdiki hali.
     pub fn kilit_degisti(&mut self, caps: bool, acik: bool, ayar: &Ayarlar) {
-        if !ayar.kilit_gostergesi || self.oyunda || self.gorunum == Gorunum::Acik {
+        if !ayar.kilit_gostergesi || self.oyunda || ayar.rahatsiz || self.gorunum == Gorunum::Acik {
             return;
         }
         self.kilit = (caps, acik);
@@ -965,7 +965,7 @@ impl Ada {
     }
 
     pub fn sarki_degisti(&mut self, ayar: &Ayarlar) {
-        if !ayar.muzik || !ayar.sarki_degisince || self.oyunda {
+        if !ayar.muzik || !ayar.sarki_degisince || self.oyunda || ayar.rahatsiz {
             return;
         }
         let Some(s) = battery::kilit(&media::SARKI).clone() else { return };
@@ -986,7 +986,7 @@ impl Ada {
             crate::i18n::f("Nimbo {v} çıktı", &[("v", surum)]),
             "github.com/kberkants/nimbo".to_string(),
         );
-        if self.oyunda {
+        if self.oyunda || ayar.rahatsiz {
             return;
         }
         self.bildirim_ekle(b);
@@ -995,6 +995,9 @@ impl Ada {
 
     pub fn ag_olayi(&mut self, o: crate::network::AgOlay, ayar: &Ayarlar) {
         use crate::network::AgOlay;
+        if ayar.rahatsiz {
+            return;
+        }
         let sure_yazi = |d: Duration| {
             let sn = d.as_secs();
             if sn >= 3600 {
@@ -1029,6 +1032,30 @@ impl Ada {
         if self.bildirim_bitis.is_none() {
             self.bildirim_bitis = Some(Instant::now() + sure);
         }
+    }
+
+    pub fn ses_sessiz_degistir(&mut self) {
+        self.ses.sessiz_degistir();
+    }
+
+    pub fn mik_sessiz_degistir(&mut self) {
+        self.ses.mik_degistir();
+        self.ses_durum.mik_sessiz = self.ses_durum.mik_sessiz.map(|m| !m);
+    }
+
+    /// Rahatsiz etme acilinca bekleyen bildirimleri at.
+    pub fn bildirimleri_temizle(&mut self) {
+        self.bildirimler.clear();
+        self.bildirim_bitis = None;
+    }
+
+    /// G44: HID cihaz listesini dosyaya yazar ve sonucu bildirir.
+    pub fn hid_tani_yaz(&mut self) {
+        let b = match crate::battery_hid::tani_yaz() {
+            Some(n) => Bildirim::yeni(S_PIL_DOLU, self.vurgu(), crate::i18n::m("Cihaz listesi yazıldı").to_string(), crate::i18n::f("{n} cihaz · data\\hid-devices.json", &[("n", &n.to_string())])),
+            None => Bildirim::yeni(S_AG_YOK, KIRMIZI, crate::i18n::m("Cihaz listesi yazılamadı").to_string(), String::new()),
+        };
+        self.bildirim_ekle(b);
     }
 
     /// Sol tik: adayi 5 saniye acik goster.
@@ -1135,6 +1162,12 @@ impl Ada {
                 _ => {}
             }
         }
+        // pano: suresi dolan sabitlenmemis ogeleri sil
+        if self.pano.suresi_dolanlari_at(ayar.pano_sure_dk) {
+            self.pano_kopyalanan = None;
+            self.pano_kaydir = 0;
+            degisti = true;
+        }
         if degisti || !matches!(self.gorunum, Gorunum::Bos | Gorunum::Gizli) {
             self.guncelle(ayar);
         }
@@ -1229,14 +1262,14 @@ impl Ada {
 
     /// Kamera / mikrofon isigi: (kamera, mikrofon) yaniyor mu
     fn isiklar(&self, ayar: &Ayarlar) -> (bool, bool) {
-        let kam = ayar.kamera_isigi && !self.gizlilik.kamera.is_empty();
+        let kam = ayar.kamera_isigi && !ayar.rahatsiz && !self.gizlilik.kamera.is_empty();
         // mikrofon: program mikrofonu tutuyor VE gercekten konusuluyor (Discord susturulmus bile olsa mikrofonu acik tutar)
         (kam, false)
     }
 
     /// Mikrofonda anlik ses var mi (program fark etmez). Adayi genisletmez, sag ustte yesil nokta olarak cizilir.
     fn mik_konusuyor(&self, ayar: &Ayarlar) -> bool {
-        ayar.mik_isigi && crate::privacy::KONUSUYOR.load(std::sync::atomic::Ordering::Relaxed)
+        ayar.mik_isigi && !ayar.rahatsiz && crate::privacy::KONUSUYOR.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn kisa_hedef(&self, ayar: &Ayarlar) -> (Gorunum, f32, f32) {
@@ -2354,7 +2387,11 @@ impl Ada {
     }
 
     pub fn pano_degisti(&mut self) {
-        if self.pano.degisti(self.hwnd) {
+        let dislanan: Vec<String> = match &self.ayar_kopya {
+            Some(a) if a.pano_dislama => a.pano_dislanan.clone(),
+            _ => Vec::new(),
+        };
+        if self.pano.degisti(self.hwnd, &dislanan) {
             self.pano_kaydir = 0;
             self.pano_kopyalanan = None;
             if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Pano && !self.anim {
@@ -2804,7 +2841,7 @@ impl Ada {
         match self.sekme {
             Sekme::Muzik => vec![("muzik", "Müzik"), ("sarki", "Şarkı değişince göster")],
             Sekme::Ses => vec![("ses_gosterge", "Ses değişince göster")],
-            Sekme::Pano => vec![("pano_resim", "Panoda resimler")],
+            Sekme::Pano => vec![("pano_resim", "Panoda resimler"), ("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme")],
             Sekme::Pil => vec![
                 ("bildirim", "Pil bildirimleri"),
                 ("sinir", "Düşük pil sınırı"),
@@ -2900,6 +2937,8 @@ impl Ada {
             ("mik_isigi", "Mikrofon ışığı"),
             ("oyun", "Oyunda gizle"),
             ("baslangic", "Başlangıçta çalış"),
+            ("rahatsiz", "Rahatsız etme"),
+            ("kisayollar", "Genel kısayollar (Ctrl+Alt+N/V/S/M/D)"),
         ];
         unsafe {
             self.secenek_ciz(rt, f, cx, sol, y0, 30.0, liste, a);
@@ -2975,6 +3014,9 @@ impl Ada {
                     "mik_isigi" => ay.mik_isigi,
                     "oyun" => ay.oyunda_gizle,
                     "baslangic" => ay.baslangicta,
+                    "rahatsiz" => ay.rahatsiz,
+                    "kisayollar" => ay.kisayollar,
+                    "pano_dislama" => ay.pano_dislama,
                     "pano_resim" => ay.pano_resim,
                     "ag_bildirim" => ay.ag_bildirim,
                     "guncelleme_bildirim" => ay.guncelleme_bildirim,

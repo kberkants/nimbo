@@ -87,6 +87,23 @@ pub struct Ayarlar {
     pub mavi: std::collections::BTreeMap<String, u8>,
     /// Saat kartinda saniye gorunsun
     pub saat_saniye: bool,
+    /// Genel klavye kisayollari (Ctrl+Alt+N/V/M/D); varsayilan kapali
+    pub kisayollar: bool,
+    /// Rahatsiz etme / sunum modu: bildirim, sarki, ses/kilit gostergesi ve gizlilik isiklari susar (kayit edilmez)
+    #[serde(skip)]
+    pub rahatsiz: bool,
+    /// Mavi isik otomatigi: 0 kapali, 1 gun batimi (havadan, yoksa saat), 2 saat araligi
+    pub mavi_oto: u8,
+    /// Otomatik mavi isik gucu (%)
+    pub mavi_oto_guc: u8,
+    /// Saat araligi: dakika olarak (gece yarisindan beri), ornek 21:00 = 1260
+    pub mavi_bas: u32,
+    pub mavi_bit: u32,
+    /// Pano: sabitlenmemis ogeler bu kadar dakika sonra silinsin (0 = kapali)
+    pub pano_sure_dk: u32,
+    /// Pano: asagidaki programlardan kopyalananlari kaydetme
+    pub pano_dislama: bool,
+    pub pano_dislanan: Vec<String>,
 }
 
 impl Default for Ayarlar {
@@ -135,6 +152,18 @@ impl Default for Ayarlar {
             sema: 1,
             mavi: Default::default(),
             saat_saniye: true,
+            kisayollar: false,
+            rahatsiz: false,
+            mavi_oto: 0,
+            mavi_oto_guc: 50,
+            mavi_bas: 21 * 60,
+            mavi_bit: 7 * 60,
+            pano_sure_dk: 0,
+            pano_dislama: true,
+            pano_dislanan: ["keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe", "lastpass.exe", "dashlane.exe", "enpass.exe"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
         }
     }
 }

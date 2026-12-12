@@ -79,6 +79,17 @@ impl Pano {
         Pano { ogeler, son_koydugumuz: None, son_resim: None, resim_siniri: 5 }
     }
 
+    /// Sabitlenmemis ogelerden `dk` dakikadan eski olanlari sil (resimlerin dosyasi da silinir). Bir sey silindiyse true.
+    pub fn suresi_dolanlari_at(&mut self, dk: u32) -> bool {
+        if dk == 0 {
+            return false;
+        }
+        let sinir = std::time::Duration::from_secs(dk as u64 * 60);
+        let once = self.ogeler.len();
+        self.ogeler.retain(|o| o.sabit || o.zaman.elapsed() < sinir);
+        self.ogeler.len() != once
+    }
+
     fn kaydet(&self) {
         let liste: Vec<&String> = self.ogeler.iter().filter(|o| o.sabit && o.resim.is_none()).map(|o| &o.metin).collect();
         if let Ok(m) = serde_json::to_string_pretty(&liste) {
@@ -90,7 +101,10 @@ impl Pano {
     }
 
     /// WM_CLIPBOARDUPDATE geldiginde: panodaki yaziyi listenin basina al.
-    pub fn degisti(&mut self, hwnd: HWND) -> bool {
+    pub fn degisti(&mut self, hwnd: HWND, dislanan: &[String]) -> bool {
+        if !dislanan.is_empty() && kopyalayan_dislanmis(dislanan) {
+            return false;
+        }
         let Some(metin) = pano_oku(hwnd) else {
             return self.resim_degisti(hwnd);
         };
@@ -306,6 +320,32 @@ fn gizli_kopya(hwnd: HWND) -> bool {
             return yasak;
         }
         false
+    }
+}
+
+/// Panoya son yazan programin exe adi dislama listesinde mi (parola yoneticisi gibi)?
+fn kopyalayan_dislanmis(liste: &[String]) -> bool {
+    use windows::Win32::System::DataExchange::GetClipboardOwner;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    unsafe {
+        let Ok(sahip) = GetClipboardOwner() else { return false };
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(sahip, Some(&mut pid));
+        if pid == 0 {
+            return false;
+        }
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut tampon = [0u16; 520];
+        let mut n = tampon.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(tampon.as_mut_ptr()), &mut n).is_ok();
+        let _ = windows::Win32::Foundation::CloseHandle(h);
+        if !ok {
+            return false;
+        }
+        let yol = String::from_utf16_lossy(&tampon[..n as usize]).to_lowercase();
+        let exe = yol.rsplit(['\\', '/']).next().unwrap_or("");
+        liste.iter().any(|d| d.trim().eq_ignore_ascii_case(exe))
     }
 }
 

@@ -21,6 +21,11 @@ pub struct Tepsi {
     m_oyun: CheckMenuItem,
     m_baslangic: CheckMenuItem,
     m_liste: CheckMenuItem,
+    m_rahatsiz: CheckMenuItem,
+    m_kisayol: CheckMenuItem,
+    m_dislama: CheckMenuItem,
+    mavi_oto_ogeler: Vec<(u8, CheckMenuItem)>,
+    pano_sure_ogeler: Vec<(u32, CheckMenuItem)>,
     sekme_ogeler: Vec<(&'static str, CheckMenuItem)>,
     ana: Option<TrayIcon>,
     acik_tema: bool,
@@ -105,6 +110,26 @@ impl Tepsi {
         for (kod, ad) in crate::i18n::DILLER {
             let _ = dil_alt.append(&CheckMenuItem::with_id(format!("dil:{kod}"), ad, true, ayar.dil == kod, None));
         }
+        let m_rahatsiz = kutu("rahatsiz", "Rahatsız etme (bildirimleri sustur)", ayar.rahatsiz);
+        let m_kisayol = kutu("kisayollar", "Genel kısayollar (Ctrl+Alt+N/V/S/M/D)", ayar.kisayollar);
+        let m_dislama = kutu("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme", ayar.pano_dislama);
+        let mavi_alt = Submenu::new(crate::i18n::m("Mavi ışık otomatiği"), true);
+        let mut mavi_oto_ogeler = Vec::new();
+        for (v, ad) in [(0u8, "Kapalı"), (1, "Gün batımında aç"), (2, "Saat aralığında aç (21:00–07:00)")] {
+            let o = CheckMenuItem::with_id(format!("mavi_oto:{v}"), crate::i18n::m(ad), true, ayar.mavi_oto == v, None);
+            let _ = mavi_alt.append(&o);
+            mavi_oto_ogeler.push((v, o));
+        }
+        let pano_alt = Submenu::new(crate::i18n::m("Pano"), true);
+        let mut pano_sure_ogeler = Vec::new();
+        for (v, ad) in [(0u32, "Geçmişi kendiliğinden silme"), (10, "10 dakika sonra sil"), (60, "1 saat sonra sil"), (480, "8 saat sonra sil")] {
+            let o = CheckMenuItem::with_id(format!("pano_sure:{v}"), crate::i18n::m(ad), true, ayar.pano_sure_dk == v, None);
+            let _ = pano_alt.append(&o);
+            pano_sure_ogeler.push((v, o));
+        }
+        let _ = pano_alt.append(&PredefinedMenuItem::separator());
+        let _ = pano_alt.append(&m_dislama);
+        let m_hid = MenuItem::with_id("hid_tani", crate::i18n::m("Cihaz listesini dosyaya yaz"), true, None);
         let goster = MenuItem::with_id("goster", crate::i18n::m("Adayı göster"), true, None);
         let oku = MenuItem::with_id("oku", crate::i18n::m("Pilleri şimdi oku"), true, None);
         let cik = MenuItem::with_id("cik", crate::i18n::m("Çıkış"), true, None);
@@ -121,6 +146,11 @@ impl Tepsi {
             &PredefinedMenuItem::separator(),
             &m_cizgi,
             &m_oyun,
+            &m_rahatsiz,
+            &m_kisayol,
+            &mavi_alt,
+            &pano_alt,
+            &m_hid,
             &ayrac2,
             &m_baslangic,
             &m_liste,
@@ -136,6 +166,11 @@ impl Tepsi {
             m_oyun,
             m_baslangic,
             m_liste,
+            m_rahatsiz,
+            m_kisayol,
+            m_dislama,
+            mavi_oto_ogeler,
+            pano_sure_ogeler,
             sekme_ogeler,
             ana: None,
             acik_tema: acik_tema(),
@@ -179,6 +214,15 @@ impl Tepsi {
         self.m_oyun.set_checked(ayar.oyunda_gizle);
         self.m_baslangic.set_checked(ayar.baslangicta);
         self.m_liste.set_checked(ayar.uygulama_listesi);
+        self.m_rahatsiz.set_checked(ayar.rahatsiz);
+        self.m_kisayol.set_checked(ayar.kisayollar);
+        self.m_dislama.set_checked(ayar.pano_dislama);
+        for (v, o) in &self.mavi_oto_ogeler {
+            o.set_checked(ayar.mavi_oto == *v);
+        }
+        for (v, o) in &self.pano_sure_ogeler {
+            o.set_checked(ayar.pano_sure_dk == *v);
+        }
         for (k, o) in &self.sekme_ogeler {
             o.set_checked(!ayar.gizli_sekmeler.iter().any(|g| g == k));
         }

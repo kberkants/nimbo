@@ -41,11 +41,33 @@ use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetP
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
     MSG, PBT_APMRESUMEAUTOMATIC, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage,
-    WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_APP, WM_HOTKEY, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
     WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
+
+/// Genel kisayol tuslari (Ctrl+Alt+ ...): N goster, V pano, S ses sessiz, M mikrofon sessiz, D rahatsiz etme
+const KISAYOL_TUSLARI: [u8; 5] = [b'N', b'V', b'S', b'M', b'D'];
+static KISAYOL_KAYITLI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MAVI_OTO: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Otomatik mavi isik su an acik olmali mi?
+fn mavi_oto_aktif(a: &Ayarlar) -> bool {
+    if a.mavi_oto == 0 {
+        return false;
+    }
+    let z = clock::simdi();
+    let dk = z.saat as u32 * 60 + z.dakika as u32;
+    let aralikta = if a.mavi_bas <= a.mavi_bit { dk >= a.mavi_bas && dk < a.mavi_bit } else { dk >= a.mavi_bas || dk < a.mavi_bit };
+    if a.mavi_oto == 1 {
+        // gun batimi: havadan gelen gunduz/gece bilgisi; veri yoksa saat araligina bak
+        if let Some(h) = weather::HAVA.lock().ok().and_then(|h| h.as_ref().map(|h| h.gunduz)) {
+            return !h;
+        }
+    }
+    aralikta
+}
 
 const WM_PIL: u32 = WM_APP + 1;
 const WM_MUZIK: u32 = WM_APP + 2;
@@ -147,9 +169,70 @@ impl Uygulama {
     fn ayarlari_uygula(&mut self) {
         battery::SINIR.store(self.ayar.dusuk_sinir, Ordering::Relaxed);
         media::ACIK.store(self.ayar.muzik, Ordering::Relaxed);
-        blue_light::uygula(&self.ayar.mavi);
+        self.mavi_uygula(true);
+        self.kisayollari_kur();
         updater::ACIK.store(self.ayar.guncelleme_bildirim, Ordering::Relaxed);
         self.ada.ayar_uygula(&self.ayar);
+    }
+
+    /// Mavi isik: elle verilen guc + otomatik (gun batimi / saat araligi) birlikte.
+    fn mavi_uygula(&mut self, zorla: bool) {
+        let oto = mavi_oto_aktif(&self.ayar);
+        let onceki = MAVI_OTO.swap(oto as u8, Ordering::Relaxed) == 1;
+        if !zorla && onceki == oto {
+            return;
+        }
+        let mut h = self.ayar.mavi.clone();
+        if oto {
+            for e in brightness::EKRANLAR.lock().map(|l| l.clone()).unwrap_or_default() {
+                let v = h.get(&e.cihaz).copied().unwrap_or(0).max(self.ayar.mavi_oto_guc.clamp(1, 100));
+                h.insert(e.cihaz, v);
+            }
+        }
+        blue_light::uygula(&h);
+    }
+
+    /// Genel kisayollar: ayar aciksa Ctrl+Alt+N/V/S/M/D kaydedilir, kapaliysa kaldirilir.
+    fn kisayollari_kur(&mut self) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
+        let hwnd = self.ada.hwnd;
+        let acik = self.ayar.kisayollar;
+        if KISAYOL_KAYITLI.swap(acik, Ordering::Relaxed) == acik {
+            return;
+        }
+        for (i, tus) in KISAYOL_TUSLARI.into_iter().enumerate() {
+            unsafe {
+                if acik {
+                    if RegisterHotKey(Some(hwnd), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, tus as u32).is_err() {
+                        gunluk(&format!("kisayol Ctrl+Alt+{} baska program tarafindan kullaniliyor", tus as char));
+                    }
+                } else {
+                    let _ = UnregisterHotKey(Some(hwnd), i as i32 + 1);
+                }
+            }
+        }
+    }
+
+    fn kisayol(&mut self, no: usize) {
+        match no {
+            1 => self.ada.bes_saniye_goster(&self.ayar),
+            2 => {
+                self.ada.sekme_sec(island::Sekme::Pano);
+                self.ada.goster(8, &self.ayar);
+            }
+            3 => {
+                self.ada.ses_sessiz_degistir();
+            }
+            4 => {
+                self.ada.mik_sessiz_degistir();
+            }
+            5 => {
+                self.menu_secildi("rahatsiz");
+                return;
+            }
+            _ => return,
+        }
+        self.ada.guncelle(&self.ayar);
     }
 
     /// Ada icinden degisen gorunus ayarlarini kaydet.
@@ -263,6 +346,17 @@ impl Uygulama {
             "guncelleme_bildirim" => a.guncelleme_bildirim = !a.guncelleme_bildirim,
             "saat_12" => a.saat_12 = !a.saat_12,
             "saat_saniye" => a.saat_saniye = !a.saat_saniye,
+            "kisayollar" => a.kisayollar = !a.kisayollar,
+            "rahatsiz" => {
+                a.rahatsiz = !a.rahatsiz;
+                // acik bildirimler hemen kalksin
+                self.ada.bildirimleri_temizle();
+            }
+            "pano_dislama" => a.pano_dislama = !a.pano_dislama,
+            "hid_tani" => {
+                self.ada.hid_tani_yaz();
+                return;
+            }
             "ses_gosterge" => a.ses_gostergesi = !a.ses_gostergesi,
             "kilit_gosterge" => a.kilit_gostergesi = !a.kilit_gostergesi,
             "ag_bildirim" => a.ag_bildirim = !a.ag_bildirim,
@@ -276,7 +370,11 @@ impl Uygulama {
                 }
             }
             _ => {
-                if let Some(s) = id.strip_prefix("hava_aralik:").and_then(|s| s.parse::<u8>().ok()) {
+                if let Some(s) = id.strip_prefix("mavi_oto:").and_then(|s| s.parse::<u8>().ok()) {
+                    a.mavi_oto = s.min(2);
+                } else if let Some(s) = id.strip_prefix("pano_sure:").and_then(|s| s.parse::<u32>().ok()) {
+                    a.pano_sure_dk = s.min(1440);
+                } else if let Some(s) = id.strip_prefix("hava_aralik:").and_then(|s| s.parse::<u8>().ok()) {
                     a.hava_aralik = if matches!(s, 1 | 4 | 24) { s } else { 1 };
                 } else if let Some((k, d)) = id.strip_prefix("adim:").and_then(|s| s.rsplit_once(':')).and_then(|(k, d)| Some((k, d.parse::<i32>().ok()?))) {
                     let ayar_u32 = |v: u32, d: i32, en: u32, cok: u32| (v as i32 + d).clamp(en as i32, cok as i32) as u32;
@@ -297,7 +395,7 @@ impl Uygulama {
                         a.mavi.insert(cihaz.to_string(), v);
                     }
                     a.mavi.retain(|_, v| *v > 0);
-                    blue_light::uygula(&a.mavi);
+                    self.mavi_uygula(true);
                 } else if let Some(s) = id.strip_prefix("sinir:").and_then(|s| s.parse().ok()) {
                     a.dusuk_sinir = s;
                 } else if let Some(s) = id.strip_prefix("saydam:").and_then(|s| s.parse::<u8>().ok()) {
@@ -366,6 +464,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             }
             _ => u.ada.raf_birakildi(Vec::new(), &u.ayar),
         }),
+        WM_HOTKEY => ile(|u| u.kisayol(wp.0)),
         WM_MOUSELEAVE => ile(|u| u.ada.fare_cikti()),
         WM_LBUTTONDOWN => ile(|u| u.ada.bas(x, y)),
         WM_LBUTTONUP => ile(|u| {
@@ -454,7 +553,12 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_TIMER => ile(|u| match wp.0 {
             island::ZAMAN_ANIM => u.ada.anim_adim(),
             island::ZAMAN_KAPAT => u.ada.kapat_zamani(&u.ayar),
-            island::ZAMAN_SANIYE => u.ada.saniye(&u.ayar),
+            island::ZAMAN_SANIYE => {
+                u.ada.saniye(&u.ayar);
+                if u.ayar.mavi_oto != 0 {
+                    u.mavi_uygula(false);
+                }
+            }
             island::ZAMAN_CANLI => u.ada.canli_adim(&u.ayar),
             island::ZAMAN_OSD => u.ada.osd_bitti(&u.ayar),
             ZAMAN_ONE_AL => {
