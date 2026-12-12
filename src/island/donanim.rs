@@ -139,14 +139,23 @@ impl Ada {
                 if oto == 2 {
                     let (bas, bit) = self.ayar_kopya.as_ref().map(|k| (k.mavi_bas, k.mavi_bit)).unwrap_or((0, 0));
                     let mut x = r2.right + 10.0;
-                    for (dk, kimlik) in [(bas, "mavi_bas_ileri"), (bit, "mavi_bit_ileri")] {
+                    // her saat icin: ‹ 21:00 › (sol ok 30 dk geri, sag ok 30 dk ileri)
+                    for (dk, geri, ileri) in [(bas, "mavi_bas_geri", "mavi_bas_ileri"), (bit, "mavi_bit_geri", "mavi_bit_ileri")] {
                         let yz = format!("{:02}:{:02}", dk / 60 % 24, dk % 60);
-                        let rr = dikdortgen(x, y, self.olc(&yz, &self.b.kucuk) + 22.0, 26.0);
-                        let u = self.ustunde(&rr);
-                        self.kutu(rt, f, rr, 13.0, 0xffa040, if u { 0.5 } else { 0.3 } * a);
-                        self.yazi(rt, f, &yz, &self.b.merkez, rr, BEYAZ, a);
-                        self.bolgeler.push((rr, Eylem::Secenek(kimlik)));
-                        x = rr.right + 6.0;
+                        let gm = self.olc(&yz, &self.b.kucuk) + 8.0;
+                        let sol = dikdortgen(x, y, 24.0, 26.0);
+                        let orta = dikdortgen(sol.right, y, gm, 26.0);
+                        let sag = dikdortgen(orta.right, y, 24.0, 26.0);
+                        self.kutu(rt, f, dikdortgen(x, y, 48.0 + gm, 26.0), 13.0, 0xffa040, 0.22 * a);
+                        for (r, ok, kimlik) in [(sol, "‹", geri), (sag, "›", ileri)] {
+                            if self.ustunde(&r) {
+                                self.kutu(rt, f, r, 13.0, 0xffa040, 0.55 * a);
+                            }
+                            self.yazi(rt, f, ok, &self.b.merkez, r, BEYAZ, a);
+                            self.bolgeler.push((r, Eylem::Secenek(kimlik)));
+                        }
+                        self.yazi(rt, f, &yz, &self.b.merkez, orta, BEYAZ, a);
+                        x = sag.right + 10.0;
                     }
                 }
             }

@@ -356,6 +356,8 @@ impl Uygulama {
             // saat araligi: her tikta 30 dakika ileri (gece yarisini asinca basa doner)
             "mavi_bas_ileri" => a.mavi_bas = (a.mavi_bas + 30) % 1440,
             "mavi_bit_ileri" => a.mavi_bit = (a.mavi_bit + 30) % 1440,
+            "mavi_bas_geri" => a.mavi_bas = (a.mavi_bas + 1440 - 30) % 1440,
+            "mavi_bit_geri" => a.mavi_bit = (a.mavi_bit + 1440 - 30) % 1440,
             "pano_sure_ac" => {
                 a.pano_sure_acik = !a.pano_sure_acik;
                 if a.pano_sure_acik && a.pano_sure_dk == 0 {
