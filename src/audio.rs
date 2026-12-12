@@ -56,6 +56,8 @@ pub struct SesDurum {
 
 pub struct Ses {
     sayici: Option<IMMDeviceEnumerator>,
+    /// Kaydirici surukleme sirasinda her adimda oturumlari yeniden taramamak icin: (program, zaman, kulplar)
+    uyg_onbellek: std::cell::RefCell<Option<(String, std::time::Instant, Vec<windows::Win32::Media::Audio::ISimpleAudioVolume>)>>,
 }
 
 fn cihaz_id(c: &IMMDevice) -> Option<String> {
@@ -99,7 +101,7 @@ pub fn kisa_cihaz_adi(ad: &str) -> String {
 impl Ses {
     pub fn yeni() -> Ses {
         let sayici = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok() };
-        Ses { sayici }
+        Ses { sayici, uyg_onbellek: std::cell::RefCell::new(None) }
     }
 
     fn varsayilan(&self, yon: EDataFlow) -> Option<IMMDevice> {
@@ -313,8 +315,15 @@ impl Ses {
 
     /// Bir programin butun oturumlarinin sesini ayarla.
     pub fn uygulama_seviye(&self, anahtar: &str, s: f32) {
-        for (exe, h, _) in self.oturumlar() {
-            if exe.eq_ignore_ascii_case(anahtar) {
+        let mut onbellek = self.uyg_onbellek.borrow_mut();
+        // ayni program ve 2 sn'den taze ise onceki taramanin kulplari kullanilir; yeni ses oturumu acildiysa en gec 2 sn sonra yakalanir
+        let gecerli = matches!(&*onbellek, Some((a, t, _)) if a == anahtar && t.elapsed() < std::time::Duration::from_secs(2));
+        if !gecerli {
+            let kulplar: Vec<_> = self.oturumlar().into_iter().filter(|(e, _, _)| e.eq_ignore_ascii_case(anahtar)).map(|(_, h, _)| h).collect();
+            *onbellek = Some((anahtar.to_string(), std::time::Instant::now(), kulplar));
+        }
+        if let Some((_, _, kulplar)) = &*onbellek {
+            for h in kulplar {
                 unsafe {
                     let _ = h.SetMasterVolume(s.clamp(0.0, 1.0), std::ptr::null());
                     if s > 0.0 {
