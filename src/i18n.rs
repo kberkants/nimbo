@@ -204,6 +204,7 @@ const YAZILAR: &[[&str; 8]] = &[
     ["Sıcaklık Fahrenhayt (°F) olsun", "Temperature in Fahrenheit (°F)", "温度使用华氏度 (°F)", "तापमान फ़ारेनहाइट (°F) में", "Temperatura en Fahrenheit (°F)", "درجة الحرارة بالفهرنهايت (°F)", "Température en Fahrenheit (°F)", "তাপমাত্রা ফারেনহাইটে (°F)"],
     ["Rüzgâr mil/saat (mph) olsun", "Wind in miles per hour (mph)", "风速使用英里/小时 (mph)", "हवा मील/घंटा (mph) में", "Viento en millas por hora (mph)", "الرياح بالميل/ساعة (mph)", "Vent en miles par heure (mph)", "বাতাস মাইল/ঘণ্টায় (mph)"],
     ["12 saatlik gösterim (AM/PM)", "12-hour clock (AM/PM)", "12 小时制 (AM/PM)", "12 घंटे की घड़ी (AM/PM)", "Reloj de 12 horas (AM/PM)", "نظام 12 ساعة (AM/PM)", "Horloge 12 heures (AM/PM)", "১২ ঘণ্টার ঘড়ি (AM/PM)"],
+    ["Otomatik: saat aralığı", "Auto: time range", "自动:按时间段", "ऑटो: समय सीमा", "Auto: franja horaria", "تلقائي: نطاق زمني", "Auto : plage horaire", "স্বয়ংক্রিয়: সময়সীমা"],
     ["Otomatik: konuma göre", "Auto: by location", "自动:按位置", "ऑटो: स्थान के अनुसार", "Auto: según ubicación", "تلقائي: حسب الموقع", "Auto : selon la position", "স্বয়ংক্রিয়: অবস্থান অনুযায়ী"],
     ["Otomatik: 21:00–07:00", "Auto: 21:00–07:00", "自动:21:00–07:00", "ऑटो: 21:00–07:00", "Auto: 21:00–07:00", "تلقائي: 21:00–07:00", "Auto : 21:00–07:00", "স্বয়ংক্রিয়: 21:00–07:00"],
     ["Otomatik: kapalı", "Auto: off", "自动:关", "ऑटो: बंद", "Auto: desactivado", "تلقائي: إيقاف", "Auto : désactivé", "স্বয়ংক্রিয়: বন্ধ"],

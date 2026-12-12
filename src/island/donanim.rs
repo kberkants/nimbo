@@ -122,6 +122,7 @@ impl Ada {
                 let oto = self.ayar_kopya.as_ref().map(|k| k.mavi_oto).unwrap_or(0);
                 let yz = match oto {
                     0 => crate::i18n::m("Otomatik: kapalı"),
+                    2 => crate::i18n::m("Otomatik: saat aralığı"),
                     _ => crate::i18n::m("Otomatik: konuma göre"),
                 };
                 let g2 = self.olc(yz, &self.b.kucuk) + 28.0;
@@ -134,6 +135,20 @@ impl Ada {
                 }
                 self.yazi(rt, f, yz, &self.b.merkez, r2, BEYAZ, a);
                 self.bolgeler.push((r2, Eylem::Secenek("mavi_oto_dongu")));
+                // saat araligi: baslangic ve bitis saati (her tikta 30 dk ileri)
+                if oto == 2 {
+                    let (bas, bit) = self.ayar_kopya.as_ref().map(|k| (k.mavi_bas, k.mavi_bit)).unwrap_or((0, 0));
+                    let mut x = r2.right + 10.0;
+                    for (dk, kimlik) in [(bas, "mavi_bas_ileri"), (bit, "mavi_bit_ileri")] {
+                        let yz = format!("{:02}:{:02}", dk / 60 % 24, dk % 60);
+                        let rr = dikdortgen(x, y, self.olc(&yz, &self.b.kucuk) + 22.0, 26.0);
+                        let u = self.ustunde(&rr);
+                        self.kutu(rt, f, rr, 13.0, 0xffa040, if u { 0.5 } else { 0.3 } * a);
+                        self.yazi(rt, f, &yz, &self.b.merkez, rr, BEYAZ, a);
+                        self.bolgeler.push((rr, Eylem::Secenek(kimlik)));
+                        x = rr.right + 6.0;
+                    }
+                }
             }
         }
     }

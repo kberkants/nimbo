@@ -329,7 +329,10 @@ impl Uygulama {
                 // acik bildirimler hemen kalksin
                 self.ada.bildirimleri_temizle();
             }
-            "mavi_oto_dongu" => a.mavi_oto = if a.mavi_oto == 0 { 1 } else { 0 },
+            "mavi_oto_dongu" => a.mavi_oto = (a.mavi_oto + 1) % 3,
+            // saat araligi: her tikta 30 dakika ileri (gece yarisini asinca basa doner)
+            "mavi_bas_ileri" => a.mavi_bas = (a.mavi_bas + 30) % 1440,
+            "mavi_bit_ileri" => a.mavi_bit = (a.mavi_bit + 30) % 1440,
             "pano_sure_ac" => {
                 a.pano_sure_acik = !a.pano_sure_acik;
                 if a.pano_sure_acik && a.pano_sure_dk == 0 {
