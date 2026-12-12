@@ -22,7 +22,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, Tr
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DI_NORMAL, DefWindowProcW, DestroyWindow, DispatchMessageW, DrawIconEx, GetClientRect, GetMessageW, GetSystemMetrics, IDC_ARROW,
     IDC_HAND, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, LoadCursorW, LoadImageW, MSG, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SetCursor,
-    SetForegroundWindow, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
     WM_PAINT, WM_SETCURSOR, WNDCLASSW, WS_CAPTION, WS_EX_TOPMOST, WS_SYSMENU,
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -154,7 +154,7 @@ unsafe fn ciz(hwnd: HWND) {
     unsafe {
         let mut ps = PAINTSTRUCT::default();
         let hdc = BeginPaint(hwnd, &mut ps);
-        let olcek = GetDpiForWindow(hwnd) as f32 / 96.0;
+        let olcek = (GetDpiForWindow(hwnd) as f32 / 96.0).max(1.0);
         DURUM.with(|d| {
             let d = d.borrow();
             let Some(d) = d.as_ref() else { return };
@@ -245,7 +245,7 @@ fn tamam(iptal: bool) {
 
 unsafe extern "system" fn islem(hwnd: HWND, mesaj: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        let olcek = GetDpiForWindow(hwnd) as f32 / 96.0;
+        let olcek = (GetDpiForWindow(hwnd) as f32 / 96.0).max(1.0);
         let (x, y) = (((lp.0 & 0xffff) as i16) as f32 / olcek, (((lp.0 >> 16) & 0xffff) as i16) as f32 / olcek);
         let altinda = |x: f32, y: f32| alanlar().iter().position(|r| icinde(r, x, y)).map(|i| i as i32).unwrap_or(-1);
         match mesaj {
@@ -254,6 +254,13 @@ unsafe extern "system" fn islem(hwnd: HWND, mesaj: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_ERASEBKGND => LRESULT(1),
+            0x02E0 => {
+                // WM_DPICHANGED: baska olcekli bir ekrana tasindi; Windows'un onerdigi konum ve boyutu uygula, yeniden ciz
+                let r = &*(lp.0 as *const RECT);
+                let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                LRESULT(0)
+            }
             WM_MOUSEMOVE => {
                 if !IZLE.get() {
                     IZLE.set(true);

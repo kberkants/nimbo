@@ -52,9 +52,26 @@ fn veri_klasoru() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("data"))
 }
 
+/// Yol (ya da kendisi) bir sembolik baglanti / kavsak mi? Yetkili kopya veri klasorune yazar; normal bir program klasoru
+/// ya da dosyayi baska bir yere yonlendirirse yetkili yazma yanlis dosyaya gitmesin.
+fn yonlendirme(yol: &std::path::Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE: u32 = 0x400;
+    std::fs::symlink_metadata(yol).map(|m| m.file_attributes() & REPARSE != 0).unwrap_or(false)
+}
+
+/// Veri klasoru ve hedef dosya guvenli mi (yonlendirme yok)?
+fn guvenli(dosya: &std::path::Path) -> bool {
+    dosya.parent().is_some_and(|k| !yonlendirme(k)) && !yonlendirme(dosya)
+}
+
 fn gunluk(metin: &str) {
     use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(veri_klasoru().join("temperature.log")) {
+    let yol = veri_klasoru().join("temperature.log");
+    if !guvenli(&yol) {
+        return;
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&yol) {
         let _ = writeln!(f, "{metin}");
     }
 }
@@ -180,6 +197,9 @@ impl Pawn {
 fn yaz(t: f32) {
     let k = veri_klasoru();
     let gecici = k.join("temperature.txt.yeni");
+    if !guvenli(&gecici) || !guvenli(&k.join("temperature.txt")) {
+        return;
+    }
     if std::fs::write(&gecici, format!("{t:.1}")).is_ok() {
         let _ = std::fs::rename(&gecici, k.join("temperature.txt"));
     }
