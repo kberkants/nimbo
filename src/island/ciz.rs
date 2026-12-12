@@ -356,7 +356,7 @@ impl Ada {
                     let secili = self.genel_sayfa == genel;
                     let ust = self.ustunde(&r);
                     self.kutu(rt, f, r, 8.0, BEYAZ, if secili { 0.16 } else if ust { 0.09 } else { 0.04 } * a);
-                    self.yazi(rt, f, crate::i18n::m(ad), &self.b.merkez, r, if secili { BEYAZ } else { IKINCIL }, a);
+                    self.yazi(rt, f, ad, &self.b.merkez, r, if secili { BEYAZ } else { IKINCIL }, a);
                     self.bolgeler.push((r, Eylem::GenelSayfa(genel)));
                 }
             } else {

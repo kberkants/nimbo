@@ -60,6 +60,7 @@ const KMTQAITYPE_ADAPTERPERFDATA: u32 = 62;
 unsafe extern "system" {
     fn D3DKMTEnumAdapters2(p: *mut KmtListe) -> i32;
     fn D3DKMTQueryAdapterInfo(p: *mut KmtSorgu) -> i32;
+    fn D3DKMTCloseAdapter(p: *const u32) -> i32;
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -97,6 +98,11 @@ impl Drop for Sistem {
         if let Some((q, _)) = self.sorgu.take() {
             unsafe {
                 let _ = PdhCloseQuery(q);
+            }
+        }
+        for h in self.kartlar.take().unwrap_or_default() {
+            unsafe {
+                D3DKMTCloseAdapter(&h);
             }
         }
     }

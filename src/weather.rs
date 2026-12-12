@@ -19,80 +19,15 @@ const SUNUCU: &str = "api.open-meteo.com";
 
 /// Basit HTTPS GET (WinHTTP). Windows'un WinRT HttpClient'i test edilen cihazlarda sertifika iptal
 /// kontrolunde 0x80072F8F hatasi verdi; WinHTTP varsayilan olarak bu kontrolu yapmaz.
-pub fn https_al(sunucu: &str, yol: &str) -> Result<String, String> {
+/// `azami`: en cok bu kadar bayt okunur; `okuma_ms`/`toplam_ms`: zaman asimlari.
+fn https_bayt(sunucu: &str, yol: &str, azami: usize, okuma_ms: i32, toplam_ms: i32) -> Result<Vec<u8>, String> {
     unsafe {
-        let oturum = WinHttpOpen(w!("Nimbo/0.1"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+        let ajan = HSTRING::from(concat!("Nimbo/", env!("CARGO_PKG_VERSION")));
+        let oturum = WinHttpOpen(&ajan, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
         if oturum.is_null() {
             return Err("WinHttpOpen".into());
         }
-        let _ = WinHttpSetTimeouts(oturum, 10_000, 10_000, 10_000, 15_000);
-        let kapat = |h: *mut core::ffi::c_void| {
-            if !h.is_null() {
-                let _ = WinHttpCloseHandle(h);
-            }
-        };
-        let baglanti = WinHttpConnect(oturum, &HSTRING::from(sunucu), INTERNET_DEFAULT_HTTPS_PORT, 0);
-        let istek = if baglanti.is_null() {
-            std::ptr::null_mut()
-        } else {
-            WinHttpOpenRequest(baglanti, w!("GET"), &HSTRING::from(yol), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE)
-        };
-        let sonuc = (|| -> Result<String, String> {
-            if istek.is_null() {
-                return Err("baglanti kurulamadi".into());
-            }
-            WinHttpSendRequest(istek, None, None, 0, 0, 0).map_err(|e| e.to_string())?;
-            WinHttpReceiveResponse(istek, std::ptr::null_mut()).map_err(|e| e.to_string())?;
-            durum_200(istek)?;
-            let mut veri = Vec::new();
-            let mut parca = [0u8; 8192];
-            loop {
-                let mut okunan = 0u32;
-                WinHttpReadData(istek, parca.as_mut_ptr() as *mut _, parca.len() as u32, &mut okunan)
-                    .map_err(|e| e.to_string())?;
-                if okunan == 0 {
-                    break;
-                }
-                veri.extend_from_slice(&parca[..okunan as usize]);
-                if veri.len() > 1 << 20 {
-                    return Err("cevap cok buyuk".into());
-                }
-            }
-            String::from_utf8(veri).map_err(|e| e.to_string())
-        })();
-        kapat(istek);
-        kapat(baglanti);
-        kapat(oturum);
-        sonuc
-    }
-}
-
-/// Cevabin HTTP durum kodu 200 degilse hata (404/403 sayfasi dosya diye islenmesin).
-unsafe fn durum_200(istek: *mut core::ffi::c_void) -> Result<(), String> {
-    use windows::Win32::Networking::WinHttp::{WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpQueryHeaders};
-    let mut kod = 0u32;
-    let mut boy = 4u32;
-    unsafe {
-        WinHttpQueryHeaders(
-            istek,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            PCWSTR::null(),
-            Some(&mut kod as *mut u32 as *mut _),
-            &mut boy,
-            std::ptr::null_mut(),
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if kod == 200 { Ok(()) } else { Err(format!("sunucu {kod} dondurdu")) }
-}
-
-pub fn https_indir(sunucu: &str, yol: &str) -> Result<Vec<u8>, String> {
-    unsafe {
-        let oturum = WinHttpOpen(w!("Nimbo/0.1"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
-        if oturum.is_null() {
-            return Err("WinHttpOpen".into());
-        }
-        let _ = WinHttpSetTimeouts(oturum, 10_000, 10_000, 30_000, 60_000);
+        let _ = WinHttpSetTimeouts(oturum, 10_000, 10_000, okuma_ms, toplam_ms);
         let kapat = |h: *mut core::ffi::c_void| {
             if !h.is_null() {
                 let _ = WinHttpCloseHandle(h);
@@ -121,7 +56,7 @@ pub fn https_indir(sunucu: &str, yol: &str) -> Result<Vec<u8>, String> {
                     break;
                 }
                 veri.extend_from_slice(&parca[..okunan as usize]);
-                if veri.len() > 64 << 20 {
+                if veri.len() > azami {
                     return Err("cevap cok buyuk".into());
                 }
             }
@@ -132,6 +67,35 @@ pub fn https_indir(sunucu: &str, yol: &str) -> Result<Vec<u8>, String> {
         kapat(oturum);
         sonuc
     }
+}
+
+/// Kucuk metin cevabi (en cok 1 MB).
+pub fn https_al(sunucu: &str, yol: &str) -> Result<String, String> {
+    String::from_utf8(https_bayt(sunucu, yol, 1 << 20, 10_000, 15_000)?).map_err(|e| e.to_string())
+}
+
+/// Cevabin HTTP durum kodu 200 degilse hata (404/403 sayfasi dosya diye islenmesin).
+unsafe fn durum_200(istek: *mut core::ffi::c_void) -> Result<(), String> {
+    use windows::Win32::Networking::WinHttp::{WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpQueryHeaders};
+    let mut kod = 0u32;
+    let mut boy = 4u32;
+    unsafe {
+        WinHttpQueryHeaders(
+            istek,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            PCWSTR::null(),
+            Some(&mut kod as *mut u32 as *mut _),
+            &mut boy,
+            std::ptr::null_mut(),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if kod == 200 { Ok(()) } else { Err(format!("sunucu {kod} dondurdu")) }
+}
+
+/// Buyuk dosya indirir (en cok 64 MB).
+pub fn https_indir(sunucu: &str, yol: &str) -> Result<Vec<u8>, String> {
+    https_bayt(sunucu, yol, 64 << 20, 30_000, 60_000)
 }
 
 /// (ad, enlem, boylam)
@@ -350,7 +314,7 @@ pub static KONUM_SONUC: Mutex<Option<Result<Konum, String>>> = Mutex::new(None);
 /// Ad icin enlem/boylam BigDataCloud'un ucretsiz, anahtarsiz servisine gonderilir.
 pub fn konum_bul(dil: &str) {
     let dil = dil.to_string();
-    std::thread::spawn(move || {
+    let _ = std::thread::Builder::new().name("konum".into()).stack_size(1024 * 1024).spawn(move || {
         let sonuc = (|| -> Result<Konum, String> {
             use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator};
             let izin = Geolocator::RequestAccessAsync().and_then(|a| a.join()).map_err(|e| e.to_string())?;

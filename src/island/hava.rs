@@ -137,7 +137,7 @@ impl Ada {
                 } else if self.ustunde(&r) {
                     self.kutu(rt, f, r, 9.0, BEYAZ, 0.08 * a);
                 }
-                self.yazi(rt, f, crate::i18n::m(ad), &self.b.merkez, r, if secili { BEYAZ } else { IKINCIL }, a);
+                self.yazi(rt, f, ad, &self.b.merkez, r, if secili { BEYAZ } else { IKINCIL }, a);
                 self.bolgeler.push((r, Eylem::Secenek(kimlik)));
                 dx += dg;
             }
