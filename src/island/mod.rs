@@ -522,6 +522,8 @@ pub struct Ada {
     /// Cizim onbellekleri (cizim yuzeyi yenilenince bosaltilir)
     kapak_firca: Option<ID2D1BitmapBrush>,
     pano_bmp: std::collections::HashMap<u64, ID2D1Bitmap>,
+    /// Olculen yazi genislikleri (metin, bicim) -> dp; her karede yeniden olculmesin
+    olc_onb: std::cell::RefCell<std::collections::HashMap<(String, usize), f32>>,
     gecis_onb: std::cell::RefCell<Vec<(Vec<u32>, ID2D1LinearGradientBrush)>>,
     /// Dosya rafindaki dosyalarin boyut yazisi (her cizimde diske sormamak icin)
     raf_boyut: std::collections::HashMap<std::path::PathBuf, String>,
@@ -705,6 +707,7 @@ impl Ada {
                 hover_imza: Vec::new(),
                 kapak_firca: None,
                 pano_bmp: Default::default(),
+                olc_onb: Default::default(),
                 gecis_onb: Default::default(),
                 raf_boyut: Default::default(),
                 kayan_metin: String::new(),

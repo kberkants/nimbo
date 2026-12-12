@@ -457,16 +457,27 @@ impl Ada {
     }
 
     pub(super) fn olc(&self, metin: &str, f: &IDWriteTextFormat) -> f32 {
+        use windows::core::Interface;
+        let anahtar = (metin.to_string(), f.as_raw() as usize);
+        if let Some(&g) = self.olc_onb.borrow().get(&anahtar) {
+            return g;
+        }
         let s = utf16(metin);
+        let mut sonuc = metin.chars().count() as f32 * 7.0;
         unsafe {
             if let Ok(l) = self.dw.CreateTextLayout(&s, f, 2000.0, 40.0) {
                 let mut m = DWRITE_TEXT_METRICS::default();
                 if l.GetMetrics(&mut m).is_ok() {
-                    return m.widthIncludingTrailingWhitespace;
+                    sonuc = m.widthIncludingTrailingWhitespace;
                 }
             }
         }
-        metin.chars().count() as f32 * 7.0
+        let mut onb = self.olc_onb.borrow_mut();
+        if onb.len() >= 512 {
+            onb.clear();
+        }
+        onb.insert(anahtar, sonuc);
+        sonuc
     }
 
     pub(super) fn vurgu(&self) -> u32 {
