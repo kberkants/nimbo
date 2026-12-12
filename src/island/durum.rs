@@ -560,7 +560,22 @@ impl Ada {
             return;
         }
         let p = imlec();
-        let ustunde = self.serit_ustunde(p);
+        // ada ekranin ustundeyse sadece en ust kenara dayaninca acilir (Chrome'un sekme tuslari gibi
+        // seridin altindaki seylere nisan alirken acilmasin); aşağıdaysa seridin ustunde beklemek yeter
+        let mut r = RECT::default();
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r);
+        }
+        let ekran_ust = ekranlar().iter().find(|e| r.left + self.pg / 2 >= e.alan.left && r.left + self.pg / 2 < e.alan.right).map(|e| e.alan.top).unwrap_or(r.top);
+        let ustte = r.top <= ekran_ust + 2;
+        let serit = self.serit_ustunde(p);
+        let basili_simdi = unsafe {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+            GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0
+        };
+        // dosya surukleyip getirirken seridin her yeri sayilir
+        let ustunde = serit && (!ustte || p.y <= ekran_ust + 2 || (basili_simdi && !self.gecis_onceki.0 && self.gecis_onceki.1));
+        let bekle_ms = if ustte { 120 } else { 600 };
         let basili = unsafe { [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|v| GetAsyncKeyState(v.0 as i32) as u16 & 0x8000 != 0) };
         let (onceki_ust, onceki_bas) = self.gecis_onceki;
         self.gecis_onceki = (ustunde, basili);
@@ -583,7 +598,7 @@ impl Ada {
             false
         } else {
             let t = *self.gecis_bekle.get_or_insert_with(Instant::now);
-            t.elapsed() >= Duration::from_millis(300)
+            t.elapsed() >= Duration::from_millis(bekle_ms)
         };
         if ac {
             self.gecis_bekle = None;
