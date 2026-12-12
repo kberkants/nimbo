@@ -7,7 +7,7 @@ Music, volume, brightness, device batteries, clipboard, file shelf, timer, weath
 
 <p align="center"><a href="https://github.com/kberkants/nimbo/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
 
-<p align="center"><b>~12 MB RAM</b> &nbsp;·&nbsp; <b>~0.1% CPU</b> while playing music &nbsp;·&nbsp; <b>1.6 MB</b> exe &nbsp;·&nbsp; no installer, no Electron, no WebView</p>
+<p align="center"><b>~20 MB RAM</b> (private; ~60 MB working set) &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> while playing music &nbsp;·&nbsp; <b>1.6 MB</b> exe &nbsp;·&nbsp; no installer, no Electron, no WebView</p>
 
 <p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, clock, weather and system tabs"></p>
 
@@ -23,11 +23,11 @@ It is a single ~1.6 MB exe with no installer, no background services and no brow
 
 | | Nimbo |
 | --- | --- |
-| Memory (Task Manager) | about **12 MB**, island open with music playing |
-| CPU | about **0.1%** with the mini player and waveform running, close to 0% when idle |
+| Memory | about **20 MB** private (about 60 MB "working set" in Task Manager Details), island open with music playing |
+| CPU | under **0.1%** with the mini player and waveform running, close to 0% when idle |
 | Download size | about **1.1 MB** zipped |
 
-<sub>Measured on Windows 11.</sub>
+<sub>Measured on Windows 11. Most of the working set is shared Windows and Direct2D system DLLs; Nimbo's own private memory is about 20 MB.</sub>
 
 ## Features
 
