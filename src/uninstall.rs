@@ -162,7 +162,8 @@ Wait-Process -Id {pid} -Timeout 20
 Get-Process nimbo | Where-Object {{ $_.Path -eq $exe }} | Stop-Process -Force
 if (Get-ScheduledTask -TaskName 'Nimbo Temperature') {{
     # yonetici yetkisiyle diskteki bir dosyayi degil, sabit komutu calistir
-    $c = "Stop-ScheduledTask -TaskName 'Nimbo Temperature' -EA SilentlyContinue; Unregister-ScheduledTask -TaskName 'Nimbo Temperature' -Confirm:$false -EA SilentlyContinue; Get-Process nimbo-temperature -EA SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath (Join-Path $env:ProgramFiles 'Nimbo') -Recurse -Force -EA SilentlyContinue"
+    # tek tirnak: $false ve $env:ProgramFiles burada degil, yonetici penceresinde acilsin
+    $c = 'Stop-ScheduledTask -TaskName ''Nimbo Temperature'' -EA SilentlyContinue; Unregister-ScheduledTask -TaskName ''Nimbo Temperature'' -Confirm:$false -EA SilentlyContinue; Get-Process nimbo-temperature -EA SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath (Join-Path $env:ProgramFiles ''Nimbo'') -Recurse -Force -EA SilentlyContinue'
     $e = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c))
     Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand',$e
 }}
