@@ -597,11 +597,16 @@ impl Ada {
         } else if dalga {
             33
         } else if acik && self.sekme == Sekme::Saat {
-            if self.krono.calisiyor() { 100 } else { 250 }
+            // kronometre yokken saat yazisi saniyede bir degisir: yarim saniyede bir bakmak yeter
+            if self.krono.calisiyor() { 100 } else if self.zaman.calisiyor() { 250 } else { 500 }
         } else if self.gorunum == Gorunum::SureKisa || (acik && self.sure_calisiyor()) {
             250
-        } else if acik && self.sekme == Sekme::Muzik && self.sarki.is_some() && !self.ayar_acik {
-            // duraklatilmisken de uzun ad kayabilsin
+        } else if acik
+            && self.sekme == Sekme::Muzik
+            && !self.ayar_acik
+            && self.sarki.as_ref().is_some_and(|s| self.olc(&s.baslik, &self.b.buyuk_orta) > 240.0)
+        {
+            // duraklatilmisken de uzun ad kayabilsin (kisa ad zaten sigiyor, bos yere cizilmez)
             50
         } else {
             0

@@ -695,6 +695,10 @@ fn main() {
     }
     unsafe {
         // Tek kopya
+        // deneme surumu kendi kilidini kullanir: kullanicinin gercek Nimbo'su acikken de denenebilsin
+        #[cfg(feature = "deneme")]
+        let _kilit = CreateMutexW(None, true, w!("Local\\AdaTekKopyaDeneme"));
+        #[cfg(not(feature = "deneme"))]
         let _kilit = CreateMutexW(None, true, w!("Local\\AdaTekKopya"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return;
