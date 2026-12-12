@@ -381,7 +381,7 @@ pub fn goster(baslangic: Secim) -> Option<Secim> {
     let ic = Icerik {
         pencere: m("Nimbo kurulumu"),
         baslik: m("Nimbo'ya hoş geldin"),
-        alt: m("Birkaç seçim yap ve bitir. Hepsini sonradan tepsi menüsünden değiştirebilirsin."),
+        alt: m("Birkaç seçim yap ve bitir."),
         kartlar: vec![
             (m("Masaüstüne kısayol ekle"), m("Nimbo simgesi masaüstünde de dursun")),
             (m("Windows ile birlikte başlasın"), m("Bilgisayarı açınca Nimbo da açılsın")),

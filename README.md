@@ -42,7 +42,7 @@ Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows
 
 ### Uninstall
 
-Right-click the tray icon > **Remove Nimbo…** (or Windows Settings > Apps > Installed apps > Nimbo, if "Show in Windows app list" is on). You can keep or delete your settings; if you installed the optional CPU temperature helper, Windows asks for permission once to remove it. Manual way: quit Nimbo, run `setup-temperature.ps1 -Remove` (if you installed the helper) and delete the Nimbo folder.
+Right-click the tray icon > **Remove Nimbo…** (or Windows Settings > Apps > Installed apps > Nimbo, if you picked "Show in the Start menu" during setup). You can keep or delete your settings; if you installed the optional CPU temperature helper, Windows asks for permission once to remove it. Manual way: quit Nimbo, run `setup-temperature.ps1 -Remove` (if you installed the helper) and delete the Nimbo folder.
 
 ### CPU temperature (optional)
 
