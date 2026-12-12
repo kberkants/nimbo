@@ -327,11 +327,11 @@ impl Ses {
 
     pub fn uygulama_sessiz(&self, anahtar: &str) {
         let liste = self.oturumlar();
+        // uygulamanin tum oturumlari sessizse ac, degilse hepsini sustur
         let simdi = liste
             .iter()
-            .find(|(e, _, _)| e.eq_ignore_ascii_case(anahtar))
-            .map(|(_, h, _)| unsafe { h.GetMute().map(|b| b.as_bool()).unwrap_or(false) })
-            .unwrap_or(false);
+            .filter(|(e, _, _)| e.eq_ignore_ascii_case(anahtar))
+            .all(|(_, h, _)| unsafe { h.GetMute().map(|b| b.as_bool()).unwrap_or(false) });
         for (exe, h, _) in liste {
             if exe.eq_ignore_ascii_case(anahtar) {
                 unsafe {

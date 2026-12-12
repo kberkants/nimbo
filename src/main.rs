@@ -24,6 +24,7 @@ mod clock;
 mod audio;
 mod system;
 mod tray;
+mod uninstall;
 
 use island::Ada;
 use settings::{Ayarlar, gunluk};
@@ -220,6 +221,17 @@ impl Uygulama {
                     updater::uygula(v, || haber(WM_GUNCELLEME));
                 }
                 return;
+            }
+            "kaldir" => {
+                if uninstall::sor_ve_baslat() {
+                    blue_light::sifirla();
+                    unsafe { PostQuitMessage(0) };
+                }
+                return;
+            }
+            "liste" => {
+                a.uygulama_listesi = !a.uygulama_listesi;
+                uninstall::liste_kaydi(a.uygulama_listesi);
             }
             "cik" => {
                 blue_light::sifirla();
@@ -433,6 +445,8 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             None
         }
         WM_TIMER if wp.0 == ZAMAN_KILIT => ile(|u| {
+            // hizli yoklama tek seferlik: normal araliga don
+            unsafe { SetTimer(Some(hwnd), ZAMAN_KILIT, 120, None) };
             if let Some((caps, acik)) = kilit_degisimi() {
                 u.ada.kilit_degisti(caps, acik, &u.ayar);
             }
@@ -544,6 +558,13 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
 }
 
 fn main() {
+    // Windows'un "Yuklu uygulamalar" listesinden gelen kaldirma istegi
+    if std::env::args().any(|a| a == "--uninstall") {
+        let ayar = Ayarlar::ac();
+        i18n::ayarla(&ayar.dil);
+        uninstall::sor_ve_baslat();
+        return;
+    }
     unsafe {
         // Tek kopya
         let _kilit = CreateMutexW(None, true, w!("Local\\AdaTekKopya"));
@@ -564,6 +585,8 @@ fn main() {
         if ayar.baslangicta != settings::baslangicta_mi() {
             settings::baslangic_ayarla(ayar.baslangicta);
         }
+        // Windows uygulama listesi kaydi (yol ve surum guncel kalsin)
+        uninstall::liste_kaydi(ayar.uygulama_listesi);
 
         let ornek = GetModuleHandleW(None).unwrap_or_default();
         let sinif = WNDCLASSW {

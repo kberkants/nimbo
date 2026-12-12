@@ -1,0 +1,154 @@
+//! Kaldirma: tepsi menusunden ya da Windows'un "Yuklu uygulamalar" listesinden (nimbo.exe --uninstall).
+//! Sadece Nimbo'nun kendi dosyalari silinir; klasorun icinde baska bir sey varsa klasor kalir.
+
+use crate::settings::{self, exe_yolu};
+use std::os::windows::process::CommandExt;
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS, REG_SZ, RegCloseKey,
+    RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDCANCEL, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNOCANCEL, MessageBoxW,
+};
+use windows::core::{HSTRING, PCWSTR};
+
+const LISTE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nimbo";
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn yaz_s(k: HKEY, ad: &str, deger: &str) {
+    let d: Vec<u16> = deger.encode_utf16().chain(Some(0)).collect();
+    let bayt = unsafe { std::slice::from_raw_parts(d.as_ptr() as *const u8, d.len() * 2) };
+    unsafe {
+        let _ = RegSetValueExW(k, &HSTRING::from(ad), None, REG_SZ, Some(bayt));
+    }
+}
+
+fn yaz_d(k: HKEY, ad: &str, deger: u32) {
+    unsafe {
+        let _ = RegSetValueExW(k, &HSTRING::from(ad), None, REG_DWORD, Some(&deger.to_le_bytes()));
+    }
+}
+
+/// Windows'un "Yuklu uygulamalar" listesindeki Nimbo kaydini yazar (ac) ya da siler. Yonetici izni gerekmez (HKCU).
+pub fn liste_kaydi(ac: bool) {
+    unsafe {
+        if !ac {
+            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(LISTE));
+            return;
+        }
+        let exe = exe_yolu();
+        let klasor = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
+        let mut k = HKEY::default();
+        let izin: REG_SAM_FLAGS = KEY_SET_VALUE;
+        let r = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(LISTE),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            izin,
+            None,
+            &mut k,
+            None,
+        );
+        if r.is_err() {
+            settings::gunluk("uygulama listesi kaydi yazilamadi");
+            return;
+        }
+        yaz_s(k, "DisplayName", "Nimbo");
+        yaz_s(k, "DisplayVersion", env!("CARGO_PKG_VERSION"));
+        yaz_s(k, "DisplayIcon", &exe.display().to_string());
+        yaz_s(k, "InstallLocation", &klasor);
+        yaz_s(k, "URLInfoAbout", "https://github.com/kberkants/nimbo");
+        yaz_s(k, "UninstallString", &format!("\"{}\" --uninstall", exe.display()));
+        yaz_d(k, "NoModify", 1);
+        yaz_d(k, "NoRepair", 1);
+        let _ = RegCloseKey(k);
+    }
+}
+
+fn ps_tirnak(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// Soru sorar, onaylanirsa kayitlari temizler ve silme betigini baslatir. Dogru donerse program kapanmalidir.
+pub fn sor_ve_baslat() -> bool {
+    let m = crate::i18n::m;
+    let metin = HSTRING::from(m(
+        "Nimbo bu bilgisayardan kaldırılacak.\n\nEvet: Nimbo'yu ve ayarlarımı sil\nHayır: Nimbo'yu sil, ayarlarımı sakla\nİptal: vazgeç\n\nCPU sıcaklık yardımcısı kurulduysa, onu kaldırmak için Windows bir kez izin isteyecek.",
+    ));
+    let baslik = HSTRING::from(m("Nimbo'yu kaldır"));
+    let cevap = unsafe {
+        MessageBoxW(None, &metin, &baslik, MB_YESNOCANCEL | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND)
+    };
+    if cevap == IDCANCEL {
+        return false;
+    }
+    let ayarlari_sil = cevap == IDYES;
+    baslat(ayarlari_sil)
+}
+
+fn baslat(ayarlari_sil: bool) -> bool {
+    let exe = exe_yolu();
+    let Some(klasor) = exe.parent() else { return false };
+    // sadece bizim dosyalar; klasorun tamamina dokunulmaz
+    settings::baslangic_ayarla(false);
+    liste_kaydi(false);
+    let betik = format!(
+        r#"$ErrorActionPreference = 'SilentlyContinue'
+$exe = {exe}
+$dir = {dir}
+Wait-Process -Id {pid} -Timeout 20
+Get-Process nimbo | Where-Object {{ $_.Path -eq $exe }} | Stop-Process -Force
+if (Get-ScheduledTask -TaskName 'Nimbo Temperature') {{
+    # yonetici yetkisiyle diskteki bir dosyayi degil, sabit komutu calistir
+    $c = "Stop-ScheduledTask -TaskName 'Nimbo Temperature' -EA SilentlyContinue; Unregister-ScheduledTask -TaskName 'Nimbo Temperature' -Confirm:$false -EA SilentlyContinue; Get-Process nimbo-temperature -EA SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath (Join-Path $env:ProgramFiles 'Nimbo') -Recurse -Force -EA SilentlyContinue"
+    $e = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c))
+    Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand',$e
+}}
+Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) 'Nimbo.lnk') -Force
+Start-Sleep -Milliseconds 800
+foreach ($f in 'nimbo.exe','nimbo-temperature.exe','nimbo-sicaklik.exe','setup-temperature.ps1','LICENSE.txt','LICENSE-PawnIO-module.txt','INTEL-TEST.txt') {{
+    Remove-Item -LiteralPath (Join-Path $dir $f) -Force
+}}
+if ({sil}) {{
+    Remove-Item -LiteralPath (Join-Path $dir 'data') -Recurse -Force
+    Remove-Item -LiteralPath (Join-Path $dir 'veri') -Recurse -Force
+}}
+try {{ [IO.Directory]::Delete($dir) }} catch {{ }}
+Remove-Item -LiteralPath $PSCommandPath -Force
+"#,
+        exe = ps_tirnak(&exe.display().to_string()),
+        dir = ps_tirnak(&klasor.display().to_string()),
+        pid = std::process::id(),
+        sil = if ayarlari_sil { "$true" } else { "$false" },
+    );
+    let rastgele = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let yol = std::env::temp_dir().join(format!("nimbo-kaldir-{}-{rastgele:x}.ps1", std::process::id()));
+    // BOM: Windows PowerShell 5 Turkce karakterli yollari UTF-8 olarak okusun; create_new: var olan dosyanin ustune yazma
+    let yazildi = std::fs::OpenOptions::new().write(true).create_new(true).open(&yol).and_then(|mut d| {
+        use std::io::Write;
+        d.write_all(format!("\u{feff}{betik}").as_bytes())
+    });
+    if yazildi.is_err() {
+        settings::gunluk("kaldirma betigi yazilamadi");
+        return false;
+    }
+    let r = std::process::Command::new(
+        std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+            .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
+    )
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
+        .arg(&yol)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+    if r.is_err() {
+        settings::gunluk("kaldirma betigi baslatilamadi");
+        return false;
+    }
+    settings::gunluk("kaldirma baslatildi");
+    true
+}

@@ -27,6 +27,8 @@ pub struct Ayarlar {
     pub ince_cizgi: bool,
     pub oyunda_gizle: bool,
     pub baslangicta: bool,
+    /// Windows'un "Yuklu uygulamalar" listesinde gorunsun mu (kaldirabilmek icin)
+    pub uygulama_listesi: bool,
     /// Panelin zemin saydamligi (%40-100)
     pub saydamlik: u8,
     /// Kapali sekmeler: "muzik", "ses", "pil", "pano", "saat", "hava", "sistem"
@@ -99,6 +101,7 @@ impl Default for Ayarlar {
             ince_cizgi: true,
             oyunda_gizle: true,
             baslangicta: false,
+            uygulama_listesi: true,
             saydamlik: 96,
             gizli_sekmeler: Vec::new(),
             son_sekme: "muzik".into(),

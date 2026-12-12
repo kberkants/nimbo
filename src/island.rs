@@ -2187,7 +2187,10 @@ impl Ada {
                 self.duzen_bitir();
                 self.zaman.baslat_durdur();
             }
-            Eylem::ZamanSifirla => self.zaman.sifirla(),
+            Eylem::ZamanSifirla => {
+                self.duzen_bitir();
+                self.zaman.sifirla()
+            }
             Eylem::Guncelle => self.istek = Some("guncelle".to_string()),
             Eylem::Denetle => self.istek = Some("denetle".to_string()),
             Eylem::GithubAc => unsafe {

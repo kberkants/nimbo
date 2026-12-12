@@ -8,7 +8,7 @@
 # Usage (right-click > Run with PowerShell, or from a terminal):
 #   powershell -ExecutionPolicy Bypass -File setup-temperature.ps1           install
 #   powershell -ExecutionPolicy Bypass -File setup-temperature.ps1 -Remove   remove the scheduled task
-param([switch]$Remove)
+param([switch]$Remove, [switch]$Silent)
 
 $ErrorActionPreference = 'Stop'
 $folder = Split-Path $MyInvocation.MyCommand.Path
@@ -19,6 +19,7 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"")
     if ($Remove) { $argList += '-Remove' }
+    if ($Silent) { $argList += '-Silent' }
     Start-Process powershell -Verb RunAs -ArgumentList $argList
     exit
 }
@@ -27,8 +28,10 @@ if ($Remove) {
     Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
     Get-Process nimbo-temperature -ErrorAction SilentlyContinue | Stop-Process -Force
-    Write-Host "Removed the '$task' task. (PawnIO stays installed; remove it from Apps if you like.)"
-    Read-Host 'Press Enter to close'
+    Start-Sleep -Milliseconds 500
+    Remove-Item -LiteralPath (Join-Path $env:ProgramFiles 'Nimbo') -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "Removed the '$task' task and the helper copy in Program Files. (PawnIO stays installed; remove it from Apps if you like.)"
+    if (-not $Silent) { Read-Host 'Press Enter to close' }
     exit
 }
 

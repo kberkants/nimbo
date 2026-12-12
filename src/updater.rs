@@ -77,12 +77,12 @@ try {{ Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue }} catch
 $k = '{k}'\r\n\
 Expand-Archive -LiteralPath (Join-Path $k 'nimbo.zip') -DestinationPath (Join-Path $k 'ac') -Force\r\n\
 $yeni = Get-ChildItem (Join-Path $k 'ac') -Recurse -Filter 'nimbo.exe' | Select-Object -First 1\r\n\
-if ($yeni) {{ Copy-Item $yeni.FullName '{h}' -Force; Start-Process '{h}' }}\r\n\
+if ($yeni) {{ for ($i = 0; $i -lt 10; $i++) {{ try {{ Copy-Item $yeni.FullName '{h}' -Force; break }} catch {{ Start-Sleep -Milliseconds 700 }} }}; Start-Process '{h}' }}\r\n\
 Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue\r\n",
         k = klasor.display().to_string().replace('\'', "''"),
         h = hedef.display().to_string().replace('\'', "''"),
     );
-    std::fs::write(&betik, icerik).map_err(|e| e.to_string())?;
+    std::fs::write(&betik, format!("\u{feff}{icerik}")).map_err(|e| e.to_string())?;
     use std::os::windows::process::CommandExt;
     // PATH'te onde duran sahte bir powershell.exe calismasin: tam yol
     let ps = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))

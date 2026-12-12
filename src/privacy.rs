@@ -71,8 +71,10 @@ fn konusma_izle(haber: fn()) {
                             .and_then(|e| e.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
                             .and_then(|d| d.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None).ok());
                     }
-                    if sayac.as_ref().and_then(|s| s.GetPeakValue().ok()).is_some_and(|p| p > 0.04) {
-                        son_ses = Instant::now();
+                    match sayac.as_ref().map(|s| s.GetPeakValue()) {
+                        Some(Ok(p)) if p > 0.04 => son_ses = Instant::now(),
+                        Some(Err(_)) => sayac = None, // cihaz degisti/gecersiz: sonraki turda yeniden bul
+                        _ => {}
                     }
                     std::thread::sleep(Duration::from_millis(100));
                 }
