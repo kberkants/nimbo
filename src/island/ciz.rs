@@ -389,9 +389,9 @@ impl Ada {
             if let Some(v) = hap {
                 let durum = crate::updater::DURUM.load(std::sync::atomic::Ordering::Relaxed);
                 let metin = match durum {
-                    1 => crate::i18n::m("Ýndiriliyor…").to_string(),
+                    1 => crate::i18n::m("İndiriliyor…").to_string(),
                     2 => crate::i18n::m("Güncellenemedi, tekrar dene").to_string(),
-                    3 => crate::i18n::m("Yeniden baþlýyor…").to_string(),
+                    3 => crate::i18n::m("Yeniden başlıyor…").to_string(),
                     _ => crate::i18n::f("Güncelle · {v}", &[("v", &v)]),
                 };
                 let gw = (self.olc(&metin, &self.b.kucuk) + 24.0).clamp(90.0, 220.0);

@@ -282,6 +282,7 @@ impl Ada {
         self.ses_durum.sessiz = false;
         if self.gorunum == Gorunum::Acik && self.sekme != Sekme::Ses {
             self.ses_goster_bitis = Some(Instant::now() + Duration::from_millis(1500));
+            self.osd_zamanla();
         }
     }
 
@@ -847,6 +848,21 @@ impl Ada {
     pub fn odak_gitti(&mut self) {
         // odak gittiyse tus alamayiz: arama kutusu acik kalip adayi tutmasin
         self.pano_ara = None;
+        self.sehir_ara = None;
+    }
+
+    /// Fare yakalamasi baska pencereye gecti (Alt+Tab vb.): suruklemeler bitmis sayilir, yoksa ada hic kapanmaz.
+    pub fn yakalama_gitti(&mut self, ayar: &Ayarlar) {
+        let vardi = self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some();
+        if !vardi {
+            return;
+        }
+        self.surukle = None;
+        self.tasima = None;
+        self.kaynak_kay = None;
+        self.pano_surukle = None;
+        self.raf_tut = None;
+        self.guncelle(ayar);
     }
 
     /// Disaridan bir dosya adanin ustune geldi: raf sekmesini ac.

@@ -329,7 +329,13 @@ impl Uygulama {
                 // acik bildirimler hemen kalksin
                 self.ada.bildirimleri_temizle();
             }
-            "mavi_oto_dongu" => a.mavi_oto = (a.mavi_oto + 1) % 3,
+            "mavi_oto_dongu" => {
+                a.mavi_oto = (a.mavi_oto + 1) % 3;
+                if a.mavi_oto != 0 {
+                    // ekran listesi bos olabilir (sekme hic acilmadiysa): tara, liste gelince filtre uygulanir
+                    brightness::tara();
+                }
+            }
             // saat araligi: her tikta 30 dakika ileri (gece yarisini asinca basa doner)
             "mavi_bas_ileri" => a.mavi_bas = (a.mavi_bas + 30) % 1440,
             "mavi_bit_ileri" => a.mavi_bit = (a.mavi_bit + 30) % 1440,
@@ -340,7 +346,7 @@ impl Uygulama {
                 }
             }
             "hid_tani" => {
-                self.ada.hid_tani_yaz();
+                self.ada.hid_tani_yaz(&self.ayar);
                 return;
             }
             "ses_gosterge" => a.ses_gostergesi = !a.ses_gostergesi,
@@ -476,6 +482,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             _ => u.ada.raf_birakildi(Vec::new(), &u.ayar),
         }),
         WM_MOUSELEAVE => ile(|u| u.ada.fare_cikti()),
+        0x0215 /* WM_CAPTURECHANGED */ => ile(|u| u.ada.yakalama_gitti(&u.ayar)),
         WM_LBUTTONDOWN => ile(|u| u.ada.bas(x, y)),
         WM_LBUTTONUP => ile(|u| {
             if !u.ada.birak() {

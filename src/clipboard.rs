@@ -305,7 +305,11 @@ fn gizli_kopya(hwnd: HWND) -> bool {
             return true;
         }
         let gecmis = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
-        if gecmis != 0 && IsClipboardFormatAvailable(gecmis).is_ok() && pano_ac(hwnd) {
+        if gecmis != 0 && IsClipboardFormatAvailable(gecmis).is_ok() {
+            if !pano_ac(hwnd) {
+                // okunamadi: guvenli taraf, gizli say (parola yoneticisinden gelmis olabilir)
+                return true;
+            }
             let mut yasak = false;
             if let Ok(h) = GetClipboardData(gecmis) {
                 let g = HGLOBAL(h.0);

@@ -192,12 +192,13 @@ impl Ada {
     }
 
     /// G44: HID cihaz listesini dosyaya yazar ve sonucu bildirir.
-    pub fn hid_tani_yaz(&mut self) {
+    pub fn hid_tani_yaz(&mut self, ayar: &Ayarlar) {
         let b = match crate::battery_hid::tani_yaz() {
             Some(n) => Bildirim::yeni(S_PIL_DOLU, self.vurgu(), crate::i18n::m("Cihaz listesi yazıldı").to_string(), crate::i18n::f("{n} cihaz · data\\hid-devices.json", &[("n", &n.to_string())])),
             None => Bildirim::yeni(S_AG_YOK, KIRMIZI, crate::i18n::m("Cihaz listesi yazılamadı").to_string(), String::new()),
         };
         self.bildirim_ekle(b);
+        self.guncelle(ayar);
     }
 
     /// Sol tik: adayi 5 saniye acik goster.
@@ -227,6 +228,10 @@ impl Ada {
 
     pub(super) fn sekme_acildi(&mut self) {
         self.sekme_ayar = false;
+        // baska sekmeye gecince arama/yazma kutulari kapansin (yoksa ada acik kalir)
+        self.pano_ara = None;
+        self.sehir_ara = None;
+        self.duzen_bitir();
         if self.sekme == Sekme::Parlaklik {
             crate::brightness::tara();
         }
@@ -266,11 +271,14 @@ impl Ada {
         if self.fare_ustunde && self.surukle.is_none() && self.tasima.is_none() {
             let p = imlec();
             let mut r = RECT::default();
+            // pencere 640x280 saydam kutu; sadece gorunen ada seridine bak (alttaki bos alan sayilmaz)
+            let (w, h) = self.boy;
+            let o = self.olcek;
             let ustunde = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r).is_ok() }
-                && p.x >= r.left
-                && p.x < r.right
+                && (p.x as f32) >= r.left as f32 + (PEN_G - w) / 2.0 * o - 6.0
+                && (p.x as f32) < r.left as f32 + (PEN_G + w) / 2.0 * o + 6.0
                 && p.y >= r.top
-                && p.y < r.bottom;
+                && (p.y as f32) < r.top as f32 + h * o + 6.0;
             if !ustunde {
                 self.fare_cikti();
                 degisti = true;

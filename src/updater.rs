@@ -76,12 +76,12 @@ fn indir_ve_hazirla(surum: &str) -> Result<(), String> {
 try {{ Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
 $k = '{k}'\r\n\
 Expand-Archive -LiteralPath (Join-Path $k 'nimbo.zip') -DestinationPath (Join-Path $k 'ac') -Force\r\n\
-$yeni = Get-ChildItem (Join-Path $k 'ac') -Recurse -Filter 'nimbo.exe' | Select-Object -First 1\r\n\
+$yeni = Get-ChildItem -LiteralPath (Join-Path $k 'ac') -Recurse -Filter 'nimbo.exe' | Select-Object -First 1\r\n\
 if ($yeni) {{ for ($i = 0; $i -lt 10; $i++) {{ try {{ Copy-Item -LiteralPath $yeni.FullName -Destination '{h}' -Force; break }} catch {{ Start-Sleep -Milliseconds 700 }} }}}}\r\n\
 $kl = Split-Path -Parent '{h}'\r\n\
-foreach ($ad in 'nimbo-temperature.exe','setup-temperature.ps1') {{ $y = Get-ChildItem (Join-Path $k 'ac') -Recurse -Filter $ad | Select-Object -First 1; $e = Join-Path $kl $ad; if ($y -and (Test-Path -LiteralPath $e)) {{ try {{ Copy-Item -LiteralPath $y.FullName -Destination $e -Force -ErrorAction Stop }} catch {{}} }} }}\r\n\
+foreach ($ad in 'nimbo-temperature.exe','setup-temperature.ps1') {{ $y = Get-ChildItem -LiteralPath (Join-Path $k 'ac') -Recurse -Filter $ad | Select-Object -First 1; $e = Join-Path $kl $ad; if ($y -and (Test-Path -LiteralPath $e)) {{ try {{ Copy-Item -LiteralPath $y.FullName -Destination $e -Force -ErrorAction Stop }} catch {{}} }} }}\r\n\
 Start-Process '{h}'\r\n\
-Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue\r\n",
+Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue\r\n",
         k = crate::uninstall::ps_kac(&klasor.display().to_string()),
         h = crate::uninstall::ps_kac(&hedef.display().to_string()),
     );

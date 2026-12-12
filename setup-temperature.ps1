@@ -21,7 +21,7 @@ if (-not $admin) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"")
     if ($Remove) { $argList += '-Remove' }
     if ($Silent) { $argList += '-Silent' }
-    Start-Process powershell -Verb RunAs -ArgumentList $argList
+    Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList $argList
     exit
 }
 

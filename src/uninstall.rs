@@ -175,7 +175,7 @@ if ({sil}) {{
     # klasorun tamamini degil, sadece Nimbo'nun kendi dosyalarini sil; baska bir sey varsa klasor kalir
     foreach ($d in 'data','veri') {{
         $p = Join-Path $dir $d
-        foreach ($f in 'settings.json','settings.json.yeni','clipboard.json','clipboard.json.yeni','shelf.json','shelf.json.yeni','nimbo.log','temperature.txt','temperature.log','hid-devices.json','deneme') {{
+        foreach ($f in 'settings.json','settings.json.yeni','settings.json.bozuk','clipboard.json','clipboard.json.yeni','shelf.json','shelf.json.yeni','nimbo.log','temperature.txt','temperature.log','hid-devices.json','deneme') {{
             Remove-Item -LiteralPath (Join-Path $p $f) -Force
         }}
         foreach ($s in 'clipboard-images','update') {{

@@ -845,7 +845,12 @@ impl Ada {
                     self.eski_bmp = SelectObject(dc, b.into());
                     self.bmp = b;
                 }
-                Err(e) => gunluk(&format!("CreateDIBSection: {e}")),
+                Err(e) => {
+                    gunluk(&format!("CreateDIBSection: {e}"));
+                    let _ = DeleteDC(dc);
+                    self.dc = Default::default();
+                    return;
+                }
             }
             self.dc = dc;
             self.pg = pg;
