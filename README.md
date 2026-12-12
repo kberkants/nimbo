@@ -46,11 +46,11 @@ Turn off "Start with Windows" in Settings > General, quit Nimbo from the tray me
 ### CPU temperature (optional)
 
 <details>
-<summary>Needs a separate admin helper, AMD Ryzen only. Everything else works without it.</summary>
+<summary>Needs a separate admin helper (AMD Ryzen; Intel is new and still being tested). Everything else works without it.</summary>
 
 Windows does not let normal programs read the CPU temperature, so this part is a separate helper that needs a signed kernel driver ([PawnIO](https://pawnio.eu)). Nimbo itself never runs as admin.
 
-Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on. Run it with `-Remove` to undo. If you upgraded from 0.1.3 or older, run it once more so the helper writes to the new `data` folder. Currently AMD Ryzen CPUs are supported. Everything else works without it.
+Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on. Run it with `-Remove` to undo. If you upgraded from 0.1.3 or older, run it once more so the helper writes to the new `data` folder. AMD Ryzen CPUs are supported. Intel Core support (read from the CPU package sensor) is new and tested on fewer machines; if the temperature does not show up, please open an issue and attach `data\temperature.log`. Everything else works without it.
 
 </details>
 
@@ -102,7 +102,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ### System
 - CPU, GPU and memory usage with a 60-second CPU graph.
-- GPU temperature, and CPU temperature with the optional helper ([AMD Ryzen, optional helper](#cpu-temperature-optional)).
+- GPU temperature, and CPU temperature with the optional helper ([optional helper](#cpu-temperature-optional), AMD Ryzen and Intel).
 
 ### Everything else
 - Put the island on any monitor, or just drag it to another screen.

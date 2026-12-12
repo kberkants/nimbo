@@ -1,4 +1,4 @@
-# Nimbo: optional CPU temperature setup (AMD Ryzen).
+# Nimbo: optional CPU temperature setup (AMD Ryzen and Intel).
 # Reading the CPU temperature needs the signed PawnIO kernel driver, so it lives in a small helper,
 # nimbo-temperature.exe, that runs with admin rights. This script, run once:
 #   1. installs PawnIO (namazso.PawnIO via winget) if it is missing,
