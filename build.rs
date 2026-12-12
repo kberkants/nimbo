@@ -1,26 +1,8 @@
-// icons/koyu ve icons/acik klasorundeki PNG'leri exe'ye gomen bir tablo uretir.
+// Derleme adimi: programin simgesini exe'ye ekler.
 use std::{env, fs, path::Path};
 
 fn main() {
     let kok = env::var("CARGO_MANIFEST_DIR").unwrap();
-    let mut s = String::from("pub static SIMGELER: &[(&str, &[u8])] = &[\n");
-    for klasor in ["koyu", "acik"] {
-        let yol = Path::new(&kok).join("icons").join(klasor);
-        let mut adlar: Vec<String> = fs::read_dir(&yol)
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|a| a.ends_with(".png"))
-            .collect();
-        adlar.sort();
-        for a in adlar {
-            let tam = yol.join(&a).to_string_lossy().replace('\\', "/");
-            s += &format!("    (\"{klasor}/{a}\", include_bytes!(\"{tam}\")),\n");
-        }
-    }
-    s += "];\n";
-    let cikti = Path::new(&env::var("OUT_DIR").unwrap()).join("icons.rs");
-    fs::write(cikti, s).unwrap();
     println!("cargo:rerun-if-changed=icons");
     simge_gom(&kok);
 }

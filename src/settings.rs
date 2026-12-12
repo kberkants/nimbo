@@ -17,7 +17,6 @@ use windows::core::{HSTRING, PCWSTR};
 pub struct Ayarlar {
     /// Adanin durdugu ekran (ornegin \\.\DISPLAY2). Yoksa ana ekran.
     pub ekran: Option<String>,
-    pub sag_alt_simgeler: bool,
     pub pil_bildirim: bool,
     pub dusuk_sinir: u8,
     /// Hava tahmini araligi: 1 = saatlik, 4 = 4 saatlik, 24 = gunluk
@@ -92,7 +91,6 @@ impl Default for Ayarlar {
     fn default() -> Self {
         Ayarlar {
             ekran: None,
-            sag_alt_simgeler: true,
             pil_bildirim: true,
             dusuk_sinir: 20,
             hava_aralik: 1,

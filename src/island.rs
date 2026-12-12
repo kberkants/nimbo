@@ -2746,7 +2746,6 @@ impl Ada {
             Sekme::Ses => vec![("ses_gosterge", "Ses değişince göster")],
             Sekme::Pano => vec![("pano_resim", "Panoda resimler")],
             Sekme::Pil => vec![
-                ("simgeler", "Pil yüzdelerini görev çubuğunda göster"),
                 ("bildirim", "Pil bildirimleri"),
                 ("sinir", "Düşük pil sınırı"),
                 ("hatirlat", "Maç bitince şarj hatırlat"),
@@ -2905,7 +2904,6 @@ impl Ada {
                 let acik = match k {
                     "muzik" => ay.muzik,
                     "sarki" => ay.sarki_degisince,
-                    "simgeler" => ay.sag_alt_simgeler,
                     "bildirim" => ay.pil_bildirim,
                     "hatirlat" => ay.sarj_hatirlat,
                     "zaman_oyun" => ay.zaman_oyunda,

@@ -289,7 +289,6 @@ const YAZILAR: &[[&str; 8]] = &[
     ["Ekran {n}", "Display {n}", "显示器 {n}", "डिस्प्ले {n}", "Pantalla {n}", "الشاشة {n}", "Écran {n}", "ডিসপ্লে {n}"],
     ["ana", "main", "主", "मुख्य", "principal", "الرئيسية", "principal", "প্রধান"],
     ["Düşük pil sınırı", "Low battery level", "低电量阈值", "कम बैटरी सीमा", "Nivel de batería baja", "حد البطارية المنخفضة", "Seuil de batterie faible", "কম ব্যাটারির সীমা"],
-    ["Pil yüzdelerini görev çubuğunda göster", "Show battery levels in the taskbar", "在任务栏显示电量", "टास्कबार में बैटरी स्तर दिखाएँ", "Mostrar baterías en la barra de tareas", "إظهار مستويات البطارية في شريط المهام", "Afficher les batteries dans la barre des tâches", "টাস্কবারে ব্যাটারির মাত্রা দেখান"],
     ["Pil bildirimleri", "Battery notifications", "电池通知", "बैटरी सूचनाएँ", "Avisos de batería", "إشعارات البطارية", "Notifications de batterie", "ব্যাটারি বিজ্ঞপ্তি"],
     ["Şarkı değişince göster", "Show when the song changes", "切歌时显示", "गाना बदलने पर दिखाएँ", "Mostrar al cambiar de canción", "إظهار عند تغيير الأغنية", "Afficher au changement de titre", "গান বদলালে দেখান"],
     ["Boştayken simge", "Icon when idle", "空闲时显示图标", "निष्क्रिय होने पर आइकन", "Icono en reposo", "أيقونة عند الخمول", "Icône au repos", "নিষ্ক্রিয় অবস্থায় আইকন"],

@@ -54,7 +54,6 @@ It is a single ~1.6 MB exe with no installer, no background services and no brow
 - Laptop battery.
 - Direct readers for some wireless receivers that Windows can't read: Razer BlackShark V2 HyperSpeed, ATK A9 SE, Lenovo Legion M410.
 - Alerts when a device connects, is full, gets low or critical. Optional reminder to charge low devices when you finish a game.
-- Optional per-device battery icons in the taskbar tray.
 
 ### Clipboard
 - The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
@@ -141,7 +140,6 @@ The source code comments are in Turkish; file names are in English. Adding a new
 
 ## Credits
 
-- Battery icons: [Battery Hub](icons/LICENSE-battery-hub.txt) (MIT)
 - CPU temperature method based on LibreHardwareMonitor; module from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1+)
 - Weather data: [Open-Meteo](https://open-meteo.com)
 

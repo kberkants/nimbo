@@ -42,7 +42,7 @@ pub struct Surucu {
     pub urun: &'static str,
     #[allow(dead_code)]
     pub uretici: &'static str,
-    /// battery-hub'in simge turu: headset, mouse, keyboard.
+    /// cihaz turu: headset, mouse, keyboard.
     pub tur: &'static str,
     pub vid: u16,
     pub pid: u16,

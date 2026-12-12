@@ -23,5 +23,4 @@ SOFTWARE.
 ---
 
 Third-party parts keep their own licenses:
-- icons/koyu, icons/acik: battery icons from Battery Hub (MIT), see icons/LICENSE-battery-hub.txt
 - modules/AMDFamily17.bin: PawnIO module by namazso (LGPL-2.1+), see modules/COPYING

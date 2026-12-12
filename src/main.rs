@@ -226,7 +226,6 @@ impl Uygulama {
                 unsafe { PostQuitMessage(0) };
                 return;
             }
-            "simgeler" => a.sag_alt_simgeler = !a.sag_alt_simgeler,
             "bildirim" => a.pil_bildirim = !a.pil_bildirim,
             "muzik" => {
                 a.muzik = !a.muzik;

@@ -1,10 +1,8 @@
 //! Sag alttaki (saatin yanindaki) simgeler ve sag tik menusu.
-//! Cihaz simgesi resimleri battery-hub'in assets/tray (koyu gorev cubugu) ve assets/tray-light
-//! (acik gorev cubugu) klasorlerinden (MIT, bkz. icons/LICENSE-battery-hub.txt); exe'ye gomulu.
 
-use crate::island::{Ekran, kisa_ad};
+use crate::island::Ekran;
 use crate::settings::{self, Ayarlar};
-use crate::battery::{Cihaz, Hal};
+use crate::battery::Cihaz;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use windows::Win32::System::Registry::{
@@ -13,16 +11,7 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{HSTRING, PWSTR};
 
-include!(concat!(env!("OUT_DIR"), "/icons.rs"));
-
 pub const SINIRLAR: [u8; 4] = [10, 15, 20, 30];
-
-struct CihazSimgesi {
-    id: String,
-    resim: String,
-    ipucu: String,
-    simge: TrayIcon,
-}
 
 pub struct Tepsi {
     menu: Menu,
@@ -32,7 +21,6 @@ pub struct Tepsi {
     m_oyun: CheckMenuItem,
     m_baslangic: CheckMenuItem,
     sekme_ogeler: Vec<(&'static str, CheckMenuItem)>,
-    simgeler: Vec<CihazSimgesi>,
     ana: Option<TrayIcon>,
     acik_tema: bool,
 }
@@ -42,53 +30,6 @@ fn acik_tema() -> bool {
         r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
         "SystemUsesLightTheme",
     ) == Some(1)
-}
-
-fn png_coz(veri: &[u8]) -> Option<Icon> {
-    let mut d = png::Decoder::new(std::io::Cursor::new(veri));
-    d.set_transformations(png::Transformations::EXPAND);
-    let mut r = d.read_info().ok()?;
-    let mut buf = vec![0u8; r.output_buffer_size()?];
-    let bilgi = r.next_frame(&mut buf).ok()?;
-    buf.truncate(bilgi.buffer_size());
-    let rgba = match bilgi.color_type {
-        png::ColorType::Rgba => buf,
-        png::ColorType::Rgb => buf.chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => buf.chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-        png::ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        _ => return None,
-    };
-    Icon::from_rgba(rgba, bilgi.width, bilgi.height).ok()
-}
-
-fn gomulu(ad: &str) -> Option<&'static [u8]> {
-    SIMGELER.iter().find(|(a, _)| *a == ad).map(|(_, v)| *v)
-}
-
-/// battery-hub'in dosya adlari: tray-<tur>-<5'in kati>.png, -charging, -offline.
-fn cihaz_resim_adi(c: &Cihaz, acik: bool) -> String {
-    let klasor = if acik { "acik" } else { "koyu" };
-    let tur = match c.tur {
-        "headset" | "mouse" | "keyboard" => format!("-{}", c.tur),
-        _ => String::new(),
-    };
-    let son = match c.hal {
-        Hal::Kapali { .. } => "offline".to_string(),
-        Hal::Acik { sarj: true, .. } => "charging".to_string(),
-        Hal::Acik { seviye, .. } => ((((seviye.min(100) as u32) + 2) / 5) * 5).to_string(),
-    };
-    let ad = format!("{klasor}/tray{tur}-{son}.png");
-    if gomulu(&ad).is_some() { ad } else { format!("{klasor}/tray-{son}.png") }
-}
-
-fn ipucu(c: &Cihaz) -> String {
-    let ad = kisa_ad(c.ad);
-    match c.hal {
-        Hal::Acik { seviye, sarj: true } => crate::i18n::f("{ad}: {s}, şarj oluyor", &[("ad", ad), ("s", &crate::i18n::yuzde(seviye))]),
-        Hal::Acik { seviye, .. } => format!("{ad}: {}", crate::i18n::yuzde(seviye)),
-        Hal::Kapali { son: Some(s) } => crate::i18n::f("{ad}: kapalı ya da uykuda (son {s})", &[("ad", ad), ("s", &crate::i18n::yuzde(s))]),
-        Hal::Kapali { son: None } => crate::i18n::f("{ad}: kapalı ya da uykuda", &[("ad", ad)]),
-    }
 }
 
 /// Programin kendi simgesi: gorev cubugu rengine uygun kucuk bir serit (ada).
@@ -190,7 +131,6 @@ impl Tepsi {
             m_oyun,
             m_baslangic,
             sekme_ogeler,
-            simgeler: Vec::new(),
             ana: None,
             acik_tema: acik_tema(),
         };
@@ -253,10 +193,6 @@ impl Tepsi {
         let t = acik_tema();
         if t != self.acik_tema {
             self.acik_tema = t;
-            // resimler yeniden secilsin
-            for s in &mut self.simgeler {
-                s.resim.clear();
-            }
             self.ana = None;
             true
         } else {
@@ -264,53 +200,18 @@ impl Tepsi {
         }
     }
 
-    /// Simgeleri cihazlarin son durumuna gore kurar. Yeni simge eklendiyse true doner.
-    pub fn guncelle(&mut self, ayar: &Ayarlar, cihazlar: &[Cihaz]) -> bool {
-        let mut yeni_var = false;
-        let istenen: Vec<&Cihaz> = if ayar.sag_alt_simgeler { cihazlar.iter().collect() } else { Vec::new() };
-        // artik olmayanlari kaldir (TrayIcon dusunce simge silinir)
-        self.simgeler.retain(|s| istenen.iter().any(|c| format!("cihaz:{}", c.id) == s.id));
-        for c in istenen {
-            let id = format!("cihaz:{}", c.id);
-            let resim = cihaz_resim_adi(c, self.acik_tema);
-            let ip = ipucu(c);
-            match self.simgeler.iter_mut().find(|s| s.id == id) {
-                Some(s) => {
-                    if s.resim != resim {
-                        if let Some(r) = gomulu(&resim).and_then(png_coz) {
-                            let _ = s.simge.set_icon(Some(r));
-                        }
-                        s.resim = resim;
-                    }
-                    if s.ipucu != ip {
-                        let _ = s.simge.set_tooltip(Some(&ip));
-                        s.ipucu = ip;
-                    }
-                }
-                None => {
-                    if let Some(r) = gomulu(&resim).and_then(png_coz) {
-                        if let Some(simge) = self.simge_kur(&id, r, &ip) {
-                            self.simgeler.push(CihazSimgesi { id, resim, ipucu: ip, simge });
-                            yeni_var = true;
-                        }
-                    }
-                }
-            }
+    /// Tepsiye programin kendi simgesini koyar (menuye ulasmak icin). Yeni simge eklendiyse true doner.
+    pub fn guncelle(&mut self, _ayar: &Ayarlar, _cihazlar: &[Cihaz]) -> bool {
+        if self.ana.is_some() {
+            return false;
         }
-        // Hic cihaz simgesi yoksa menuye ulasilabilsin diye programin kendi simgesi
-        if self.simgeler.is_empty() {
-            if self.ana.is_none() {
-                // programin kendi simgesi (exe'ye gomulu); yoksa cizilen serit
-                let r = Icon::from_resource(1, Some((32, 32))).ok().or_else(|| ana_resim(self.acik_tema));
-                if let Some(r) = r {
-                    self.ana = self.simge_kur("ana", r, "Nimbo");
-                    yeni_var = true;
-                }
-            }
-        } else {
-            self.ana = None;
+        // programin kendi simgesi (exe'ye gomulu); yoksa cizilen serit
+        let r = Icon::from_resource(1, Some((32, 32))).ok().or_else(|| ana_resim(self.acik_tema));
+        if let Some(r) = r {
+            self.ana = self.simge_kur("ana", r, "Nimbo");
+            return self.ana.is_some();
         }
-        yeni_var
+        false
     }
 }
 
