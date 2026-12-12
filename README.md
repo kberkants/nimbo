@@ -58,7 +58,7 @@ It is a single ~1.6 MB exe with no installer, no background services and no brow
 ### Clipboard
 - The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
 - Search, pin important items, drag pinned items to reorder, delete one or clear all.
-- History stays in memory; only pinned items are saved.
+- Text history stays in memory; only pinned items are saved. Copied images are kept as temporary files (see Privacy).
 
 ### Clock
 - Timer: type the time, use the arrows or the mouse wheel. Can alert you even in full-screen games.
@@ -107,9 +107,13 @@ It is a single ~1.6 MB exe with no installer, no background services and no brow
 2. Unzip it anywhere (for example `Documents\Nimbo`) and run `nimbo.exe`.
 3. Hover the strip at the top of the screen. The gear opens Settings (General and Look); right-click the tray icon to pick the screen, tabs and language.
 
-No installer and no admin rights are needed. Settings are kept in a `veri` folder next to the exe, so the whole folder is portable. The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway".
+No installer and no admin rights are needed. Settings are kept in a `veri` folder next to the exe, so the whole folder is portable. The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway". To check your download, compare `Get-FileHash Nimbo-x.y.z-windows-x64.zip` (PowerShell) with the `.zip.sha256` file next to it in the release.
 
 Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. It uses no Windows 11-only features, so it should work on Windows 10, but that has not been tested yet; reports are welcome.
+
+### Uninstall
+
+Turn off "Start with Windows" in Settings > General, quit Nimbo from the tray menu, then delete the Nimbo folder. If you installed the optional CPU temperature helper, run `setup-temperature.ps1 -Remove` first.
 
 ### CPU temperature (optional)
 
