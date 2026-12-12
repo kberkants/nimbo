@@ -79,6 +79,8 @@ pub const ZAMAN_KAPAT: usize = 2;
 pub const ZAMAN_SANIYE: usize = 3;
 pub const ZAMAN_CANLI: usize = 5;
 pub const ZAMAN_OSD: usize = 6;
+/// Tiklama gecirirken fareyi yoklama (ana dosyadaki 7 kilit zamanlayicisi)
+pub const ZAMAN_GECIS: usize = 8;
 
 const BILDIRIM_SURE: Duration = Duration::from_secs(4);
 
@@ -304,6 +306,8 @@ enum Eylem {
     Kapaktan,
     /// Muzik kapagi: calan programi one getir
     KaynakAc,
+    /// Gosterilen muzik kaynagini sabitle / birak
+    KaynakSabit,
     /// Saat kartina tiklayinca takvim ac/kapat
     SaatKarti,
     TakvimOnceki,
@@ -412,6 +416,7 @@ struct Bicimler {
     dugme: IDWriteTextFormat,
     orta: IDWriteTextFormat,
     minik: IDWriteTextFormat,
+    simge_kucuk: IDWriteTextFormat,
     minik_sag: IDWriteTextFormat,
     merkez: IDWriteTextFormat,
     merkez_kalin: IDWriteTextFormat,
@@ -456,6 +461,14 @@ pub struct Ada {
     fare_ustunde: bool,
     /// Windows'tan "fare cikti" haberi istendi mi (TrackMouseEvent)
     izleniyor: bool,
+    /// Pencere su an tiklamayi alttaki programa geciriyor mu (WS_EX_TRANSPARENT)
+    gecir: bool,
+    /// Fare kapali adanin ustunde ne zamandan beri bekliyor
+    gecis_bekle: Option<Instant>,
+    /// Alttaki programa tiklandi: ada, fare seritten cikip yeniden gelene kadar acilmaz
+    gecis_cik_bekle: bool,
+    /// Onceki yoklamada (seridin ustunde mi, tus basili mi)
+    gecis_onceki: (bool, bool),
     fare: (f32, f32),
     zorla_bitis: Option<Instant>,
     bildirimler: VecDeque<Bildirim>,
@@ -515,6 +528,8 @@ pub struct Ada {
     tasima: Option<(POINT, POINT, bool)>,
     /// Tasima bitince birakilan ekran (main ayara yazar ve yerlestirir)
     pub birakilan_ekran: Option<String>,
+    /// Tasima bitince birakilan yer (None: ust ortaya oturdu)
+    pub birakilan_yer: Option<(f32, f32)>,
     hedef_renk: u8,
     /// Saat kartinda acik takvim: (yil, ay)
     takvim: Option<(i32, u32)>,
@@ -638,6 +653,7 @@ impl Ada {
                 dugme: bicim(true, n, 14.0, orta)?,
                 orta: bicim(false, n, 13.0, sol)?,
                 minik: bicim(false, n, 11.0, sol)?,
+                simge_kucuk: bicim(true, n, 11.0, orta)?,
                 minik_sag: bicim(false, n, 11.0, sag)?,
                 merkez: bicim(false, n, 12.0, orta)?,
                 merkez_kalin: bicim(false, k, 13.0, orta)?,
@@ -679,6 +695,10 @@ impl Ada {
                 canli_aralik: 0,
                 fare_ustunde: false,
                 izleniyor: false,
+                gecir: false,
+                gecis_bekle: None,
+                gecis_cik_bekle: false,
+                gecis_onceki: (false, false),
                 fare: (-1.0, -1.0),
                 zorla_bitis: None,
                 bildirimler: VecDeque::new(),
@@ -723,6 +743,7 @@ impl Ada {
                 surukle: None,
                 tasima: None,
                 birakilan_ekran: None,
+                birakilan_yer: None,
                 hedef_renk: 1,
                 takvim: None,
                 duzen: None,
@@ -838,7 +859,17 @@ impl Ada {
             unsafe { rt.SetDpi(96.0 * olcek, 96.0 * olcek) };
         }
         let genislik = e.alan.right - e.alan.left;
-        self.konum = POINT { x: e.alan.left + (genislik - pg) / 2, y: e.alan.top };
+        let yukseklik = e.alan.bottom - e.alan.top;
+        self.konum = match ayar.ada_yer {
+            // serbest yer: ekranin disina tasmasin, acilinca da sigsin
+            Some((fx, fy)) => {
+                let pay = ((PEN_G - ACIK_G) / 2.0 * olcek) as i32;
+                let x = (e.alan.left + (fx * genislik as f32) as i32 - pg / 2).clamp(e.alan.left - pay, e.alan.right - pg + pay);
+                let y = (e.alan.top + (fy * yukseklik as f32) as i32).clamp(e.alan.top, (e.alan.bottom - ((ACIK_Y + 12.0) * olcek) as i32).max(e.alan.top));
+                POINT { x, y }
+            }
+            None => POINT { x: e.alan.left + (genislik - pg) / 2, y: e.alan.top },
+        };
         unsafe {
             let _ = SetWindowPos(
                 self.hwnd,

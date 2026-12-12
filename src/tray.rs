@@ -19,6 +19,7 @@ pub struct Tepsi {
     ekran_ogeler: Vec<(String, CheckMenuItem)>,
     m_cizgi: CheckMenuItem,
     m_oyun: CheckMenuItem,
+    m_gecir: CheckMenuItem,
     m_baslangic: CheckMenuItem,
     m_rahatsiz: CheckMenuItem,
     mavi_oto_ogeler: Vec<(u8, CheckMenuItem)>,
@@ -83,6 +84,8 @@ impl Tepsi {
         let kutu = |id: &str, ad: &'static str, acik: bool| CheckMenuItem::with_id(id, crate::i18n::m(ad), true, acik, None);
         let m_cizgi = kutu("cizgi", "Boştayken simge", ayar.ince_cizgi);
         let m_oyun = kutu("oyun", "Oyunda gizle", ayar.oyunda_gizle);
+        let m_gecir = kutu("gecir", "Tıklama alttaki programa geçsin", ayar.tikla_gecir);
+        let m_ortala = MenuItem::with_id("ortala", crate::i18n::m("Adayı üst ortaya al"), true, None);
         let m_baslangic = kutu("baslangic", "Başlangıçta çalış", ayar.baslangicta);
         let m_kaldir = MenuItem::with_id("kaldir", crate::i18n::m("Nimbo'yu kaldır…"), true, None);
         let sekme_alt = Submenu::new(crate::i18n::m("Sekmeler"), true);
@@ -130,6 +133,8 @@ impl Tepsi {
             &PredefinedMenuItem::separator(),
             &m_cizgi,
             &m_oyun,
+            &m_gecir,
+            &m_ortala,
             &m_rahatsiz,
             &mavi_alt,
             &m_hid,
@@ -145,6 +150,7 @@ impl Tepsi {
             ekran_ogeler: Vec::new(),
             m_cizgi,
             m_oyun,
+            m_gecir,
             m_baslangic,
             m_rahatsiz,
             mavi_oto_ogeler,
@@ -189,6 +195,7 @@ impl Tepsi {
         }
         self.m_cizgi.set_checked(ayar.ince_cizgi);
         self.m_oyun.set_checked(ayar.oyunda_gizle);
+        self.m_gecir.set_checked(ayar.tikla_gecir);
         self.m_baslangic.set_checked(ayar.baslangicta);
         self.m_rahatsiz.set_checked(ayar.rahatsiz);
         for (v, o) in &self.mavi_oto_ogeler {

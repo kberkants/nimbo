@@ -96,15 +96,49 @@ pub struct Kaynak {
     pub caliyor: bool,
     /// Adada gosterilen bu mu
     pub secili: bool,
+    /// Secili ve kullanici sabitledi (baska kaynak calmaya baslasa da degismez)
+    pub sabit: bool,
 }
 pub static KAYNAKLAR: Mutex<Vec<Kaynak>> = Mutex::new(Vec::new());
-/// Kullanicinin sectigi kaynak (None: Windows'un simdiki oturumu)
+/// Gosterilen kaynak (None: Windows'un simdiki oturumu)
 static SECILI: Mutex<Option<String>> = Mutex::new(None);
+/// Kullanici kaynagi sabitledi mi
+static SABIT: AtomicBool = AtomicBool::new(false);
+/// Kendiliginden gecilmeden onceki kaynaklar (en son en sonda): calan biter/durursa bunlara donulur
+static ONCEKILER: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Son ileri/geri sarma: (hedef ms, an). Program eski konumu bildirmeye devam ederse bu kullanilir.
+static SARMA: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
 
-/// Bu kaynagi goster ve dugmeler ona gitsin.
+/// Kullanici bu kaynagi secti: goster, dugmeler ona gitsin ve sabitlensin.
 pub fn kaynak_sec(id: &str) {
     *kilit(&SECILI) = Some(id.to_string());
+    SABIT.store(true, Ordering::Relaxed);
+    kilit(&ONCEKILER).clear();
     komut(Komut::Yenile);
+}
+
+/// Sabitlemeyi ac/kapat (secili kaynak icin).
+pub fn sabit_degistir() {
+    SABIT.fetch_xor(true, Ordering::Relaxed);
+    komut(Komut::Yenile);
+}
+
+/// Kendiliginden kaynak degistir (sabit degilken): eskisini geri donus listesine koy.
+fn otomatik_gec(id: &str) {
+    let mut s = kilit(&SECILI);
+    if s.as_deref() == Some(id) {
+        return;
+    }
+    let mut o = kilit(&ONCEKILER);
+    if let Some(eski) = s.take() {
+        o.retain(|x| *x != eski);
+        o.push(eski);
+        if o.len() > 6 {
+            o.remove(0);
+        }
+    }
+    o.retain(|x| x != id);
+    *s = Some(id.to_string());
 }
 
 /// Butun oturumlar ve kimlikleri.
@@ -144,6 +178,14 @@ fn caliyor_mu(o: &Oturum) -> bool {
 }
 
 pub fn komut(k: Komut) {
+    // sarmada cubuk hemen yeni yere gecsin (programin cevabini bekleme)
+    if let Komut::Konum(ms) = k {
+        *kilit(&SARMA) = Some((ms, Instant::now()));
+        if let Some(s) = kilit(&SARKI).as_mut() {
+            s.konum_ms = ms;
+            s.okundu = Some(Instant::now());
+        }
+    }
     if let Some(t) = kilit(&KANAL).as_ref() {
         let _ = t.send(k);
     }
@@ -169,6 +211,8 @@ pub fn baslat(haber: fn()) {
             let mut kapak_deneme = 0u8;
             // bu turda calan bir kaynak var mi (yoksa daha seyrek bakilir)
             let mut biri_caliyor = false;
+            // secili kaynak ne zamandan beri calmiyor
+            let mut sessiz_bas: Option<(String, Instant)> = None;
             loop {
                 if ACIK.load(Ordering::Relaxed) {
                     if yonetici.is_none() {
@@ -182,9 +226,51 @@ pub fn baslat(haber: fn()) {
                         let calan: Vec<bool> = liste.iter().map(|(_, o)| caliyor_mu(o)).collect();
                         biri_caliyor = calan.iter().any(|c| *c);
                         let onceki = kilit(&KAYNAKLAR).clone();
-                        for ((id, _), c) in liste.iter().zip(&calan) {
-                            if !ilk && *c && !onceki.iter().any(|k| k.id == *id && k.caliyor) {
-                                *kilit(&SECILI) = Some(id.clone());
+                        // sabitlenen kaynak kapandiysa sabitleme kalkar
+                        let sec = kilit(&SECILI).clone();
+                        if SABIT.load(Ordering::Relaxed) && !sec.as_ref().is_some_and(|s| liste.iter().any(|(i, _)| i == s)) {
+                            SABIT.store(false, Ordering::Relaxed);
+                        }
+                        let sabit = SABIT.load(Ordering::Relaxed);
+                        if !sabit {
+                            for ((id, _), c) in liste.iter().zip(&calan) {
+                                if !ilk && *c && !onceki.iter().any(|k| k.id == *id && k.caliyor) {
+                                    otomatik_gec(id);
+                                }
+                            }
+                            // gosterilen kaynak durdu/kapandi: baska calan varsa 2 sn sonra ona,
+                            // hic calan yoksa 10 sn sonra (ya da kaynak kapandiysa hemen) oncekine don
+                            let sec = kilit(&SECILI).clone();
+                            if let Some(sec) = sec {
+                                let sira = liste.iter().position(|(i, _)| *i == sec);
+                                let caliyor = sira.is_some_and(|i| calan[i]);
+                                if caliyor {
+                                    sessiz_bas = None;
+                                } else {
+                                    let bas = match &sessiz_bas {
+                                        Some((i, t)) if *i == sec => *t,
+                                        _ => {
+                                            sessiz_bas = Some((sec.clone(), Instant::now()));
+                                            Instant::now()
+                                        }
+                                    };
+                                    let gecen = bas.elapsed();
+                                    let calan_baska = liste.iter().zip(&calan).filter(|(_, c)| **c).map(|((i, _), _)| i.clone()).collect::<Vec<_>>();
+                                    let oncekiler = kilit(&ONCEKILER).clone();
+                                    let hedef = if !calan_baska.is_empty() && gecen >= Duration::from_secs(2) {
+                                        // calanlardan en son gosterileni, yoksa ilki
+                                        oncekiler.iter().rev().find(|o| calan_baska.contains(o)).cloned().or_else(|| calan_baska.first().cloned())
+                                    } else if calan_baska.is_empty() && (sira.is_none() || gecen >= Duration::from_secs(10)) {
+                                        oncekiler.iter().rev().find(|o| liste.iter().any(|(i, _)| i == *o)).cloned()
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(h) = hedef {
+                                        *kilit(&SECILI) = Some(h.clone());
+                                        kilit(&ONCEKILER).retain(|x| *x != h);
+                                        sessiz_bas = None;
+                                    }
+                                }
                             }
                         }
                         let secili = secili_oturum_listeden(y, &liste);
@@ -198,6 +284,7 @@ pub fn baslat(haber: fn()) {
                                 ad: kaynak_adi(id.rsplit_once('#').map(|x| x.0).unwrap_or(id)),
                                 caliyor: *c,
                                 secili: secili.as_deref() == Some(id.as_str()),
+                                sabit: sabit && secili.as_deref() == Some(id.as_str()),
                             })
                             .collect();
                         if yeni != onceki {
@@ -209,6 +296,18 @@ pub fn baslat(haber: fn()) {
                     // medya ozellikleri bir kez alinir (sarki + kapak ayni nesneden)
                     let ozellik = oturum.as_ref().and_then(|o| o.TryGetMediaPropertiesAsync().and_then(|a| a.join()).ok());
                     let mut yeni = oturum.as_ref().zip(ozellik.as_ref()).and_then(|(o, p)| oku(o, p));
+                    // sardiktan sonra program bir sure eski konumu bildirebilir: beklenen konumu kullan
+                    if let Some(s) = yeni.as_mut() {
+                        let mut sarma = kilit(&SARMA);
+                        if let Some((hedef, t)) = *sarma {
+                            let beklenen = if s.caliyor { hedef + t.elapsed().as_millis() as u64 } else { hedef };
+                            if t.elapsed() > Duration::from_secs(4) || s.konum_ms.abs_diff(beklenen) < 1500 {
+                                *sarma = None;
+                            } else {
+                                s.konum_ms = if s.sure_ms > 0 { beklenen.min(s.sure_ms) } else { beklenen };
+                            }
+                        }
+                    }
                     if let Some(s) = yeni.as_mut() {
                         let anahtar = format!("{}\u{1}{}", s.baslik, s.sanatci);
                         if anahtar != kapak_anahtar {
@@ -269,7 +368,18 @@ pub fn baslat(haber: fn()) {
                     2000
                 };
                 match rx.recv_timeout(Duration::from_millis(bekle)) {
-                    Ok(k) => {
+                    Ok(mut k) => {
+                        // surukleme sirasinda biriken sarma komutlarindan sadece sonuncusu islenir
+                        if matches!(k, Komut::Konum(_)) {
+                            while let Ok(s) = rx.try_recv() {
+                                if matches!(s, Komut::Konum(_)) {
+                                    k = s;
+                                } else {
+                                    let _ = kilit(&KANAL).as_ref().map(|t| t.send(s));
+                                    break;
+                                }
+                            }
+                        }
                         if let Some(o) = yonetici.as_ref().and_then(secili_oturum).map(|x| x.1) {
                             let sonuc = match k {
                                 Komut::Onceki => o.TrySkipPreviousAsync().and_then(|a| a.join()),

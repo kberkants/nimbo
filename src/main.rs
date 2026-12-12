@@ -351,6 +351,11 @@ impl Uygulama {
             "sarki" => a.sarki_degisince = !a.sarki_degisince,
             "cizgi" => a.ince_cizgi = !a.ince_cizgi,
             "oyun" => a.oyunda_gizle = !a.oyunda_gizle,
+            "gecir" => a.tikla_gecir = !a.tikla_gecir,
+            "ortala" => {
+                a.ada_yer = None;
+                yerlestir = true;
+            }
             "baslangic" => {
                 a.baslangicta = !a.baslangicta;
                 settings::baslangic_ayarla(a.baslangicta);
@@ -559,6 +564,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             u.konum_kaydet();
             // ada surukleyip baska ekrana birakildi: o ekrani sec (ayni ekrandaysa yerine geri oturur)
             if let Some(e) = u.ada.birakilan_ekran.take() {
+                u.ayar.ada_yer = u.ada.birakilan_yer.take();
                 u.menu_secildi(&format!("ekran:{e}"));
             }
             u.gorunus_kaydet();
@@ -657,6 +663,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             }
             island::ZAMAN_CANLI => u.ada.canli_adim(&u.ayar),
             island::ZAMAN_OSD => u.ada.osd_bitti(&u.ayar),
+            island::ZAMAN_GECIS => u.ada.gecis_yokla(&u.ayar),
             ZAMAN_ONE_AL => {
                 unsafe {
                     let _ = KillTimer(Some(hwnd), ZAMAN_ONE_AL);

@@ -17,6 +17,10 @@ use windows::core::{HSTRING, PCWSTR};
 pub struct Ayarlar {
     /// Adanin durdugu ekran (ornegin \\.\DISPLAY2). Yoksa ana ekran.
     pub ekran: Option<String>,
+    /// Adanin ekrandaki yeri (orta x, ust y; ekranin orani olarak). Yoksa ust orta.
+    pub ada_yer: Option<(f32, f32)>,
+    /// Kapali adaya tiklama alttaki programa gecsin; ada fare biraz bekleyince acilir
+    pub tikla_gecir: bool,
     pub pil_bildirim: bool,
     pub dusuk_sinir: u8,
     /// Hava tahmini araligi: 1 = saatlik, 4 = 4 saatlik, 24 = gunluk
@@ -117,6 +121,8 @@ impl Default for Ayarlar {
     fn default() -> Self {
         Ayarlar {
             ekran: None,
+            ada_yer: None,
+            tikla_gecir: true,
             pil_bildirim: true,
             dusuk_sinir: 20,
             hava_aralik: 1,

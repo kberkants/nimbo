@@ -511,6 +511,99 @@ impl Ada {
     }
 
     pub fn guncelle(&mut self, ayar: &Ayarlar) {
+        self.guncelle_ic(ayar);
+        self.gecis_esitle(ayar);
+    }
+
+    /// Imlec gorunen ada seridinin ustunde mi (pencere saydam kutu; alttaki bos alan sayilmaz)
+    pub(super) fn serit_ustunde(&self, p: POINT) -> bool {
+        let mut r = RECT::default();
+        let (w, h) = self.boy;
+        let o = self.olcek;
+        let tamam = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r).is_ok() };
+        tamam
+            && (p.x as f32) >= r.left as f32 + (PEN_G - w) / 2.0 * o - 6.0
+            && (p.x as f32) < r.left as f32 + (PEN_G + w) / 2.0 * o + 6.0
+            && p.y >= r.top
+            && (p.y as f32) < r.top as f32 + h * o + 6.0
+    }
+
+    /// Ada kapaliyken tiklamalar alttaki programa gecsin (Chrome'un yeni sekme tusu gibi);
+    /// fare adanin ustunde biraz bekleyince ada acilir.
+    pub(super) fn gecis_esitle(&mut self, ayar: &Ayarlar) {
+        use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_TRANSPARENT};
+        let surukleme = self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some();
+        let iste = ayar.tikla_gecir && self.gorunur && !self.fare_ustunde && !surukleme && self.gorunum != Gorunum::Acik;
+        if iste != self.gecir {
+            self.gecir = iste;
+            unsafe {
+                let s = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+                let y = if iste { s | WS_EX_TRANSPARENT.0 as isize } else { s & !(WS_EX_TRANSPARENT.0 as isize) };
+                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, y);
+                if iste {
+                    SetTimer(Some(self.hwnd), ZAMAN_GECIS, 60, None);
+                } else {
+                    let _ = KillTimer(Some(self.hwnd), ZAMAN_GECIS);
+                }
+            }
+            self.gecis_bekle = None;
+        }
+    }
+
+    /// ZAMAN_GECIS: tiklama gecirirken fareye bak; seritte 300 ms beklerse adayi ac.
+    pub fn gecis_yokla(&mut self, ayar: &Ayarlar) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+        if !self.gecir {
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), ZAMAN_GECIS);
+            }
+            return;
+        }
+        let p = imlec();
+        let ustunde = self.serit_ustunde(p);
+        let basili = unsafe { [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|v| GetAsyncKeyState(v.0 as i32) as u16 & 0x8000 != 0) };
+        let (onceki_ust, onceki_bas) = self.gecis_onceki;
+        self.gecis_onceki = (ustunde, basili);
+        if !ustunde {
+            self.gecis_bekle = None;
+            self.gecis_cik_bekle = false;
+            return;
+        }
+        let ac = if basili {
+            // disarida basilip iceri cekildi (dosya surukleme gibi): ada hemen tutabilsin diye ac
+            if onceki_bas && !onceki_ust {
+                true
+            } else {
+                // seritin ustunde tiklandi: tiklama alttaki programa gitti, ada acilmasin
+                self.gecis_cik_bekle = true;
+                self.gecis_bekle = None;
+                false
+            }
+        } else if self.gecis_cik_bekle {
+            false
+        } else {
+            let t = *self.gecis_bekle.get_or_insert_with(Instant::now);
+            t.elapsed() >= Duration::from_millis(300)
+        };
+        if ac {
+            self.gecis_bekle = None;
+            self.fare_ustunde = false;
+            self.gecir = false;
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_TRANSPARENT};
+                let s = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, s & !(WS_EX_TRANSPARENT.0 as isize));
+                let _ = KillTimer(Some(self.hwnd), ZAMAN_GECIS);
+            }
+            let mut r = RECT::default();
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r);
+            }
+            self.fare_hareket(p.x - r.left, p.y - r.top, ayar);
+        }
+    }
+
+    fn guncelle_ic(&mut self, ayar: &Ayarlar) {
         self.parlak = battery::kilit(&crate::brightness::EKRANLAR).clone();
         self.ayar_kopya = Some(ayar.clone());
         self.pano.resim_siniri = if ayar.pano_resim { 5 } else { 0 };

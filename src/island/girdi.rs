@@ -484,6 +484,18 @@ impl Ada {
         self.gorunum == Gorunum::Acik && self.sekme == Sekme::Muzik && !self.ayar_acik && !self.sekme_ayar && self.kaynaklar.len() >= 2
     }
 
+    /// Sarkida orana git; cubuk hemen yeni yerde gorunur.
+    pub(super) fn sar(&mut self, oran: f32) {
+        if let Some(s) = self.sarki.as_mut() {
+            if s.sure_ms > 0 {
+                let ms = (s.sure_ms as f32 * oran) as u64;
+                media::komut(Komut::Konum(ms));
+                s.konum_ms = ms;
+                s.okundu = Some(Instant::now());
+            }
+        }
+    }
+
     /// Simdiki kaynagin sirasi
     pub(super) fn kaynak_sira(&self) -> usize {
         self.kaynaklar.iter().position(|k| k.secili).unwrap_or(0)
@@ -564,6 +576,16 @@ impl Ada {
                 let liste = ekranlar();
                 if let Some(e) = liste.iter().find(|e| p.x >= e.alan.left && p.x < e.alan.right && p.y >= e.alan.top && p.y < e.alan.bottom) {
                     self.birakilan_ekran = Some(e.ad.clone());
+                    // ust ortaya yakin birakildiysa tam ortaya oturur, yoksa birakilan yerde kalir
+                    let (g, y) = ((e.alan.right - e.alan.left) as f32, (e.alan.bottom - e.alan.top) as f32);
+                    let orta_x = (self.konum.x + self.pg / 2 - e.alan.left) as f32;
+                    let ust = (self.konum.y - e.alan.top) as f32;
+                    let o = self.olcek;
+                    self.birakilan_yer = if (orta_x - g / 2.0).abs() < 120.0 * o && ust < 80.0 * o {
+                        None
+                    } else {
+                        Some(((orta_x / g).clamp(0.0, 1.0), (ust / y).clamp(0.0, 1.0)))
+                    };
                 }
                 return true;
             }
@@ -575,12 +597,8 @@ impl Ada {
             }
             if e == Eylem::Ilerleme {
                 // birakilan yere git
-                if let Some(s) = &self.sarki {
-                    if s.sure_ms > 0 {
-                        let oran = ((self.fare.0 - r.left) / (r.right - r.left).max(1.0)).clamp(0.0, 1.0);
-                        media::komut(Komut::Konum((s.sure_ms as f32 * oran) as u64));
-                    }
-                }
+                let oran = ((self.fare.0 - r.left) / (r.right - r.left).max(1.0)).clamp(0.0, 1.0);
+                self.sar(oran);
             } else if matches!(e, Eylem::Parlaklik(i) if i >= MAVI_TABAN && i != usize::MAX) {
                 if let Some((i, v)) = self.mavi_surukle.take() {
                     let cihaz = if i == MAVI_IDX { "*".to_string() } else { self.parlak.get(i - MAVI_TABAN).map(|e| e.cihaz.clone()).unwrap_or_default() };
@@ -644,13 +662,7 @@ impl Ada {
                 self.sehir_ara = None;
             }
             Eylem::Muzik(k) => media::komut(k),
-            Eylem::Ilerleme => {
-                if let Some(s) = &self.sarki {
-                    if s.sure_ms > 0 {
-                        media::komut(Komut::Konum((s.sure_ms as f32 * oran) as u64));
-                    }
-                }
-            }
+            Eylem::Ilerleme => self.sar(oran),
             Eylem::Sessiz => {
                 self.ses.sessiz_degistir();
                 self.ses_durum = self.ses.durum();
@@ -835,6 +847,12 @@ impl Ada {
                 let (t, sa, _) = rgb_hsv(c);
                 if sa > 0.02 {
                     self.ton = t;
+                }
+            }
+            Eylem::KaynakSabit => {
+                media::sabit_degistir();
+                if let Some(k) = self.kaynaklar.iter_mut().find(|k| k.secili) {
+                    k.sabit = !k.sabit;
                 }
             }
             Eylem::KaynakAc => {
