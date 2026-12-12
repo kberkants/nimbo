@@ -101,7 +101,15 @@ impl Ada {
         c: u32,
         a: f32,
     ) {
-        let s = utf16(metin);
+        // her karede yeni bellek ayirmasin: ayni tampon tekrar kullanilir
+        let mut s = self.yazi_tampon.borrow_mut();
+        s.clear();
+        s.extend(metin.encode_utf16());
+        unsafe { self.yazi_ciz(rt, f, &s, bicim, r, c, a) }
+    }
+
+    /// UTF-16 metni boyar (yazi ve simge ortak)
+    unsafe fn yazi_ciz(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, s: &[u16], bicim: &IDWriteTextFormat, r: D2D_RECT_F, c: u32, a: f32) {
         // Beyaz ve gri yazilar kullanicinin sectigi yazi rengine ve saydamligina uyar
         let ys = self.gorunus.yazi_saydam as f32 / 100.0;
         let (c, a) = match c {
@@ -111,12 +119,14 @@ impl Ada {
         };
         unsafe {
             f.SetColor(&renk(c, a));
-            rt.DrawText(&s, bicim, &r, f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            rt.DrawText(s, bicim, &r, f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
 
     pub(super) unsafe fn simge(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, s: char, bicim: &IDWriteTextFormat, r: D2D_RECT_F, c: u32, a: f32) {
-        unsafe { self.yazi(rt, f, &s.to_string(), bicim, r, c, a) }
+        // tek karakter: yigindaki kucuk diziye kodlanir, bellek ayrilmaz
+        let mut b = [0u16; 2];
+        unsafe { self.yazi_ciz(rt, f, s.encode_utf16(&mut b), bicim, r, c, a) }
     }
 
     pub(super) unsafe fn kutu(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, r: D2D_RECT_F, yaricap: f32, c: u32, a: f32) {
