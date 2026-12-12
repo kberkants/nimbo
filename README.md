@@ -2,7 +2,7 @@
 
 <h1 align="center">Nimbo</h1>
 
-<p align="center">A small, native "dynamic island" for Windows 11, written in Rust.<br>
+<p align="center">A small, native "dynamic island" for Windows, written in Rust.<br>
 Music, volume, brightness, device batteries, clipboard, file shelf, timer, weather and system stats in one strip at the top of your screen.</p>
 
 <p align="center"><a href="https://github.com/kberkants/nimbo/releases/latest"><b>Download</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
@@ -57,7 +57,7 @@ It is a single ~1.6 MB exe with no installer, no background services and no brow
 - Optional per-device battery icons in the taskbar tray.
 
 ### Clipboard
-- The last 50 texts you copied. Click one to copy it again; it stays in place.
+- The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
 - Search, pin important items, drag pinned items to reorder, delete one or clear all.
 - History stays in memory; only pinned items are saved.
 
@@ -110,7 +110,7 @@ It is a single ~1.6 MB exe with no installer, no background services and no brow
 
 No installer and no admin rights are needed. Settings are kept in a `veri` folder next to the exe, so the whole folder is portable. The exe is not code-signed yet, so Windows SmartScreen may ask once: "More info" > "Run anyway".
 
-Requirements: Windows 10 or 11, 64-bit.
+Requirements: Windows 10 or 11, 64-bit. Nimbo is developed and tested on Windows 11. It uses no Windows 11-only features, so it should work on Windows 10, but that has not been tested yet; reports are welcome.
 
 ### CPU temperature (optional)
 
