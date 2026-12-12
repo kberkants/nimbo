@@ -418,6 +418,8 @@ struct Bicimler {
     orta_merkez: IDWriteTextFormat,
     minik_merkez: IDWriteTextFormat,
     dev_sol: IDWriteTextFormat,
+    /// Pano onizlemesi: satir saran, ustten hizali
+    onizleme: IDWriteTextFormat,
 }
 
 pub struct Ada {
@@ -622,6 +624,12 @@ impl Ada {
                 orta_merkez: bicim(false, n, 13.0, orta)?,
                 minik_merkez: bicim(false, n, 11.0, orta)?,
                 dev_sol: bicim(false, k, 27.0, sol)?,
+                onizleme: {
+                    let f = bicim(false, n, 12.0, sol)?;
+                    f.SetWordWrapping(windows::Win32::Graphics::DirectWrite::DWRITE_WORD_WRAPPING_WRAP)?;
+                    f.SetParagraphAlignment(windows::Win32::Graphics::DirectWrite::DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
+                    f
+                },
             };
             let mut ada = Ada {
                 hwnd,

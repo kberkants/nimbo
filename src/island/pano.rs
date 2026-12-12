@@ -52,6 +52,8 @@ impl Ada {
             }
             let arama = self.pano_ara.as_deref().is_some_and(|s| !s.is_empty());
             let bas = self.pano_kaydir.min(m.saturating_sub(5));
+            // uzun ya da cok satirli ogenin ustune gelince tam metin (satir no, metin)
+            let mut ipucu: Option<(usize, String)> = None;
             for (j, &i) in gorunen.iter().skip(bas).take(5).enumerate() {
                 let o = &self.pano.ogeler[i];
                 let (sabit, zaman) = (o.sabit, o.zaman);
@@ -61,6 +63,10 @@ impl Ada {
                 let satir_ust = self.ustunde(&satir);
                 if satir_ust {
                     self.kutu(rt, f, satir, 6.0, BEYAZ, 0.07 * a);
+                    let ham = &self.pano.ogeler[i];
+                    if ham.resim.is_none() && (ham.metin.trim().contains('\n') || self.olc(&metin, &self.b.kucuk) > cg - 132.0) {
+                        ipucu = Some((j, ham.metin.trim().chars().take(600).collect()));
+                    }
                 }
                 // sabitlenenlerle digerleri arasinda ince cizgi
                 if !arama && i == sabitler && sabitler > 0 && j > 0 {
@@ -121,6 +127,18 @@ impl Ada {
                 self.simge(rt, f, '\u{E711}', &self.b.dugme, xr, if x_ust { BEYAZ } else { IKINCIL }, if x_ust { a } else { 0.6 * a });
                 self.bolgeler.push((xr, Eylem::PanoSil(i)));
                 self.bolgeler.push((dikdortgen(cx + 28.0, y, cg - 58.0, 24.0), Eylem::PanoKopyala(i)));
+            }
+            if let Some((j, tam)) = ipucu {
+                // fare satirin ustunde duruyorsa tam metin kutusu (ilk satirlar sagda/solda kirpilmasin diye 8 satirla sinirli)
+                let genislik = cg - 24.0;
+                let satirlar: usize = tam.lines().map(|l| (l.chars().count() as f32 * 6.6 / (genislik - 20.0)).ceil().max(1.0) as usize).sum::<usize>().min(8);
+                let yuk = satirlar as f32 * 17.0 + 14.0;
+                let sy = y0 + 26.0 + j as f32 * 26.0;
+                let ky = if j >= 2 { sy - yuk - 2.0 } else { sy + 26.0 };
+                let kr = dikdortgen(cx + 12.0, ky, genislik, yuk);
+                self.kutu(rt, f, kr, 8.0, ZEMIN, 0.97 * a);
+                self.kutu(rt, f, kr, 8.0, BEYAZ, 0.12 * a);
+                self.yazi(rt, f, &tam, &self.b.onizleme, dikdortgen(kr.left + 10.0, kr.top + 6.0, genislik - 20.0, yuk - 12.0), BEYAZ, a);
             }
             // kaydirma cubugu: listenin neresindeyiz
             if m > 5 {
