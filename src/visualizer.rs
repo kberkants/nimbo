@@ -83,7 +83,7 @@ struct Dinleyici {
     kanal: usize,
     bit: u16,
     hz: f32,
-    halka: Vec<f32>,
+    halka: std::collections::VecDeque<f32>,
     son_veri: Option<Instant>,
     son_kontrol: Option<Instant>,
     tepe: f32,
@@ -200,7 +200,7 @@ impl Dinleyici {
             self.hz = 48000.0;
             self.istemci = Some(istemci);
             self.yakala = Some(yakala);
-            self.halka = vec![0.0; N];
+            self.halka = std::collections::VecDeque::from(vec![0.0; N]);
             Ok(())
         }
     }
@@ -234,7 +234,7 @@ impl Dinleyici {
             istemci.Start()?;
             self.istemci = Some(istemci);
             self.yakala = Some(yakala);
-            self.halka = vec![0.0; N];
+            self.halka = std::collections::VecDeque::from(vec![0.0; N]);
             Ok(())
         }
     }
@@ -299,7 +299,7 @@ impl Dinleyici {
                             };
                         }
                     }
-                    self.halka.push(t / self.kanal as f32);
+                    self.halka.push_back(t / self.kanal as f32);
                 }
                 let _ = y.ReleaseBuffer(kare);
                 geldi = true;
