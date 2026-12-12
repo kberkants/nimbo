@@ -2832,7 +2832,15 @@ impl Ada {
         match self.sekme {
             Sekme::Muzik => vec![("muzik", "Müzik"), ("sarki", "Şarkı değişince göster")],
             Sekme::Ses => vec![("ses_gosterge", "Ses değişince göster")],
-            Sekme::Pano => vec![("pano_resim", "Panoda resimler"), ("pano_sure", "Geçmişi kendiliğinden sil"), ("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme")],
+            Sekme::Pano => {
+                let mut l = vec![("pano_resim", "Panoda resimler"), ("pano_sure_ac", "Geçmişi kendiliğinden sil")];
+                // sure ayari sadece ozellik aciksa gorunur
+                if self.ayar_kopya.as_ref().is_some_and(|a| a.pano_sure_dk > 0) {
+                    l.push(("pano_sure_zaman", "Silme süresi"));
+                }
+                l.push(("pano_dislama", "Parola yöneticilerinden kopyalananı kaydetme"));
+                l
+            }
             Sekme::Pil => vec![
                 ("bildirim", "Pil bildirimleri"),
                 ("sinir", "Düşük pil sınırı"),
@@ -2975,27 +2983,24 @@ impl Ada {
                 let sh = aralik.min(30.0);
                 let dy = (sh - 30.0) / 2.0;
                 let satir = dikdortgen(cx, y, cg, sh);
-                if k == "pano_sure" {
-                    self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 260.0, 30.0), BEYAZ, a);
+                if k == "pano_sure_zaman" {
+                    self.yazi(rt, f, crate::i18n::m(ad), &self.b.orta, dikdortgen(cx + 12.0, y, cg - 280.0, 30.0), BEYAZ, a);
                     let v = ay.pano_sure_dk;
-                    let yz = if v == 0 {
-                        crate::i18n::m("Kapalı").to_string()
-                    } else if v < 60 {
-                        crate::i18n::f("{n} dk", &[("n", &v.to_string())])
-                    } else if v % 60 == 0 {
-                        crate::i18n::f("{n} sa", &[("n", &(v / 60).to_string())])
-                    } else {
-                        format!("{} {}", crate::i18n::f("{n} sa", &[("n", &(v / 60).to_string())]), crate::i18n::f("{n} dk", &[("n", &(v % 60).to_string())]))
-                    };
-                    let bx = cx + cg - 8.0 - 190.0;
-                    for (dx, yazi, d) in [(0.0, "‹", -1), (162.0, "›", 1)] {
-                        let r = dikdortgen(bx + dx, y + 2.0, 28.0, 26.0);
-                        let ust = self.ustunde(&r);
-                        self.kutu(rt, f, r, 7.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
-                        self.yazi(rt, f, yazi, &self.b.merkez, r, if ust { BEYAZ } else { IKINCIL }, a);
-                        self.bolgeler.push((r, Eylem::Adim("pano_sure", d)));
+                    let gruplar: [(&'static str, String, f32); 2] = [
+                        ("pano_saat", crate::i18n::f("{n} sa", &[("n", &(v / 60).to_string())]), cg - 8.0 - 250.0),
+                        ("pano_dak", crate::i18n::f("{n} dk", &[("n", &(v % 60).to_string())]), cg - 8.0 - 124.0),
+                    ];
+                    for (kimlik, yz, dx) in gruplar {
+                        let bx = cx + dx;
+                        for (ox, yazi, d) in [(0.0, "‹", -1), (96.0, "›", 1)] {
+                            let r = dikdortgen(bx + ox, y + 2.0, 28.0, 26.0);
+                            let ust = self.ustunde(&r);
+                            self.kutu(rt, f, r, 7.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
+                            self.yazi(rt, f, yazi, &self.b.merkez, r, if ust { BEYAZ } else { IKINCIL }, a);
+                            self.bolgeler.push((r, Eylem::Adim(kimlik, d)));
+                        }
+                        self.yazi(rt, f, &yz, &self.b.merkez_kalin, dikdortgen(bx + 28.0, y, 68.0, 30.0), BEYAZ, a);
                     }
-                    self.yazi(rt, f, &yz, &self.b.merkez_kalin, dikdortgen(bx + 30.0, y, 130.0, 30.0), BEYAZ, a);
                     continue;
                 }
                 if k == "sinir" {
@@ -3032,6 +3037,7 @@ impl Ada {
                     "baslangic" => ay.baslangicta,
                     "rahatsiz" => ay.rahatsiz,
                     "pano_dislama" => ay.pano_dislama,
+                    "pano_sure_ac" => ay.pano_sure_dk > 0,
                     "pano_resim" => ay.pano_resim,
                     "ag_bildirim" => ay.ag_bildirim,
                     "guncelleme_bildirim" => ay.guncelleme_bildirim,

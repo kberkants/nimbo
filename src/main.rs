@@ -334,6 +334,7 @@ impl Uygulama {
                 self.ada.bildirimleri_temizle();
             }
             "mavi_oto_dongu" => a.mavi_oto = if a.mavi_oto == 0 { 1 } else { 0 },
+            "pano_sure_ac" => a.pano_sure_dk = if a.pano_sure_dk > 0 { 0 } else { 60 },
             "pano_dislama" => a.pano_dislama = !a.pano_dislama,
             "hid_tani" => {
                 self.ada.hid_tani_yaz();
@@ -364,18 +365,9 @@ impl Uygulama {
                         "pomo_calisma" => a.pomo_calisma = ayar_u32(a.pomo_calisma, d, 1, 180),
                         "pomo_mola" => a.pomo_mola = ayar_u32(a.pomo_mola, d, 1, 60),
                         "pomo_uzun" => a.pomo_uzun = ayar_u32(a.pomo_uzun, d, 1, 120),
-                        "pano_sure" => {
-                            // basamak: 1 saate kadar 5 dk, 4 saate kadar 15 dk, sonra 1 saat
-                            let v = a.pano_sure_dk;
-                            let adim = |v: u32, yukari: bool| match (v, yukari) {
-                                (0..=59, true) => 5,
-                                (60..=239, true) => 15,
-                                (_, true) => 60,
-                                (1..=60, false) => 5,
-                                (61..=240, false) => 15,
-                                (_, false) => 60,
-                            };
-                            a.pano_sure_dk = if d > 0 { (v + adim(v, true)).min(1440) } else { v.saturating_sub(adim(v, false)) };
+                        "pano_saat" | "pano_dak" => {
+                            let adim: i32 = if k == "pano_saat" { 60 } else { 5 };
+                            a.pano_sure_dk = (a.pano_sure_dk as i32 + d.signum() * adim).clamp(1, 1440) as u32;
                         }
                         "pomo_tur" => a.pomo_tur = ayar_u32(a.pomo_tur as u32, d, 1, 12) as u8,
                         _ => {}

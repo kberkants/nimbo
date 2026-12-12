@@ -24,7 +24,6 @@ pub struct Tepsi {
     m_rahatsiz: CheckMenuItem,
     m_dislama: CheckMenuItem,
     mavi_oto_ogeler: Vec<(u8, CheckMenuItem)>,
-    pano_sure_ogeler: Vec<(u32, CheckMenuItem)>,
     sekme_ogeler: Vec<(&'static str, CheckMenuItem)>,
     ana: Option<TrayIcon>,
     acik_tema: bool,
@@ -119,13 +118,6 @@ impl Tepsi {
             mavi_oto_ogeler.push((v, o));
         }
         let pano_alt = Submenu::new(crate::i18n::m("Pano"), true);
-        let mut pano_sure_ogeler = Vec::new();
-        for (v, ad) in [(0u32, "Geçmişi kendiliğinden silme"), (10, "10 dakika sonra sil"), (60, "1 saat sonra sil"), (480, "8 saat sonra sil")] {
-            let o = CheckMenuItem::with_id(format!("pano_sure:{v}"), crate::i18n::m(ad), true, ayar.pano_sure_dk == v, None);
-            let _ = pano_alt.append(&o);
-            pano_sure_ogeler.push((v, o));
-        }
-        let _ = pano_alt.append(&PredefinedMenuItem::separator());
         let _ = pano_alt.append(&m_dislama);
         let m_hid = MenuItem::with_id("hid_tani", crate::i18n::m("Cihaz listesini dosyaya yaz"), true, None);
         let goster = MenuItem::with_id("goster", crate::i18n::m("Adayı göster"), true, None);
@@ -166,7 +158,6 @@ impl Tepsi {
             m_rahatsiz,
             m_dislama,
             mavi_oto_ogeler,
-            pano_sure_ogeler,
             sekme_ogeler,
             ana: None,
             acik_tema: acik_tema(),
@@ -214,9 +205,6 @@ impl Tepsi {
         self.m_dislama.set_checked(ayar.pano_dislama);
         for (v, o) in &self.mavi_oto_ogeler {
             o.set_checked(ayar.mavi_oto == *v);
-        }
-        for (v, o) in &self.pano_sure_ogeler {
-            o.set_checked(ayar.pano_sure_dk == *v);
         }
         for (k, o) in &self.sekme_ogeler {
             o.set_checked(!ayar.gizli_sekmeler.iter().any(|g| g == k));
