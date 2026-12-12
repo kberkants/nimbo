@@ -765,12 +765,7 @@ impl Ada {
         }
         let dpi_olcek = dx as f32 / 96.0;
         // Mantiksal ekran yuksekligi 1080den buyukse (2K gibi) ada da orantili buyur; 1080 ve alti ayni kalir.
-        let ek = if ayar.oto_boyut {
-            let mantiksal = (e.alan.bottom - e.alan.top) as f32 / dpi_olcek;
-            (mantiksal / 1080.0).clamp(1.0, 1.5)
-        } else {
-            1.0
-        };
+        let ek = ((e.alan.bottom - e.alan.top) as f32 / dpi_olcek / 1080.0).clamp(1.0, 1.5);
         let olcek = dpi_olcek * ek;
         let pg = (PEN_G * olcek).ceil() as i32;
         let py = (PEN_Y * olcek).ceil() as i32;
@@ -2950,7 +2945,6 @@ impl Ada {
         let sol = cg / 2.0 - 8.0;
         let liste = vec![
             ("kilit_gosterge", "Caps / Num Lock göster"),
-            ("oto_boyut", "Ekrana göre boyut"),
             ("kamera_isigi", "Kamera ışığı"),
             ("mik_isigi", "Mikrofon ışığı"),
             ("oyun", "Oyunda gizle"),
@@ -3055,7 +3049,6 @@ impl Ada {
                     "zaman_ses" => ay.zaman_ses,
                     "ses_gosterge" => ay.ses_gostergesi,
                     "kilit_gosterge" => ay.kilit_gostergesi,
-                    "oto_boyut" => ay.oto_boyut,
                     "kamera_isigi" => ay.kamera_isigi,
                     "mik_isigi" => ay.mik_isigi,
                     "oyun" => ay.oyunda_gizle,
