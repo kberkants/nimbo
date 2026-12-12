@@ -473,11 +473,7 @@ impl Ada {
 
     pub(super) fn olc(&self, metin: &str, f: &IDWriteTextFormat) -> f32 {
         use windows::core::Interface;
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        metin.hash(&mut h);
-        (f.as_raw() as usize).hash(&mut h);
-        let anahtar = h.finish();
+        let anahtar = (metin.to_string(), f.as_raw() as usize);
         if let Some(&g) = self.olc_onb.borrow().get(&anahtar) {
             return g;
         }
