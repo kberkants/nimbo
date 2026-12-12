@@ -479,6 +479,11 @@ impl Uygulama {
                     self.ada.pano.deneme_ekle(m);
                     self.ada.ciz();
                     return;
+                } else if let Some(v) = id.strip_prefix("surum:").filter(|_| cfg!(feature = "deneme")) {
+                    // deneme kapisi: yeni surum varmis gibi guncelleme hapini goster
+                    *battery::kilit(&updater::YENI) = Some(v.to_string());
+                    self.ada.ciz();
+                    return;
                 } else if let Some(k) = id.strip_prefix("git:").filter(|_| cfg!(feature = "deneme")).and_then(island::Sekme::bul) {
                     // deneme kapisi: sekmeye gec
                     self.ada.sekme_sec(k);
