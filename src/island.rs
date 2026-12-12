@@ -764,8 +764,8 @@ impl Ada {
             let _ = GetDpiForMonitor(e.hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
         }
         let dpi_olcek = dx as f32 / 96.0;
-        // Mantiksal ekran yuksekligi 1080den buyukse (2K gibi) ada da orantili buyur; 1080 ve alti ayni kalir.
-        let ek = ((e.alan.bottom - e.alan.top) as f32 / dpi_olcek / 1080.0).clamp(1.0, 1.5);
+        // 2K (1440) ekranda eski boyut; baska cozunurlukte ayni oranla kucuk/buyuk (1080p: 0.75x).
+        let ek = ((e.alan.bottom - e.alan.top) as f32 / dpi_olcek / 1440.0).clamp(0.6, 1.6);
         let olcek = dpi_olcek * ek;
         let pg = (PEN_G * olcek).ceil() as i32;
         let py = (PEN_Y * olcek).ceil() as i32;
