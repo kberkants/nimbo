@@ -110,12 +110,13 @@ impl Ada {
             ("kamera_isigi", "Kamera ışığı"),
             ("mik_isigi", "Mikrofon ışığı"),
             ("oyun", "Oyunda gizle"),
+            ("huzme", "Tam ekranda ince ışık"),
             ("baslangic", "Başlangıçta çalış"),
             ("rahatsiz", "Rahatsız etme"),
             ("tema_izle", "Windows temasını izle"),
         ];
         unsafe {
-            self.secenek_ciz(rt, f, cx, sol, y0 - 2.0, 24.0, liste, a);
+            self.secenek_ciz(rt, f, cx, sol, y0 - 2.0, 21.0, liste, a);
             // sag sutun: surum, guncelleme denetimi, GitHub baglantisi
             let rx = cx + sol + 16.0;
             let rg = cg - sol - 16.0;
@@ -215,6 +216,7 @@ impl Ada {
                     "kamera_isigi" => ay.kamera_isigi,
                     "mik_isigi" => ay.mik_isigi,
                     "oyun" => ay.oyunda_gizle,
+                    "huzme" => ay.huzme,
                     "baslangic" => ay.baslangicta,
                     "rahatsiz" => ay.rahatsiz,
                     "tema_izle" => ay.tema_izle,

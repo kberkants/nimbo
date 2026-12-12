@@ -21,6 +21,8 @@ pub struct Ayarlar {
     pub ada_yer: Option<(f32, f32)>,
     /// Kapali adaya tiklama alttaki programa gecsin; ada fare biraz bekleyince acilir
     pub tikla_gecir: bool,
+    /// Ekrani kaplayan bir pencere (buyutulmus tarayici, tam ekran video) varken ada ince bir isik cizgisine doner
+    pub huzme: bool,
     pub pil_bildirim: bool,
     pub dusuk_sinir: u8,
     /// Hava tahmini araligi: 1 = saatlik, 4 = 4 saatlik, 24 = gunluk
@@ -123,6 +125,7 @@ impl Default for Ayarlar {
             ekran: None,
             ada_yer: None,
             tikla_gecir: true,
+            huzme: true,
             pil_bildirim: true,
             dusuk_sinir: 20,
             hava_aralik: 1,

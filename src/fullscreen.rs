@@ -12,6 +12,40 @@ const WS_CAPTION: u32 = 0x00C0_0000;
 
 const MASAUSTU: &[&str] = &["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 
+/// On plandaki pencere (buyutulmus ya da tam ekran) adanin ekranini kapliyor mu? Masaustu sayilmaz.
+pub fn ekrani_kapliyor(kendi: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible, IsZoomed};
+    unsafe {
+        let on = GetForegroundWindow();
+        if on.0.is_null() || on == kendi || !IsWindowVisible(on).as_bool() || IsIconic(on).as_bool() {
+            return false;
+        }
+        let mut ad = [0u16; 64];
+        let n = GetClassNameW(on, &mut ad);
+        let ad = String::from_utf16_lossy(&ad[..n.max(0) as usize]);
+        if MASAUSTU.contains(&ad.as_str()) {
+            return false;
+        }
+        let m = MonitorFromWindow(on, MONITOR_DEFAULTTONEAREST);
+        if m != MonitorFromWindow(kendi, MONITOR_DEFAULTTONEAREST) {
+            return false;
+        }
+        if IsZoomed(on).as_bool() {
+            return true;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(on, &mut r).is_err() {
+            return false;
+        }
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(m, &mut mi).as_bool() {
+            return false;
+        }
+        let e = mi.rcWork;
+        r.left <= e.left + 8 && r.top <= e.top + 8 && r.right >= e.right - 8 && r.bottom >= e.bottom - 8
+    }
+}
+
 /// Tam ekran bir oyun ya da uygulama on planda mi?
 pub fn tam_ekranda_mi(kendi: HWND) -> bool {
     unsafe {

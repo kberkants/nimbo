@@ -352,6 +352,7 @@ impl Uygulama {
             "cizgi" => a.ince_cizgi = !a.ince_cizgi,
             "oyun" => a.oyunda_gizle = !a.oyunda_gizle,
             "gecir" => a.tikla_gecir = !a.tikla_gecir,
+            "huzme" => a.huzme = !a.huzme,
             "ortala" => {
                 a.ada_yer = None;
                 yerlestir = true;

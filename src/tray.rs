@@ -20,6 +20,7 @@ pub struct Tepsi {
     m_cizgi: CheckMenuItem,
     m_oyun: CheckMenuItem,
     m_gecir: CheckMenuItem,
+    m_huzme: CheckMenuItem,
     m_baslangic: CheckMenuItem,
     m_rahatsiz: CheckMenuItem,
     mavi_oto_ogeler: Vec<(u8, CheckMenuItem)>,
@@ -85,6 +86,7 @@ impl Tepsi {
         let m_cizgi = kutu("cizgi", "Boştayken simge", ayar.ince_cizgi);
         let m_oyun = kutu("oyun", "Oyunda gizle", ayar.oyunda_gizle);
         let m_gecir = kutu("gecir", "Tıklama alttaki programa geçsin", ayar.tikla_gecir);
+        let m_huzme = kutu("huzme", "Tam ekranda ince ışık", ayar.huzme);
         let m_ortala = MenuItem::with_id("ortala", crate::i18n::m("Adayı üst ortaya al"), true, None);
         let m_baslangic = kutu("baslangic", "Başlangıçta çalış", ayar.baslangicta);
         let m_kaldir = MenuItem::with_id("kaldir", crate::i18n::m("Nimbo'yu kaldır…"), true, None);
@@ -134,6 +136,7 @@ impl Tepsi {
             &m_cizgi,
             &m_oyun,
             &m_gecir,
+            &m_huzme,
             &m_ortala,
             &m_rahatsiz,
             &mavi_alt,
@@ -151,6 +154,7 @@ impl Tepsi {
             m_cizgi,
             m_oyun,
             m_gecir,
+            m_huzme,
             m_baslangic,
             m_rahatsiz,
             mavi_oto_ogeler,
@@ -196,6 +200,7 @@ impl Tepsi {
         self.m_cizgi.set_checked(ayar.ince_cizgi);
         self.m_oyun.set_checked(ayar.oyunda_gizle);
         self.m_gecir.set_checked(ayar.tikla_gecir);
+        self.m_huzme.set_checked(ayar.huzme);
         self.m_baslangic.set_checked(ayar.baslangicta);
         self.m_rahatsiz.set_checked(ayar.rahatsiz);
         for (v, o) in &self.mavi_oto_ogeler {

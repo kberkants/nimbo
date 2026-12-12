@@ -237,6 +237,20 @@ impl Ada {
         let x0 = (PEN_G - w) / 2.0;
         let isik = self.ayar_kopya.as_ref().map(|a| self.isiklar(a)).unwrap_or((false, false));
         let ek = if matches!(self.gorunum, Gorunum::Bos | Gorunum::MuzikKisa | Gorunum::SureKisa | Gorunum::Isik) { isik_ek(isik) } else { 0.0 };
+        if self.gorunum == Gorunum::Huzme && h < 12.0 {
+            // ince isik huzmesi: ortasi parlak, iki ucu sonuk; altinda yumusak bir parilti
+            let c = if self.sarki.as_ref().is_some_and(|s| s.caliyor) { self.vurgu() } else { 0x818cf8 };
+            unsafe {
+                for (i, (kal, al)) in [(6.0f32, 0.10f32), (4.0, 0.18), (2.5, 0.35), (1.5, 1.0)].iter().enumerate() {
+                    let gg = w * (1.0 - i as f32 * 0.08);
+                    let gx = (PEN_G - gg) / 2.0;
+                    let rr = dikdortgen(gx, 0.0, gg, *kal);
+                    self.gecis(rt, rr, kal / 2.0, Vector2 { x: gx, y: 0.0 }, Vector2 { x: gx + gg, y: 0.0 },
+                        &[(0.0, renk(c, 0.0)), (0.5, renk(c, *al)), (1.0, renk(c, 0.0))]);
+                }
+            }
+            return;
+        }
         unsafe {
             // Bosta: fare kolay bulsun diye neredeyse gorunmez, ama tiklanabilir genis bir alan
             if self.gorunum == Gorunum::Bos {
