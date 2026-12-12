@@ -9,7 +9,11 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
+#[cfg(not(feature = "deneme"))]
 const LISTE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nimbo";
+// deneme surumu gercek Nimbo'nun kayitlarina dokunmaz
+#[cfg(feature = "deneme")]
+const LISTE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nimbo-deneme";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn yaz_s(k: HKEY, ad: &str, deger: &str) {
@@ -109,7 +113,7 @@ pub fn liste_kaydi(ac: bool) {
             settings::gunluk("uygulama listesi kaydi yazilamadi");
             return;
         }
-        yaz_s(k, "DisplayName", "Nimbo");
+        yaz_s(k, "DisplayName", if cfg!(feature = "deneme") { "Nimbo (deneme)" } else { "Nimbo" });
         yaz_s(k, "DisplayVersion", env!("CARGO_PKG_VERSION"));
         yaz_s(k, "DisplayIcon", &exe.display().to_string());
         yaz_s(k, "InstallLocation", &klasor);

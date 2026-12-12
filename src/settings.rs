@@ -290,7 +290,10 @@ pub fn gunluk(metin: &str) {
 // ---------------- kayit defteri ----------------
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(not(feature = "deneme"))]
 const RUN_AD: &str = "Nimbo";
+#[cfg(feature = "deneme")]
+const RUN_AD: &str = "Nimbo-deneme";
 /// Programin eski adiyla kalan baslangic kaydi
 const ESKI_RUN_AD: &str = "Ada";
 
