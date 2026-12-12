@@ -1,7 +1,7 @@
 //! Sistem: islemci ve bellek kullanimi, ekran karti kullanimi ve sicakligi.
 //! Sadece Sistem sekmesi acikken saniyede bir olculur; baska zaman hic calismaz.
 //! Ekran karti sicakligi, Gorev Yoneticisi'nin kullandigi D3DKMT sorgusuyla okunur (yonetici izni gerekmez).
-//! Islemci sicakligi: yonetici yetkisiyle calisan nimbo-temperature.exe (PawnIO) data\temperature.txt'ye yazar;
+//! Islemci sicakligi: yonetici yetkisiyle calisan nimbo-temperature.exe (PawnIO) Program Files\Nimbo\temperature.txt'ye yazar;
 //! burada sadece o dosya okunur. Yardimci calismiyorsa Gorev Zamanlayici'daki "Nimbo Sicaklik" gorevi baslatilir.
 
 use windows::Win32::Foundation::FILETIME;
@@ -171,12 +171,20 @@ impl Sistem {
 
     /// Yardimcinin yazdigi son sicaklik (10 sn'den eskiyse yok sayilir).
     fn islemci_sicaklik(&mut self) -> Option<f32> {
-        let yol = crate::settings::veri_klasoru().join("temperature.txt");
-        let taze = std::fs::metadata(&yol)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|z| z.elapsed().ok())
-            .is_some_and(|g| g.as_secs() < 10);
+        // yeni yardimci sicakligi yonetici-korumali Program Files\Nimbo'ya yazar; eski surum data klasorune yazardi: en tazesi okunur
+        let mut adaylar = vec![crate::settings::veri_klasoru().join("temperature.txt")];
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            adaylar.insert(0, std::path::PathBuf::from(pf).join("Nimbo").join("temperature.txt"));
+        }
+        let en_taze = adaylar
+            .into_iter()
+            .filter_map(|y| {
+                let g = std::fs::metadata(&y).and_then(|m| m.modified()).ok()?.elapsed().ok()?;
+                Some((g, y))
+            })
+            .min_by_key(|(g, _)| *g);
+        let taze = en_taze.as_ref().is_some_and(|(g, _)| g.as_secs() < 10);
+        let yol = en_taze.map(|(_, y)| y).unwrap_or_default();
         if taze {
             BASARISIZ.store(0, std::sync::atomic::Ordering::Relaxed);
         }

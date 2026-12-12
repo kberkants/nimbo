@@ -3,7 +3,8 @@
 # nimbo-temperature.exe, that runs with admin rights. This script, run once:
 #   1. installs PawnIO (namazso.PawnIO via winget) if it is missing,
 #   2. registers the helper as a scheduled task that starts at log-on with the highest privileges.
-# The helper only writes the temperature to data\temperature.txt next to nimbo.exe; Nimbo itself never runs as admin.
+# The helper only writes the temperature to temperature.txt inside its own admin-only folder (Program Files\Nimbo), which Nimbo reads;
+# it never writes into a folder normal programs can change. Nimbo itself never runs as admin.
 #
 # Usage (right-click > Run with PowerShell, or from a terminal):
 #   powershell -ExecutionPolicy Bypass -File setup-temperature.ps1           install
@@ -56,17 +57,16 @@ if ($pawnio) {
 }
 
 # The helper runs with admin rights, so it must not sit in a folder normal programs can write to:
-# copy it to Program Files (admin-only) and tell it where Nimbo's data folder is.
+# copy it to Program Files (admin-only); it writes its output next to itself, also in that admin-only folder.
 $installDir = Join-Path $env:ProgramFiles 'Nimbo'
 New-Item -ItemType Directory -Force $installDir | Out-Null
 Get-Process nimbo-temperature -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 300
 $secureHelper = Join-Path $installDir 'nimbo-temperature.exe'
 Copy-Item $helper $secureHelper -Force
-$dataDir = Join-Path $folder 'data'
 
 $user = "$env:USERDOMAIN\$env:USERNAME"
-$action = New-ScheduledTaskAction -Execute $secureHelper -Argument ('"{0}"' -f $dataDir) -WorkingDirectory $installDir
+$action = New-ScheduledTaskAction -Execute $secureHelper -WorkingDirectory $installDir
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest

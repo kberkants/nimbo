@@ -1,5 +1,5 @@
 // Nimbo sicaklik yardimcisi: AMD Ryzen (Tctl) ya da Intel (paket sicakligi) islemcinin sicakligini PawnIO surucusuyla okur ve
-// nimbo.exe'nin yanindaki data\temperature.txt dosyasina yazar. Nimbo'nun kendisi yonetici izni olmadan
+// kendi (yonetici-korumali) klasorundeki temperature.txt dosyasina yazar; Nimbo orayi okur. Nimbo'nun kendisi yonetici izni olmadan
 // calisir; bu kucuk yardimci ise Gorev Zamanlayici'dan "en yuksek yetkiyle" baslatilir.
 //
 // Okuma yontemi LibreHardwareMonitor'dan (MPL-2.0): AMDFamily17 modulunun "ioctl_read_smn"
@@ -42,14 +42,12 @@ fn intel_mi() -> bool {
 }
 
 fn veri_klasoru() -> PathBuf {
-    // Yetkili kopya korumali klasorden calisir; veriyi Nimbo'nun veri klasorune (ilk arguman) yazar.
-    if let Some(a) = std::env::args_os().nth(1) {
-        return PathBuf::from(a);
-    }
+    // Yetkili program kendi (yonetici-korumali) klasorune yazar; normal programlarin yazabildigi bir klasore yetkiyle yazmaz.
+    // Nimbo bu dosyayi okur (Program Files klasoru herkes tarafindan okunabilir).
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|p| p.join("data")))
-        .unwrap_or_else(|| PathBuf::from("data"))
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 /// Yol (ya da kendisi) bir sembolik baglanti / kavsak mi? Yetkili kopya veri klasorune yazar; normal bir program klasoru
