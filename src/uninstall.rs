@@ -29,8 +29,60 @@ fn yaz_d(k: HKEY, ad: &str, deger: u32) {
     }
 }
 
-/// Windows'un "Yuklu uygulamalar" listesindeki Nimbo kaydini yazar (ac) ya da siler. Yonetici izni gerekmez (HKCU).
+/// Baslat menusundeki kisayol dosyasi (Programlar klasoru). Deneme surumu gercek kisayola dokunmaz.
+fn kisayol_yolu() -> Option<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::{FOLDERID_Programs, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    let ad = if cfg!(feature = "deneme") { "Nimbo (deneme).lnk" } else { "Nimbo.lnk" };
+    unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Programs, KF_FLAG_DEFAULT, None).ok()?;
+        let yol = p.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+        Some(std::path::PathBuf::from(yol?).join(ad))
+    }
+}
+
+/// Baslat menusune "Nimbo" kisayolunu yazar (ac) ya da siler; "nimbo" yazinca uygulama bulunsun.
+fn baslat_kisayolu(ac: bool) {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    let Some(yol) = kisayol_yolu() else {
+        settings::gunluk("baslat kisayolu: klasor bulunamadi");
+        return;
+    };
+    if !ac {
+        let _ = std::fs::remove_file(&yol);
+        return;
+    }
+    let exe = exe_yolu();
+    let klasor = exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let w = |p: &std::path::Path| HSTRING::from(p.display().to_string());
+    let sonuc: windows::core::Result<()> = (|| unsafe {
+        let ln: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let dosya: IPersistFile = windows::core::Interface::cast(&ln)?;
+        // ayni yeri gosteriyorsa yeniden yazma
+        if dosya.Load(&w(&yol), windows::Win32::System::Com::STGM(0)).is_ok() {
+            let mut tampon = [0u16; 520];
+            if ln.GetPath(&mut tampon, std::ptr::null_mut(), 0).is_ok() {
+                let n = tampon.iter().position(|&c| c == 0).unwrap_or(0);
+                if String::from_utf16_lossy(&tampon[..n]).eq_ignore_ascii_case(&exe.display().to_string()) {
+                    return Ok(());
+                }
+            }
+        }
+        ln.SetPath(&w(&exe))?;
+        ln.SetWorkingDirectory(&w(&klasor))?;
+        ln.SetIconLocation(&w(&exe), 0)?;
+        ln.SetDescription(&HSTRING::from("Nimbo"))?;
+        dosya.Save(&w(&yol), true)
+    })();
+    if let Err(e) = sonuc {
+        settings::gunluk(&format!("baslat kisayolu yazilamadi: {e}"));
+    }
+}
+
+/// Windows'un "Yuklu uygulamalar" listesindeki Nimbo kaydini ve Baslat kisayolunu yazar (ac) ya da siler. Yonetici izni gerekmez.
 pub fn liste_kaydi(ac: bool) {
+    baslat_kisayolu(ac);
     unsafe {
         if !ac {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(LISTE));
