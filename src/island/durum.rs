@@ -291,12 +291,6 @@ impl Ada {
                 degisti = true;
             }
         }
-        // ada ustteyken ve ekrani kaplayan bir pencere varken ince isik cizgisi
-        let kapli = ayar.huzme && ayar.ada_yer.is_none_or(|(_, y)| y < 0.03) && crate::fullscreen::ekrani_kapliyor(self.hwnd);
-        if kapli != self.kapli {
-            self.kapli = kapli;
-            degisti = true;
-        }
         let oyunda = ayar.oyunda_gizle && crate::fullscreen::tam_ekranda_mi(self.hwnd);
         if oyunda != self.oyunda {
             degisti = true;
@@ -420,7 +414,7 @@ impl Ada {
         if let Some(b) = bildirim {
             return (Gorunum::Bildirim, self.bildirim_gen(b), 40.0);
         }
-        if self.kapli {
+        if ayar.huzme {
             return (Gorunum::Huzme, 220.0, 12.0);
         }
         let ek = isik_ek(self.isiklar(ayar));

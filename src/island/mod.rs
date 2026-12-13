@@ -239,7 +239,7 @@ pub enum Gorunum {
     Kilit,
     /// Sadece kamera / mikrofon isigi (ince serit kapaliyken)
     Isik,
-    /// Ekrani kaplayan pencere varken ustte ince isik cizgisi
+    /// Ince isik modu: ustte ince isik cizgisi
     Huzme,
 }
 
@@ -485,8 +485,6 @@ pub struct Ada {
     kaynak_gecis: Option<(Instant, f32)>,
     kaynaklar: Vec<media::Kaynak>,
     pub oyunda: bool,
-    /// Ekrani kaplayan bir pencere on planda (ada ince isik cizgisi olur)
-    kapli: bool,
     oyun_basladi: Option<Instant>,
 
     // sekmeler
@@ -699,7 +697,6 @@ impl Ada {
                 canli_aralik: 0,
                 fare_ustunde: false,
                 izleniyor: false,
-                kapli: false,
                 gecir: false,
                 gecis_bekle: None,
                 gecis_cik_bekle: false,

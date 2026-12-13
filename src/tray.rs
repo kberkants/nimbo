@@ -86,7 +86,7 @@ impl Tepsi {
         let m_cizgi = kutu("cizgi", "Boştayken simge", ayar.ince_cizgi);
         let m_oyun = kutu("oyun", "Oyunda gizle", ayar.oyunda_gizle);
         let m_gecir = kutu("gecir", "Tıklama alttaki programa geçsin", ayar.tikla_gecir);
-        let m_huzme = kutu("huzme", "Tam ekranda ince ışık", ayar.huzme);
+        let m_huzme = kutu("huzme", "İnce ışık modu", ayar.huzme);
         let m_ortala = MenuItem::with_id("ortala", crate::i18n::m("Adayı üst ortaya al"), true, None);
         let m_baslangic = kutu("baslangic", "Başlangıçta çalış", ayar.baslangicta);
         let m_kaldir = MenuItem::with_id("kaldir", crate::i18n::m("Nimbo'yu kaldır…"), true, None);

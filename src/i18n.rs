@@ -313,7 +313,7 @@ const YAZILAR: &[[&str; 8]] = &[
     ["Şarkı değişince göster", "Show when the song changes", "切歌时显示", "गाना बदलने पर दिखाएँ", "Mostrar al cambiar de canción", "إظهار عند تغيير الأغنية", "Afficher au changement de titre", "গান বদলালে দেখান"],
     ["Boştayken simge", "Icon when idle", "空闲时显示图标", "निष्क्रिय होने पर आइकन", "Icono en reposo", "أيقونة عند الخمول", "Icône au repos", "নিষ্ক্রিয় অবস্থায় আইকন"],
     ["Tıklama alttaki programa geçsin", "Clicks pass through to the app below", "点击穿透到下方程序", "क्लिक नीचे वाले ऐप तक जाएँ", "Los clics pasan a la app de debajo", "تمرير النقرات إلى البرنامج أسفلها", "Les clics passent à l'appli dessous", "ক্লিক নিচের অ্যাপে যাক"],
-    ["Tam ekranda ince ışık", "Thin light bar in full screen", "全屏时显示细光条", "फ़ुल स्क्रीन में पतली रोशनी", "Línea de luz en pantalla completa", "خط ضوء رفيع في ملء الشاشة", "Fine barre lumineuse en plein écran", "পূর্ণ স্ক্রিনে সরু আলো"],
+    ["İnce ışık modu", "Thin light bar mode", "细光条模式", "पतली रोशनी मोड", "Modo línea de luz", "وضع خط الضوء الرفيع", "Mode fine barre lumineuse", "সরু আলো মোড"],
     ["Adayı üst ortaya al", "Move island to top center", "将岛移回顶部中央", "आइलैंड को ऊपर बीच में लाएँ", "Mover la isla arriba al centro", "نقل الجزيرة إلى أعلى الوسط", "Remettre l'île en haut au centre", "আইল্যান্ড উপরে মাঝখানে আনুন"],
     ["Oyunda gizle", "Hide in games", "游戏时隐藏", "गेम में छिपाएँ", "Ocultar en juegos", "إخفاء أثناء اللعب", "Masquer en jeu", "গেমে লুকান"],
     ["Başlangıçta çalış", "Start with Windows", "开机启动", "Windows के साथ शुरू करें", "Iniciar con Windows", "التشغيل مع Windows", "Lancer au démarrage", "Windows-এর সাথে চালু করুন"],

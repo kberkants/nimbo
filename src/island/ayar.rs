@@ -110,7 +110,7 @@ impl Ada {
             ("kamera_isigi", "Kamera ışığı"),
             ("mik_isigi", "Mikrofon ışığı"),
             ("oyun", "Oyunda gizle"),
-            ("huzme", "Tam ekranda ince ışık"),
+            ("huzme", "İnce ışık modu"),
             ("baslangic", "Başlangıçta çalış"),
             ("rahatsiz", "Rahatsız etme"),
             ("tema_izle", "Windows temasını izle"),
