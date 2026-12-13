@@ -421,7 +421,7 @@ impl Ada {
             return (Gorunum::Bildirim, self.bildirim_gen(b), 40.0);
         }
         if self.kapli {
-            return (Gorunum::Huzme, 220.0, 6.0);
+            return (Gorunum::Huzme, 220.0, 12.0);
         }
         let ek = isik_ek(self.isiklar(ayar));
         let (g, w, h) = self.kisa_hedef(ayar);
@@ -717,6 +717,7 @@ impl Ada {
         !self.oyunda
             && self.sarki.as_ref().is_some_and(|s| s.caliyor)
             && (self.gorunum == Gorunum::MuzikKisa
+                || self.gorunum == Gorunum::Huzme
                 || (self.gorunum == Gorunum::Acik && self.sekme == Sekme::Muzik && !self.ayar_acik))
     }
 
