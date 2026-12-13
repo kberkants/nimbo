@@ -2,8 +2,7 @@
 //!
 //! Okuma yontemleri HaloBattery'den (github.com/HeyOkay/HaloBattery, MIT lisansli) alindi:
 //! - Razer BlackShark V2 HyperSpeed: providers/blackshark_mtk.py
-//! - ATK / CompX fareler: providers/pulsar.py ve providers/compx.py
-//! Ikisi de 2026-12-11'de test edilen cihazlarda Python ile denendi ve cevap verdi.
+//! (ATK / CompX fareler artik battery_compx.rs'de.) BlackShark 2026-12-11'de test edilen cihazlarda Python ile denendi ve cevap verdi.
 //! Lenovo Legion M410'un yontemi Eart123/m410-battery-monitor'dan (MIT): fare pilini kendisi
 //! gonderiyor, sadece dinleniyor. Bu henuz test edilen cihazlarda denenmedi.
 //! Cihazlara sadece "pilin kac?" sorusu gider; ayar degistiren bir sey gonderilmez.
@@ -14,7 +13,6 @@
 
 use hidapi::{HidApi, HidDevice};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::thread::sleep;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug)]
@@ -73,16 +71,6 @@ pub const SURUCULER: &[Surucu] = &[
         pid: 0x0565, // 2.4 GHz alici
         kullanim: (0xFF14, 0x0001),
         oku: blackshark_alici,
-    },
-    Surucu {
-        id: "atk-a9-se",
-        urun: "ATK A9 SE",
-        uretici: "ATK",
-        tur: "mouse",
-        vid: 0x373B,
-        pid: 0x10C9, // "NK mouse NANO" alicisi
-        kullanim: (0xFF02, 0x0002),
-        oku: compx,
     },
     Surucu {
         id: "legion-m410",
@@ -199,7 +187,7 @@ pub fn tara(api: &mut HidApi) -> Vec<Bulunan> {
         };
         ekle(&mut sonuc, Bulunan { id: s.id, ad: s.urun, tur: s.tur, durum });
     }
-    for b in crate::battery_logitech::tara(api).into_iter().chain(crate::battery_razer::tara(api)) {
+    for b in crate::battery_logitech::tara(api).into_iter().chain(crate::battery_razer::tara(api)).chain(crate::battery_compx::tara(api)) {
         ekle(&mut sonuc, b);
     }
     sonuc
@@ -340,49 +328,6 @@ fn bs_coz(p: &[u8], sira: u8, alan: u8, komut: u8) -> Option<u8> {
     Some(p[12])
 }
 
-// ---------------- ATK / CompX fareler ----------------
-
-/// 17 baytlik cerceve: [0]=08 (rapor no), [1]=04 guc sorusu, [16]=0x55 - toplam.
-/// Cevap: [6]=seviye, [7]=kablo takili mi, [8..10]=milivolt (buyuk uclu).
-fn compx(dev: &HidDevice) -> Option<Okuma> {
-    bosalt(dev);
-    let mut f = [0u8; 17];
-    f[0] = 0x08;
-    f[1] = 0x04;
-    let toplam: u32 = f[..16].iter().map(|&b| b as u32).sum();
-    f[16] = (0x55u32.wrapping_sub(toplam) & 0xFF) as u8;
-    dev.write(&f).ok()?;
-
-    let mut buf = [0u8; 65];
-    for _ in 0..4 {
-        let n = dev.read_timeout(&mut buf, 250).ok()?;
-        if n == 0 {
-            break; // fare uyuyor
-        }
-        if let Some(o) = compx_coz(&buf[..n]) {
-            return Some(o);
-        }
-        sleep(Duration::from_millis(20));
-    }
-    None
-}
-
-fn compx_coz(r: &[u8]) -> Option<Okuma> {
-    if r.len() < 17 || r[0] != 0x08 || r[1] != 0x04 {
-        return None;
-    }
-    let toplam: u32 = r[..17].iter().map(|&b| b as u32).sum();
-    if toplam & 0xFF != 0x55 || r[6] > 100 {
-        return None;
-    }
-    let mv = u16::from_be_bytes([r[8], r[9]]);
-    Some(Okuma {
-        seviye: r[6],
-        sarj: r[7] != 0,
-        mv: if mv > 0 { Some(mv) } else { None },
-    })
-}
-
 // ---------------- Lenovo Legion M410 ----------------
 
 const LEGION_RAPOR: u8 = 0x04;
@@ -431,23 +376,13 @@ mod testler {
         assert_eq!(legion_coz(&[0x04, 0x32, 0, 0, 0, 0, 0, 0, 200], LEGION_ALICI), None);
     }
 
+    /// Elle: `cargo test --release canli_tara -- --ignored --nocapture`. Bagli cihazlara pil sorusu gider.
     #[test]
-    fn compx_gercek_cevap() {
-        // 2026-12-11, test edilen ATK A9 SE'nin gercek cevabi.
-        let r = [
-            0x08, 0x04, 0, 0, 0, 0x02, 0x32, 0x00, 0x0e, 0x9f, 0, 0, 0, 0, 0, 0, 0x68,
-        ];
-        let o = compx_coz(&r).unwrap();
-        assert_eq!(o.seviye, 50);
-        assert!(!o.sarj);
-        assert_eq!(o.mv, Some(3743));
-    }
-
-    #[test]
-    fn compx_bozuk_toplam_reddedilir() {
-        let r = [
-            0x08, 0x04, 0, 0, 0, 0x02, 0x32, 0x00, 0x0e, 0x9f, 0, 0, 0, 0, 0, 0, 0x69,
-        ];
-        assert!(compx_coz(&r).is_none());
+    #[ignore]
+    fn canli_tara() {
+        let mut api = HidApi::new().unwrap();
+        for b in tara(&mut api) {
+            println!("{} | {} | {} | {:?}", b.id, b.ad, b.tur, b.durum);
+        }
     }
 }

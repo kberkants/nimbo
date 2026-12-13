@@ -9,6 +9,7 @@ mod setup;
 mod battery_hid;
 mod battery_logitech;
 mod battery_razer;
+mod battery_compx;
 mod visualizer;
 mod i18n;
 mod battery_generic;
