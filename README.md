@@ -24,7 +24,7 @@ Music, volume, brightness, wireless device batteries (Logitech, Razer, SteelSeri
 
 Nimbo lives as a tiny strip at the top center of your screen. Hover it and it smoothly opens into a panel with tabs; move the mouse away and it folds back. While music plays the strip turns into a mini player, and short alerts (low battery, timer done, song changed) pop out of it.
 
-<sub>Memory: about 20 MB private (Task Manager Details shows about 60 MB "working set", mostly shared Windows and Direct2D DLLs), with the island open and music playing. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Download: about 1 MB zipped. Measured on Windows 11.</sub>
+<sub>Memory: about 20 MB RAM with the island open and music playing. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Download: about 1 MB zipped. Measured on Windows 11.</sub>
 
 ## Install
 
@@ -51,7 +51,7 @@ Right-click the tray icon > **Uninstall Nimbo…** (or Windows Settings > Apps >
 
 Windows does not let normal programs read the CPU temperature, so this part is a separate helper that needs a signed kernel driver ([PawnIO](https://pawnio.eu)). Nimbo itself never runs as admin.
 
-Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on in `Program Files\Nimbo\`. To undo, run `powershell -ExecutionPolicy Bypass -File setup-temperature.ps1 -Remove` in the Nimbo folder (PawnIO itself stays installed). If winget is missing, install PawnIO from [pawnio.eu](https://pawnio.eu) first. AMD Ryzen and Intel Core CPUs are supported (Intel reads the CPU package sensor). If the temperature does not show up, please open an issue and attach `C:\Program Files\Nimbo\temperature.log`. Everything else works without it.
+Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell**. It asks for admin rights once, installs PawnIO if needed and registers `nimbo-temperature.exe` to start at log-on in `Program Files\Nimbo\`. To undo, run `powershell -ExecutionPolicy Bypass -File setup-temperature.ps1 -Remove` in the Nimbo folder (PawnIO itself stays installed). If winget is missing, install PawnIO from [pawnio.eu](https://pawnio.eu) first. AMD Ryzen and Intel Core CPUs are supported (Intel reads the CPU package sensor). If the temperature does not show up, please open an issue and attach `C:\Program Files\Nimbo\temperature.log`.
 
 </details>
 
@@ -63,6 +63,8 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - A live waveform under the song. It listens only to the app that plays the music, so Discord calls and notification sounds don't move it.
 - Long titles scroll.
 - One theme color for the whole island: it follows the album cover while music plays, or stays a calm blue-violet. You can pick your own color under Settings > Look.
+- Click the album art to bring the playing app to the front; switch between multiple playing sources or pin one.
+- Per-app media ignore list (`muzik_dislanan` in Music settings): exclude specific apps from triggering the island or waveform.
 
 ### Sound
 - System volume slider (drag or scroll the mouse wheel anywhere on the island), mute.
@@ -74,6 +76,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Change the brightness of external monitors right from the island over DDC/CI, the same way the monitor's own buttons do.
 - One slider per monitor, shown with the monitor's real name, plus an "All" slider.
 - Blue light filter per monitor (night mode).
+- Quick toggles at the bottom for Wi-Fi, Bluetooth, Mute and Microphone Mute.
 
 ### Batteries
 - Any Bluetooth device that reports its battery to Windows (headphones, mice, keyboards, controllers).
@@ -92,7 +95,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ### Clipboard
 - The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
-- Search, pin important items, drag pinned items to reorder, delete one or clear all. Hover a long or multi-line item to see its full text.
+- Search, filter by category (**All / Text / Images / Links**), pin important items, drag pinned items to reorder, delete one or clear all. Hover a long or multi-line item to see its full text.
 - Optional: unpinned items clear themselves after a time you set (5 minutes up to 24 hours, in the clipboard settings).
 - Copies made in password managers (KeePass, KeePassXC, 1Password, Bitwarden, LastPass, Dashlane, Enpass) are not recorded; the program list is `pano_dislanan` in `data\settings.json`.
 - Text history stays in memory; only pinned items are saved. Copied images are kept as temporary files (see Privacy).
@@ -108,14 +111,20 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Drop a file on the island, then drag it out anywhere (a folder, a chat window, an email).
 - Click a file to open it. Programs, scripts and shortcuts (exe, bat, ps1, lnk…) are never run from the shelf: clicking them shows the file in Explorer instead.
 
+### Notes
+- Local quick notes and one-line natural-language reminders (for example `18:30 call` or `20m break`), saved locally in `data\notes.json`.
+- Click a note to copy it; reminders notify on the island with an optional sound when due.
+
 ### Weather
 - Current weather and the next hours for any city in the world (built-in city search).
 - Feels-like temperature, humidity and wind.
 - Optional Fahrenheit and mph.
+- Built-in "Find my location" and manual refresh buttons.
 
 ### System
 - CPU, GPU and memory usage with a 60-second CPU graph.
 - GPU temperature, and CPU temperature with the [optional helper](#cpu-temperature-optional) (AMD Ryzen and Intel).
+- Live download and upload network speed with a 60-second graph, plus Nimbo's own RAM and CPU usage.
 
 ### Everything else
 - Put the island on any monitor, or just drag it to another screen.
@@ -128,7 +137,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Change background, text and accent colors and the transparency (Settings > Look).
 - Island size slider (75–150%, Settings > Look) on top of the automatic per-screen size.
 - Optional "Follow Windows theme" (Settings > General): light island when Windows apps use the light theme. Your own colors are kept and come back when it is off.
-- Weather tab has a refresh button next to the "find my location" button.
+- Optional thin light bar mode (Settings > General): replaces the folded strip with a minimal glowing edge bar that pulses with music.
 - Every tab can be hidden, every feature can be turned off; settings that belong to a tab live inside that tab.
 - 8 languages: English, Türkçe, 中文, हिन्दी, Español, العربية, Français, বাংলা. Follows the Windows language by default.
 - Starts with Windows if you want (Settings > General).
@@ -149,7 +158,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 | <img src="docs/pano.png" alt="Clipboard"><br>Clipboard | <img src="docs/saat.png" alt="Clock"><br>Timer, stopwatch, clock |
 | <img src="docs/hava.png" alt="Weather"><br>Weather | <img src="docs/sistem.png" alt="System"><br>System |
 | <img src="docs/takvim.png" alt="Calendar"><br>Calendar (click the clock) | <img src="docs/pil-ayar.png" alt="Tab settings"><br>Settings inside each tab |
-| <img src="docs/gorunus.png" alt="Colors"><br>Colors and transparency | <img src="docs/kisa.png" alt="Mini player"><br>Folded: mini player |
+| <img src="docs/gorunus.png" alt="Colors"><br>Colors and transparency | |
 
 </details>
 

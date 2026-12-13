@@ -58,7 +58,7 @@ impl Ada {
                         f.SetColor(&renk(BEYAZ, 0.9 * a));
                         rt.DrawLine(Vector2 { x: ix, y: ty + 7.0 }, Vector2 { x: ix, y: ty + 30.0 }, f, 1.6, None::<&ID2D1StrokeStyle>);
                     }
-                    _ => self.yazi(rt, f, &degerler[i], &self.b.dev_sol, dikdortgen(bx, ty, w2 + 20.0, 36.0), renk_d, a),
+                    _ => self.yazi_tnum(rt, f, &degerler[i], &self.b.dev_sol, dikdortgen(bx, ty, w2 + 20.0, 36.0), renk_d, a),
                 }
                 if i < 2 {
                     self.yazi(rt, f, ":", &self.b.dev, dikdortgen(alan.right, ty - 2.0, ayrac, 36.0), renk_d, a);
@@ -102,7 +102,7 @@ impl Ada {
             let k2 = dikdortgen(cx + kg + 12.0, y0 + 2.0, kg, ky);
             self.kart(rt, f, k2, crate::i18n::m("Kronometre"), a);
             let renk_k = if self.krono.calisiyor() { BEYAZ } else if self.krono.gecen().is_zero() { IKINCIL } else { self.vurgu() };
-            self.yazi(rt, f, &clock::krono_yazi(self.krono.gecen()), &self.b.dev, dikdortgen(k2.left, k2.top + 42.0, kg, 40.0), renk_k, a);
+            self.yazi_tnum(rt, f, &clock::krono_yazi(self.krono.gecen()), &self.b.dev, dikdortgen(k2.left, k2.top + 42.0, kg, 40.0), renk_k, a);
             let orta = k2.left + kg / 2.0;
             let s = if self.krono.calisiyor() { S_DURAKLAT } else { S_OYNAT };
             self.dugme(rt, f, dikdortgen(orta - 40.0, k2.top + 106.0, 34.0, 34.0), s, BEYAZ, a, Eylem::KronoBasDur);
@@ -118,7 +118,7 @@ impl Ada {
                     }
                     self.kart(rt, f, k3, crate::i18n::m("Saat"), a);
                     let (ay12, ay_sn) = self.ayar_kopya.as_ref().map(|x| (x.saat_12, x.saat_saniye)).unwrap_or((false, true));
-                    self.yazi(rt, f, &clock::saat_yazi(&z, ay12, ay_sn), &self.b.dev, dikdortgen(k3.left, k3.top + 42.0, kg, 40.0), BEYAZ, a);
+                    self.yazi_tnum(rt, f, &clock::saat_yazi(&z, ay12, ay_sn), &self.b.dev, dikdortgen(k3.left, k3.top + 42.0, kg, 40.0), BEYAZ, a);
                     self.yazi(rt, f, &z.tarih, &self.b.merkez, dikdortgen(k3.left, k3.top + 88.0, kg, 20.0), IKINCIL, a);
                     self.bolgeler.push((k3, Eylem::SaatKarti));
                 }
@@ -141,7 +141,7 @@ impl Ada {
                     self.kutu(rt, f, r, 6.0, BEYAZ, 0.12 * a);
                 }
                 self.simge(rt, f, s, &self.b.dugme, r, if ust { BEYAZ } else { IKINCIL }, a);
-                self.bolgeler.push((r, e));
+                self.bolgeler.push((en_az_hedef(r, 24.0), e));
             }
             let br = dikdortgen(k.left + 30.0, k.top + 4.0, kg - 60.0, 22.0);
             self.yazi(rt, f, &crate::i18n::ay_yil(ay, yil), &self.b.merkez_kalin, br, BEYAZ, a);

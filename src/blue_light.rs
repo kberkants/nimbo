@@ -4,7 +4,7 @@
 use windows::Win32::Graphics::Gdi::{
     CreateDCW, DISPLAY_DEVICEW, DeleteDC, EnumDisplayDevicesW,
 };
-use windows::Win32::UI::ColorSystem::SetDeviceGammaRamp;
+use windows::Win32::UI::ColorSystem::{GetDeviceGammaRamp, SetDeviceGammaRamp};
 use windows::core::{PCWSTR, w};
 
 /// Windows, ortadaki degerden cok sapan egrileri reddeder; bu sinirlar icinde kaliyoruz.
@@ -20,8 +20,9 @@ fn egri(seviye: u8) -> [[u16; 256]; 3] {
     e
 }
 
-/// Mavi isik uygulayip henuz sifirlamadigimiz ekranlar
-static DEGISTIRILEN: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// Mavi isik uygulayip henuz sifirlamadigimiz ekranlar (varsa ilk orijinal egrileri)
+static DEGISTIRILEN: std::sync::Mutex<std::collections::BTreeMap<String, Option<[[u16; 256]; 3]>>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// Her acik ekrana kendi seviyesini uygula (haritada yoksa kapali).
 pub fn uygula(harita: &std::collections::BTreeMap<String, u8>) {
@@ -56,27 +57,41 @@ fn uygula_ekran(sadece: Option<&str>, seviye_ver: &dyn Fn(&str) -> u8) {
             continue;
         }
         let seviye = seviye_ver(&ad);
-        // hic acmadigimiz ekrana dokunma: Windows Gece Isigi / renk profili ezilmesin
-        let degistirildi = {
-            let mut k = DEGISTIRILEN.lock().unwrap_or_else(|e| e.into_inner());
-            if seviye > 0 {
-                k.insert(ad.clone());
-                true
-            } else {
-                k.remove(&ad)
-            }
-        };
-        if !degistirildi {
-            continue;
-        }
-        let e = egri(seviye);
-        unsafe {
-            let dc = CreateDCW(w!("DISPLAY"), PCWSTR(d.DeviceName.as_ptr()), PCWSTR::null(), None);
-            if !dc.is_invalid() {
-                if !SetDeviceGammaRamp(dc, e.as_ptr() as *const _).as_bool() && seviye > 0 {
-                    crate::settings::gunluk("mavi isik: bu ekran renk egrisini kabul etmedi");
+        if seviye > 0 {
+            let e = egri(seviye);
+            unsafe {
+                let dc = CreateDCW(w!("DISPLAY"), PCWSTR(d.DeviceName.as_ptr()), PCWSTR::null(), None);
+                if !dc.is_invalid() {
+                    let mut k = DEGISTIRILEN.lock().unwrap_or_else(|e| e.into_inner());
+                    if !k.contains_key(&ad) {
+                        let mut eski = [[0u16; 256]; 3];
+                        let ok = GetDeviceGammaRamp(dc, eski.as_mut_ptr() as *mut _).as_bool();
+                        if SetDeviceGammaRamp(dc, e.as_ptr() as *const _).as_bool() {
+                            k.insert(ad.clone(), if ok { Some(eski) } else { None });
+                        } else {
+                            crate::settings::gunluk("mavi isik: bu ekran renk egrisini kabul etmedi");
+                        }
+                    } else if !SetDeviceGammaRamp(dc, e.as_ptr() as *const _).as_bool() {
+                        crate::settings::gunluk("mavi isik: bu ekran renk egrisini kabul etmedi");
+                    }
+                    let _ = DeleteDC(dc);
                 }
-                let _ = DeleteDC(dc);
+            }
+        } else {
+            // hic acmadigimiz ekrana dokunma: Windows Gece Isigi / renk profili ezilmesin
+            let eski = {
+                let mut k = DEGISTIRILEN.lock().unwrap_or_else(|e| e.into_inner());
+                k.remove(&ad)
+            };
+            if let Some(orijinal) = eski {
+                let e = orijinal.unwrap_or_else(|| egri(0));
+                unsafe {
+                    let dc = CreateDCW(w!("DISPLAY"), PCWSTR(d.DeviceName.as_ptr()), PCWSTR::null(), None);
+                    if !dc.is_invalid() {
+                        let _ = SetDeviceGammaRamp(dc, e.as_ptr() as *const _);
+                        let _ = DeleteDC(dc);
+                    }
+                }
             }
         }
     }

@@ -105,6 +105,7 @@ thread_local! {
 #[implement(IDropTarget)]
 struct Hedef {
     pencere: isize,
+    kabul: std::sync::atomic::AtomicBool,
 }
 
 impl Hedef {
@@ -135,13 +136,17 @@ fn yollari_oku(veri: &IDataObject) -> Vec<PathBuf> {
     let mut yollar = Vec::new();
     unsafe {
         let Ok(mut m) = veri.GetData(&bicim) else { return yollar };
-        let h = HDROP(m.u.hGlobal.0);
-        let n = DragQueryFileW(h, 0xFFFF_FFFF, None);
-        for i in 0..n {
-            let uzun = DragQueryFileW(h, i, None) as usize;
-            let mut tampon = vec![0u16; uzun + 1];
-            let yazilan = DragQueryFileW(h, i, Some(&mut tampon)) as usize;
-            yollar.push(PathBuf::from(String::from_utf16_lossy(&tampon[..yazilan])));
+        if m.tymed == TYMED_HGLOBAL.0 as u32 && !m.u.hGlobal.0.is_null() {
+            let h = HDROP(m.u.hGlobal.0);
+            let n = DragQueryFileW(h, 0xFFFF_FFFF, None);
+            for i in 0..n {
+                let uzun = DragQueryFileW(h, i, None) as usize;
+                let mut tampon = vec![0u16; uzun + 1];
+                let yazilan = DragQueryFileW(h, i, Some(&mut tampon)) as usize;
+                if yazilan > 0 {
+                    yollar.push(PathBuf::from(String::from_utf16_lossy(&tampon[..yazilan])));
+                }
+            }
         }
         ReleaseStgMedium(&mut m);
     }
@@ -174,7 +179,10 @@ impl IDropTarget_Impl for Hedef_Impl {
     fn DragEnter(&self, veri: Ref<'_, IDataObject>, _tus: MODIFIERKEYS_FLAGS, _nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
         // gercekten dosya yolu var mi: sadece bicim adina bakmak tarayici/uygulama metinlerinde yanilir
         let var = veri.as_ref().is_some_and(|v| dosya_var_mi(v) && (!yollari_oku(v).is_empty() || !yollari_kabuktan(v).is_empty()));
-        unsafe { *etki = if var { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
+        self.kabul.store(var, std::sync::atomic::Ordering::Relaxed);
+        if !etki.is_null() {
+            unsafe { *etki = if var { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
+        }
         if var {
             self.haber(1);
         }
@@ -182,25 +190,33 @@ impl IDropTarget_Impl for Hedef_Impl {
     }
 
     fn DragOver(&self, _tus: MODIFIERKEYS_FLAGS, _nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
-        unsafe {
-            if *etki != DROPEFFECT_NONE {
-                *etki = DROPEFFECT_COPY;
+        if !etki.is_null() {
+            unsafe {
+                *etki = if self.kabul.load(std::sync::atomic::Ordering::Relaxed) && (*etki & DROPEFFECT_COPY) != DROPEFFECT_NONE {
+                    DROPEFFECT_COPY
+                } else {
+                    DROPEFFECT_NONE
+                };
             }
         }
         Ok(())
     }
 
     fn DragLeave(&self) -> Result<()> {
+        self.kabul.store(false, std::sync::atomic::Ordering::Relaxed);
         self.haber(3);
         Ok(())
     }
 
     fn Drop(&self, veri: Ref<'_, IDataObject>, _tus: MODIFIERKEYS_FLAGS, _nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
+        self.kabul.store(false, std::sync::atomic::Ordering::Relaxed);
         let mut yollar = veri.as_ref().map(yollari_oku).unwrap_or_default();
         if yollar.is_empty() {
             yollar = veri.as_ref().map(yollari_kabuktan).unwrap_or_default();
         }
-        unsafe { *etki = if yollar.is_empty() { DROPEFFECT_NONE } else { DROPEFFECT_COPY } };
+        if !etki.is_null() {
+            unsafe { *etki = if yollar.is_empty() { DROPEFFECT_NONE } else { DROPEFFECT_COPY } };
+        }
         if !yollar.is_empty() {
             GELEN.with(|g| g.borrow_mut().extend(yollar));
             self.haber(2);
@@ -215,7 +231,7 @@ impl IDropTarget_Impl for Hedef_Impl {
 pub fn hedef_kur(hwnd: HWND) {
     unsafe {
         let _ = OleInitialize(None);
-        let hedef: IDropTarget = Hedef { pencere: hwnd.0 as isize }.into();
+        let hedef: IDropTarget = Hedef { pencere: hwnd.0 as isize, kabul: std::sync::atomic::AtomicBool::new(false) }.into();
         if let Err(e) = RegisterDragDrop(hwnd, &hedef) {
             gunluk(&format!("dosya rafi birakma hedefi kurulamadi: {e}"));
         }

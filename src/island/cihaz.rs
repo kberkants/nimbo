@@ -100,13 +100,15 @@ impl Ada {
         unsafe {
             let n = self.cihazlar.len();
             let baslik = if n == 0 { crate::i18n::m("Bağlı cihaz yok").to_string() } else { format!("{} · {n}", crate::i18n::m("Bağlı cihazlar")) };
-            self.yazi(rt, f, &baslik, &self.b.minik, dikdortgen(cx, y0 - 2.0, 300.0, 22.0), IKINCIL, a);
-            let tr = dikdortgen(cx + cg - 104.0, y0 - 2.0, 104.0, 24.0);
+            let etiket = if taraniyor { crate::i18n::m("Taranıyor…") } else { crate::i18n::m("Cihaz tara") };
+            let yg = self.olc(etiket, &self.b.minik).clamp(68.0, 150.0);
+            let bg = yg + 34.0;
+            self.yazi(rt, f, &baslik, &self.b.minik, dikdortgen(cx, y0 - 2.0, (cg - bg - 8.0).max(120.0), 22.0), IKINCIL, a);
+            let tr = dikdortgen(cx + cg - bg, y0 - 2.0, bg, 24.0);
             let ust = self.ustunde(&tr);
             self.kutu(rt, f, tr, 8.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
             self.simge(rt, f, S_SIFIRLA, &self.b.dugme, dikdortgen(tr.left + 2.0, tr.top, 26.0, 24.0), if ust || taraniyor { BEYAZ } else { IKINCIL }, a);
-            let etiket = if taraniyor { crate::i18n::m("Taranıyor…") } else { crate::i18n::m("Cihaz tara") };
-            self.yazi(rt, f, etiket, &self.b.minik, dikdortgen(tr.left + 28.0, tr.top, 76.0, 24.0), if ust || taraniyor { BEYAZ } else { IKINCIL }, a);
+            self.yazi(rt, f, etiket, &self.b.minik, dikdortgen(tr.left + 28.0, tr.top, yg + 4.0, 24.0), if ust || taraniyor { BEYAZ } else { IKINCIL }, a);
             self.bolgeler.push((tr, Eylem::PilTara));
         }
         if self.cihazlar.is_empty() {

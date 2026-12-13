@@ -36,6 +36,16 @@ pub static DURUM: Mutex<Durum> = Mutex::new(Durum { kamera: Vec::new(), mikrofon
 pub static KONUSUYOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Mikrofon isigi ayari acik mi (kapaliyken ses seviyesi olculmez)
 pub static MIK_ACIK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static KONUSMA_ISCI: Mutex<Option<std::thread::Thread>> = Mutex::new(None);
+/// Sadece deneme derlemesinde: kamera/mikrofon isiklarini canli onizlemek icin (0=normal, 1=kam, 2=mik, 3=ikisi)
+#[cfg(feature = "deneme")]
+pub static DENEME_MOD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn konusma_uyandir() {
+    if let Some(t) = kilit(&KONUSMA_ISCI).as_ref() {
+        t.unpark();
+    }
+}
 
 /// Varsayilan mikrofonun anlik ses seviyesine bakar (sadece okur). Konusma baslayinca/bitince `haber` cagrilir.
 fn konusma_izle(haber: fn()) {
@@ -44,24 +54,30 @@ fn konusma_izle(haber: fn()) {
     use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
     use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole};
     use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
-    std::thread::Builder::new()
+    let tutamac = std::thread::Builder::new()
         .name("konusma".into())
         .stack_size(128 * 1024)
         .spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let mut sayac: Option<IAudioMeterInformation> = None;
-            let mut son_ses = Instant::now() - Duration::from_secs(10);
+            let mut son_ses: Option<Instant> = None;
             let mut son_acik = Instant::now();
             loop {
+                #[cfg(feature = "deneme")]
+                if DENEME_MOD.load(Ordering::Relaxed) & 2 != 0 {
+                    KONUSUYOR.store(true, Ordering::Relaxed);
+                    std::thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
                 // program bazli degil: varsayilan mikrofonda ses varsa yanar
-                // mikrofonu kullanan program yoksa saniyede bir bakmak yeter (bos yere 10 kez uyanmasin)
+                // mikrofonu kullanan program yoksa tamamen uyu; gizlilik ya da ayar acilinca uyanir
                 let kullaniliyor = MIK_ACIK.load(Ordering::Relaxed) && !kilit(&DURUM).mikrofon.is_empty();
                 if !kullaniliyor {
                     sayac = None;
                     if KONUSUYOR.swap(false, Ordering::Relaxed) {
                         haber();
                     }
-                    std::thread::sleep(Duration::from_millis(1000));
+                    std::thread::park();
                     continue;
                 }
                 {
@@ -74,19 +90,23 @@ fn konusma_izle(haber: fn()) {
                             .and_then(|d| d.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None).ok());
                     }
                     match sayac.as_ref().map(|s| s.GetPeakValue()) {
-                        Some(Ok(p)) if p > 0.04 => son_ses = Instant::now(),
+                        Some(Ok(p)) if p > 0.04 => son_ses = Some(Instant::now()),
                         Some(Err(_)) => sayac = None, // cihaz degisti/gecersiz: sonraki turda yeniden bul
                         _ => {}
                     }
-                    std::thread::sleep(Duration::from_millis(100));
+                    let aktif = son_ses.is_some_and(|t| t.elapsed() < Duration::from_millis(900));
+                    std::thread::sleep(Duration::from_millis(if aktif { 100 } else { 250 }));
                 }
-                let simdi = kullaniliyor && son_ses.elapsed() < Duration::from_millis(900);
+                let simdi = kullaniliyor && son_ses.is_some_and(|t| t.elapsed() < Duration::from_millis(900));
                 if KONUSUYOR.swap(simdi, Ordering::Relaxed) != simdi {
                     haber();
                 }
             }
         })
         .ok();
+    if let Some(t) = tutamac {
+        *kilit(&KONUSMA_ISCI) = Some(t.thread().clone());
+    }
 }
 
 pub fn baslat(haber: fn()) {
@@ -98,8 +118,20 @@ pub fn baslat(haber: fn()) {
             let mut kok = HKEY::default();
             let acik = RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(KOK), None, KEY_NOTIFY | KEY_READ, &mut kok).is_ok();
             let olay = CreateEventW(None, false, false, None).ok();
+            let mut kurulu = false;
             loop {
+                #[cfg(feature = "deneme")]
+                if DENEME_MOD.load(std::sync::atomic::Ordering::Relaxed) != 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    continue;
+                }
+                if acik && !kurulu {
+                    if let Some(o) = olay {
+                        kurulu = RegNotifyChangeKeyValue(kok, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, Some(o), true).is_ok();
+                    }
+                }
                 let yeni = Durum { kamera: tara("webcam"), mikrofon: tara("microphone") };
+                let mikrofon_var = !yeni.mikrofon.is_empty();
                 let degisti = {
                     let mut d = kilit(&DURUM);
                     if *d != yeni {
@@ -109,14 +141,17 @@ pub fn baslat(haber: fn()) {
                         false
                     }
                 };
+                if mikrofon_var {
+                    konusma_uyandir();
+                }
                 if degisti {
                     haber();
                 }
                 match (acik, olay) {
                     (true, Some(o)) => {
-                        let _ = RegNotifyChangeKeyValue(kok, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, Some(o), true);
                         // degisiklikler arka arkaya gelir: kisa bekleyip toplu bak
-                        if WaitForSingleObject(o, 10_000) == WAIT_OBJECT_0 {
+                        if WaitForSingleObject(o, 60_000) == WAIT_OBJECT_0 {
+                            kurulu = false;
                             std::thread::sleep(std::time::Duration::from_millis(300));
                         }
                     }

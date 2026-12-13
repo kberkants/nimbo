@@ -114,7 +114,7 @@ impl Ada {
             self.simge(rt, f, '\u{E72C}', &self.b.dugme, yr, if yust { BEYAZ } else { IKINCIL }, a);
             self.bolgeler.push((yr, Eylem::HavaYenile));
             let (gs, gr) = Self::gok_simge(weather::gok(hv.kod, hv.gunduz));
-            let derece = format!("{}°", d(hv.sicaklik).round());
+            let derece = format!("{}°", d(hv.sicaklik).round() as i32);
             self.yazi(rt, f, &derece, &self.b.sicaklik, dikdortgen(cx, y0 + 22.0, 120.0, 56.0), BEYAZ, a);
             let dg = self.olc(&derece, &self.b.sicaklik);
             // birim harfi: tiklayinca C / F degisir
@@ -127,7 +127,7 @@ impl Ada {
             let ruzgar = if mph { hv.ruzgar * 0.621_371 } else { hv.ruzgar };
             let ayrinti = crate::i18n::f(
                 if mph { "Hissedilen {h}° · Nem {n} · Rüzgâr {r} mph" } else { "Hissedilen {h}° · Nem {n} · Rüzgâr {r} km/sa" },
-                &[("h", &d(hv.hissedilen).round().to_string()), ("n", &crate::i18n::yuzde(hv.nem.round())), ("r", &ruzgar.round().to_string())],
+                &[("h", &(d(hv.hissedilen).round() as i32).to_string()), ("n", &crate::i18n::yuzde(hv.nem.round())), ("r", &(ruzgar.round() as i32).to_string())],
             );
             // tiklayinca km/sa / mph degisir
             let ar = dikdortgen(cx, y0 + 100.0, 250.0, 22.0);
@@ -187,9 +187,9 @@ impl Ada {
                     self.yazi(rt, f, ust, &self.b.merkez, dikdortgen(x, y0 + 26.0, kg, 18.0), IKINCIL, a);
                     let (gs, gr) = Self::gok_simge(weather::gok(*kod, *gunduz));
                     self.simge(rt, f, gs, &self.b.simge_buyuk, dikdortgen(x, y0 + 48.0, kg, 36.0), gr, a);
-                    self.yazi(rt, f, &format!("{}°", d(*d1).round()), &self.b.merkez_kalin, dikdortgen(x, y0 + 88.0, kg, 20.0), BEYAZ, a);
+                    self.yazi(rt, f, &format!("{}°", d(*d1).round() as i32), &self.b.merkez_kalin, dikdortgen(x, y0 + 88.0, kg, 20.0), BEYAZ, a);
                     if let Some(d2) = d2 {
-                        self.yazi(rt, f, &format!("{}°", d(*d2).round()), &self.b.merkez, dikdortgen(x, y0 + 108.0, kg, 18.0), IKINCIL, a);
+                        self.yazi(rt, f, &format!("{}°", d(*d2).round() as i32), &self.b.merkez, dikdortgen(x, y0 + 108.0, kg, 18.0), IKINCIL, a);
                     }
                 }
             }

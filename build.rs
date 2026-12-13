@@ -3,7 +3,8 @@ use std::{env, fs, path::Path};
 
 fn main() {
     let kok = env::var("CARGO_MANIFEST_DIR").unwrap();
-    println!("cargo:rerun-if-changed=icons");
+    println!("cargo:rerun-if-changed=icons/nimbo.rc");
+    println!("cargo:rerun-if-changed=icons/nimbo.ico");
     simge_gom(&kok);
 }
 

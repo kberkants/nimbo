@@ -32,7 +32,7 @@ pub struct Resim {
     pub dosya: std::path::PathBuf,
     /// KUCUK_G x KUCUK_Y, BGRA
     pub kucuk: Vec<u8>,
-    hash: u64,
+    pub(crate) hash: u64,
 }
 
 impl Resim {
@@ -108,11 +108,11 @@ impl Pano {
         let Some(metin) = pano_oku(hwnd) else {
             return self.resim_degisti(hwnd);
         };
+        self.son_resim = None;
         if self.son_koydugumuz.take().as_deref() == Some(metin.as_str()) {
             return false;
         }
-        self.ekle(metin);
-        true
+        self.ekle(metin)
     }
 
     /// Deneme kapisi: panoya dokunmadan listeye yazi ekle.
@@ -121,15 +121,15 @@ impl Pano {
         self.ekle(metin.to_string());
     }
 
-    fn ekle(&mut self, metin: String) {
+    fn ekle(&mut self, metin: String) -> bool {
         if metin.trim().is_empty() || metin.len() > EN_UZUN {
-            return;
+            return false;
         }
         // sabitlenmis bir yazi tekrar kopyalandiysa yerinde kalir
         if let Some(i) = self.ogeler.iter().position(|o| o.resim.is_none() && o.metin == metin) {
             if self.ogeler[i].sabit {
                 self.ogeler[i].zaman = Instant::now();
-                return;
+                return true;
             }
             self.ogeler.remove(i);
         }
@@ -145,10 +145,12 @@ impl Pano {
             say += 1;
             say <= EN_FAZLA
         });
+        true
     }
 
     /// Panoda yazi yok: resim varsa listeye ekle.
     fn resim_degisti(&mut self, hwnd: HWND) -> bool {
+        self.son_koydugumuz = None;
         if self.resim_siniri == 0 {
             return false;
         }
@@ -195,6 +197,15 @@ impl Pano {
             say <= sinir
         });
         true
+    }
+
+    /// Verilen metni panoya yazar (notlar vb. disaridan kopyalama icin).
+    pub fn metin_kopyala(&mut self, hwnd: HWND, metin: &str) -> bool {
+        if pano_yaz(hwnd, metin) {
+            self.son_koydugumuz = Some(metin.to_string());
+            return true;
+        }
+        false
     }
 
     /// Tiklanan ogeyi tekrar panoya koyar; liste oldugu gibi kalir (oge yerinden oynamaz).

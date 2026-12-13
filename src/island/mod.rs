@@ -18,6 +18,7 @@ mod renk;
 mod saat;
 
 use anim::{ANIM_SURUYOR, anim_kare_baslat, anim_kare_durdur};
+use ciz::en_az_hedef;
 use renk::{hsv_rgb, renk_yuk, rgb_hsv};
 
 use crate::settings::{Ayarlar, gunluk};
@@ -45,12 +46,13 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1SolidColorBrush, ID2D1StrokeStyle, ID2D1BitmapBrush, ID2D1LinearGradientBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
-    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TRIMMING,
-    DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
-    IDWriteTextFormat,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_ALIGNMENT, DWRITE_TEXT_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+    DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_WORD_WRAPPING_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, IDWriteTypography,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -81,6 +83,7 @@ pub const ZAMAN_CANLI: usize = 5;
 pub const ZAMAN_OSD: usize = 6;
 /// Tiklama gecirirken fareyi yoklama (ana dosyadaki 7 kilit zamanlayicisi)
 pub const ZAMAN_GECIS: usize = 8;
+pub const ZAMAN_IPUCU: usize = 9;
 
 const BILDIRIM_SURE: Duration = Duration::from_secs(4);
 
@@ -119,6 +122,7 @@ const S_PANO: char = '\u{F0E3}';
 const S_RAF: char = '\u{ED25}';
 const S_DOSYA: char = '\u{E8A5}';
 const S_SAAT: char = '\u{E823}';
+const S_NOT: char = '\u{E70B}';
 const S_KRONO: char = '\u{E916}';
 const S_BULUT: char = '\u{E753}';
 const S_GUNES: char = '\u{E706}';
@@ -172,6 +176,7 @@ pub enum Sekme {
     Pil,
     Pano,
     Raf,
+    Notlar,
     Saat,
     Hava,
     Sistem,
@@ -179,8 +184,18 @@ pub enum Sekme {
 }
 
 impl Sekme {
-    pub const HEPSI: [Sekme; 9] =
-        [Sekme::Muzik, Sekme::Ses, Sekme::Parlaklik, Sekme::Pil, Sekme::Pano, Sekme::Raf, Sekme::Saat, Sekme::Hava, Sekme::Sistem];
+    pub const HEPSI: [Sekme; 10] = [
+        Sekme::Muzik,
+        Sekme::Ses,
+        Sekme::Parlaklik,
+        Sekme::Pil,
+        Sekme::Pano,
+        Sekme::Raf,
+        Sekme::Notlar,
+        Sekme::Saat,
+        Sekme::Hava,
+        Sekme::Sistem,
+    ];
     pub fn kimlik(self) -> &'static str {
         match self {
             Sekme::Muzik => "muzik",
@@ -188,24 +203,29 @@ impl Sekme {
             Sekme::Pil => "pil",
             Sekme::Pano => "pano",
             Sekme::Raf => "raf",
+            Sekme::Notlar => "notlar",
             Sekme::Saat => "saat",
             Sekme::Hava => "hava",
             Sekme::Sistem => "sistem",
             Sekme::Parlaklik => "parlaklik",
         }
     }
-    pub fn ad(self) -> &'static str {
-        crate::i18n::m(match self {
+    pub fn ad_anahtar(self) -> &'static str {
+        match self {
             Sekme::Muzik => "Müzik",
             Sekme::Ses => "Ses",
             Sekme::Pil => "Piller",
             Sekme::Pano => "Pano",
             Sekme::Raf => "Dosya rafı",
+            Sekme::Notlar => "Notlar",
             Sekme::Saat => "Saat ve zamanlayıcı",
             Sekme::Hava => "Hava durumu",
             Sekme::Sistem => "Sistem",
             Sekme::Parlaklik => "Parlaklık",
-        })
+        }
+    }
+    pub fn ad(self) -> &'static str {
+        crate::i18n::m(self.ad_anahtar())
     }
     fn simge(self) -> char {
         match self {
@@ -214,6 +234,7 @@ impl Sekme {
             Sekme::Pil => S_PIL_DOLU,
             Sekme::Pano => S_PANO,
             Sekme::Raf => S_RAF,
+            Sekme::Notlar => S_NOT,
             Sekme::Saat => S_SAAT,
             Sekme::Hava => S_BULUT,
             Sekme::Sistem => S_ISLEMCI,
@@ -280,6 +301,7 @@ enum Eylem {
     PanoSifirla,
     PanoAraAc,
     PanoAraKapat,
+    PanoFiltre(u8),
     /// Zamanlayicinin kurulan suresini degistir (saniye)
     ZamanAyar(i32),
     Pomodoro,
@@ -334,9 +356,16 @@ enum Eylem {
     /// Muzik kaynagi: bir onceki / sonraki, ya da dogrudan bu sira
     KaynakYon(i32),
     KaynakSec(usize),
+    /// Muzik / dalga yoksayma dugmesi
+    MuzikDisla(usize),
     /// Hava: Windows konumundan yeri bul
     KonumBul,
     HavaYenile,
+    NotEkleAc,
+    NotKopyala(usize),
+    NotSil(usize),
+    HizliWifi,
+    HizliBluetooth,
 }
 
 pub struct Ekran {
@@ -388,8 +417,19 @@ fn icinde(r: &D2D_RECT_F, x: f32, y: f32) -> bool {
     x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
 
-fn utf16(s: &str) -> Vec<u16> {
-    s.encode_utf16().collect()
+fn utf16_ile<R>(s: &str, f: impl FnOnce(&[u16]) -> R) -> R {
+    if s.len() <= 128 {
+        let mut buf = [0u16; 128];
+        let mut n = 0;
+        for c in s.encode_utf16() {
+            buf[n] = c;
+            n += 1;
+        }
+        f(&buf[..n])
+    } else {
+        let v: Vec<u16> = s.encode_utf16().collect();
+        f(&v)
+    }
 }
 
 fn dk_sn(ms: u64) -> String {
@@ -428,6 +468,7 @@ struct Bicimler {
     buyuk_orta: IDWriteTextFormat,
     orta_merkez: IDWriteTextFormat,
     minik_merkez: IDWriteTextFormat,
+    minik_sar: IDWriteTextFormat,
     dev_sol: IDWriteTextFormat,
     /// Pano onizlemesi: satir saran, ustten hizali
     onizleme: IDWriteTextFormat,
@@ -439,6 +480,7 @@ pub struct Ada {
     dw: IDWriteFactory,
     rt: Option<ID2D1DCRenderTarget>,
     firca: Option<ID2D1SolidColorBrush>,
+    tnum: Option<IDWriteTypography>,
     b: Bicimler,
 
     dc: HDC,
@@ -455,6 +497,7 @@ pub struct Ada {
     hedef: (f32, f32),
     gorunum: Gorunum,
     anim: bool,
+    anim_acik: bool,
     /// animasyonun basladigi boy, hedef ve an (sureye bagli yumusak gecis)
     anim_bas: ((f32, f32), (f32, f32), Instant),
     gorunur: bool,
@@ -477,6 +520,9 @@ pub struct Ada {
     bildirim_bitis: Option<Instant>,
     bolgeler: Vec<(D2D_RECT_F, Eylem)>,
     sekme_kutulari: Vec<(D2D_RECT_F, Sekme)>,
+    ipuclari: Vec<(D2D_RECT_F, &'static str)>,
+    ipucu_hedef: Option<(&'static str, D2D_RECT_F)>,
+    ipucu_acik: bool,
     /// Bir sekmeye tiklandi: ada kapanana kadar fareyle uzerinden gecmek sekme degistirmez
     sekme_kilit: bool,
     /// Muzik kaynagi kaydirma: (basilan x, simdiki kayma)
@@ -484,6 +530,7 @@ pub struct Ada {
     /// Birakinca yerine oturma: (baslangic, baslangic kaymasi)
     kaynak_gecis: Option<(Instant, f32)>,
     kaynaklar: Vec<media::Kaynak>,
+    muzik_uyg_liste: Vec<String>,
     pub oyunda: bool,
     oyun_basladi: Option<Instant>,
 
@@ -505,8 +552,13 @@ pub struct Ada {
     pub raf_cikar: Option<std::path::PathBuf>,
     /// Bir dosya adanin ustunde (birakilmayi bekliyor)
     raf_ustunde: bool,
+    notlar: crate::notes::Notlar,
+    not_yaz: Option<String>,
+    sekme_gecis: Option<(Instant, i8)>,
+    buyutulmus: bool,
     /// Panoda arama: yazilan suzgec
     pano_ara: Option<String>,
+    pano_filtre: u8,
     /// Sabitlenmis ogeyi surukleyerek siralama: (oge, basilan y, tasindi mi)
     pano_surukle: Option<(usize, f32, bool)>,
     /// Cop kutusuna bir kez basildi: ikinci basista hepsi silinir
@@ -547,8 +599,9 @@ pub struct Ada {
     /// Cizim onbellekleri (cizim yuzeyi yenilenince bosaltilir)
     kapak_firca: Option<ID2D1BitmapBrush>,
     pano_bmp: std::collections::HashMap<u64, ID2D1Bitmap>,
-    /// Olculen yazi genislikleri (metin, bicim) -> dp; her karede yeniden olculmesin
-    olc_onb: std::cell::RefCell<std::collections::HashMap<(String, usize), f32>>,
+    /// Olculen yazi genislikleri (bicim -> (metin -> dp)); her karede yeniden olculmesin
+    olc_onb: std::cell::RefCell<std::collections::HashMap<usize, std::collections::HashMap<String, f32>>>,
+    ekran_ust_onb: Option<(i32, Instant)>,
     gecis_onb: std::cell::RefCell<Vec<(Vec<u32>, ID2D1LinearGradientBrush)>>,
     /// Dosya rafindaki dosyalarin boyut yazisi (her cizimde diske sormamak icin)
     raf_boyut: std::collections::HashMap<std::path::PathBuf, String>,
@@ -600,10 +653,8 @@ pub struct Ada {
 }
 
 impl Ada {
-    pub fn yeni(hwnd: HWND, ayar: &Ayarlar) -> windows::core::Result<Ada> {
+    fn bicimler_olustur(dw: &IDWriteFactory, logla: bool) -> windows::core::Result<Bicimler> {
         unsafe {
-            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             // Simgeler Windows 11'in Segoe Fluent Icons yazi tipinde; Windows 10'da o yoksa ayni kodlari
             // tasiyan Segoe MDL2 Assets kullanilir (kutucuk gorunmesin)
             let fluent_var = {
@@ -615,13 +666,11 @@ impl Ada {
                     && !(cfg!(feature = "deneme") && std::env::var_os("NIMBO_MDL2").is_some())
             };
             let simge_aile = if fluent_var { w!("Segoe Fluent Icons") } else { w!("Segoe MDL2 Assets") };
-            if !fluent_var {
+            if logla && !fluent_var {
                 gunluk("Segoe Fluent Icons yok: simgeler Segoe MDL2 Assets ile ciziliyor");
             }
-            let bicim = |simge: bool,
-                         kalinlik: DWRITE_FONT_WEIGHT,
-                         boyut: f32,
-                         hiza: DWRITE_TEXT_ALIGNMENT|
+            let dil = &crate::i18n::DILLER[crate::i18n::su_an()].0;
+            let bicim = |simge: bool, kalinlik: DWRITE_FONT_WEIGHT, boyut: f32, hiza: DWRITE_TEXT_ALIGNMENT|
              -> windows::core::Result<IDWriteTextFormat> {
                 let aile = if simge { simge_aile } else { w!("Segoe UI") };
                 let f = dw.CreateTextFormat(
@@ -631,11 +680,14 @@ impl Ada {
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
                     boyut,
-                    &windows::core::HSTRING::from(crate::i18n::DILLER[crate::i18n::su_an()].0),
+                    &windows::core::HSTRING::from(*dil),
                 )?;
                 f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                 f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
                 f.SetTextAlignment(hiza)?;
+                if !simge && *dil == "ar" {
+                    let _ = f.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+                }
                 let isaret = dw.CreateEllipsisTrimmingSign(&f)?;
                 let kirp = DWRITE_TRIMMING {
                     granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
@@ -647,7 +699,7 @@ impl Ada {
             };
             let (n, k) = (DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD);
             let (sol, sag, orta) = (DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_ALIGNMENT_CENTER);
-            let b = Bicimler {
+            Ok(Bicimler {
                 baslik: bicim(false, k, 13.0, sol)?,
                 kucuk: bicim(false, n, 12.0, sol)?,
                 sag: bicim(false, k, 12.0, sag)?,
@@ -665,6 +717,11 @@ impl Ada {
                 buyuk_orta: bicim(false, k, 17.0, orta)?,
                 orta_merkez: bicim(false, n, 13.0, orta)?,
                 minik_merkez: bicim(false, n, 11.0, orta)?,
+                minik_sar: {
+                    let f = bicim(false, n, 11.0, orta)?;
+                    f.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+                    f
+                },
                 dev_sol: bicim(false, k, 27.0, sol)?,
                 onizleme: {
                     let f = bicim(false, n, 12.0, sol)?;
@@ -672,13 +729,37 @@ impl Ada {
                     f.SetParagraphAlignment(windows::Win32::Graphics::DirectWrite::DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
                     f
                 },
-            };
+            })
+        }
+    }
+
+    pub fn dil_yenile(&mut self) {
+        if let Ok(b) = Self::bicimler_olustur(&self.dw, false) {
+            self.b = b;
+            self.olc_onb.borrow_mut().clear();
+        }
+    }
+
+    pub fn yeni(hwnd: HWND, ayar: &Ayarlar) -> windows::core::Result<Ada> {
+        unsafe {
+            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let tnum = dw.CreateTypography().ok().and_then(|t| {
+                t.AddFontFeature(DWRITE_FONT_FEATURE {
+                    nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+                    parameter: 1,
+                })
+                .ok()
+                .map(|()| t)
+            });
+            let b = Self::bicimler_olustur(&dw, true)?;
             let mut ada = Ada {
                 hwnd,
                 d2d,
                 dw,
                 rt: None,
                 firca: None,
+                tnum,
                 b,
                 dc: HDC::default(),
                 bmp: HBITMAP::default(),
@@ -692,6 +773,7 @@ impl Ada {
                 hedef: (0.0, 0.0),
                 gorunum: Gorunum::Gizli,
                 anim: false,
+                anim_acik: sistem_anim_acik(),
                 anim_bas: ((0.0, 0.0), (0.0, 0.0), Instant::now()),
                 gorunur: false,
                 canli_aralik: 0,
@@ -707,10 +789,14 @@ impl Ada {
                 bildirim_bitis: None,
                 bolgeler: Vec::new(),
                 sekme_kutulari: Vec::new(),
+                ipuclari: Vec::new(),
+                ipucu_hedef: None,
+                ipucu_acik: false,
                 sekme_kilit: false,
                 kaynak_kay: None,
                 kaynak_gecis: None,
                 kaynaklar: Vec::new(),
+                muzik_uyg_liste: Vec::new(),
                 oyunda: false,
                 oyun_basladi: None,
                 sekme: Sekme::Muzik,
@@ -732,7 +818,12 @@ impl Ada {
                 raf_tut: None,
                 raf_cikar: None,
                 raf_ustunde: false,
+                notlar: crate::notes::Notlar::ac(),
+                not_yaz: None,
+                sekme_gecis: None,
+                buyutulmus: false,
                 pano_ara: None,
+                pano_filtre: 0,
                 pano_surukle: None,
                 pano_sil_onay: None,
                 parlak: Vec::new(),
@@ -756,6 +847,7 @@ impl Ada {
                 kapak_firca: None,
                 pano_bmp: Default::default(),
                 olc_onb: Default::default(),
+                ekran_ust_onb: None,
                 gecis_onb: Default::default(),
                 raf_boyut: Default::default(),
                 kayan_metin: String::new(),
@@ -798,6 +890,31 @@ impl Ada {
         }
     }
 
+    pub(super) fn ipucu_ekle(&mut self, r: D2D_RECT_F, anahtar: &'static str) {
+        self.ipuclari.push((r, anahtar));
+    }
+
+    pub(super) fn ipucu_temizle(&mut self) {
+        if self.ipucu_hedef.take().is_some() || self.ipucu_acik {
+            self.ipucu_acik = false;
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), ZAMAN_IPUCU);
+            }
+        }
+    }
+
+    pub fn ipucu_zamani(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), ZAMAN_IPUCU);
+        }
+        if self.gorunum == Gorunum::Acik && self.fare_ustunde && self.ipucu_hedef.is_some() {
+            self.ipucu_acik = true;
+            if !self.anim {
+                self.ciz();
+            }
+        }
+    }
+
     /// Ayarlardan cizimi etkileyenleri al.
     pub fn ayar_uygula(&mut self, ayar: &Ayarlar) {
         self.gorunus = Gorunus {
@@ -810,6 +927,7 @@ impl Ada {
             boyut: ayar.ada_boyut.clamp(75, 150),
         };
         self.tema_acik = ayar.tema_izle && crate::settings::windows_acik_tema();
+        self.anim_acik = sistem_anim_acik();
         if self.tema_acik {
             // Windows acik temadayken: acik zemin, koyu yazi (kayitli renkler degismez)
             self.gorunus.zemin_renk = 0xf2f2f5;
@@ -828,6 +946,7 @@ impl Ada {
         }
         self.hava_sehir = ayar.hava_konum.as_ref().map(|k| k.ad.clone());
         self.hava_aralik = ayar.hava_aralik;
+        self.hedef_sec(self.hedef_renk);
     }
 
     // ---------------- yerlesim ----------------
@@ -842,6 +961,7 @@ impl Ada {
             .or_else(|| liste.iter().find(|e| e.ana))
             .or(liste.first());
         let Some(e) = ekran else { return };
+        self.ekran_ust_onb = Some((e.alan.top, Instant::now()));
         let mut dx = 96u32;
         let mut dy = 96u32;
         unsafe {
@@ -849,7 +969,7 @@ impl Ada {
         }
         let dpi_olcek = dx as f32 / 96.0;
         // 2K (1440) ekranda eski boyut; baska cozunurlukte ayni oranla kucuk/buyuk (1080p: 0.75x).
-        let ek = ((e.alan.bottom - e.alan.top) as f32 / dpi_olcek / 1440.0).clamp(0.6, 1.6) * (ayar.ada_boyut.clamp(75, 150) as f32 / 100.0);
+        let ek = ((e.alan.bottom - e.alan.top) as f32 / dpi_olcek / 1440.0).clamp(0.85, 1.6) * (ayar.ada_boyut.clamp(75, 150) as f32 / 100.0);
         let olcek = dpi_olcek * ek;
         let pg = (PEN_G * olcek).ceil() as i32;
         let py = (PEN_Y * olcek).ceil() as i32;
@@ -866,7 +986,9 @@ impl Ada {
             // serbest yer: ekranin disina tasmasin, acilinca da sigsin
             Some((fx, fy)) => {
                 let pay = ((PEN_G - ACIK_G) / 2.0 * olcek) as i32;
-                let x = (e.alan.left + (fx * genislik as f32) as i32 - pg / 2).clamp(e.alan.left - pay, e.alan.right - pg + pay);
+                let x_min = e.alan.left - pay;
+                let x_max = (e.alan.right - pg + pay).max(x_min);
+                let x = (e.alan.left + (fx * genislik as f32) as i32 - pg / 2).clamp(x_min, x_max);
                 let y = (e.alan.top + (fy * yukseklik as f32) as i32).clamp(e.alan.top, (e.alan.bottom - ((ACIK_Y + 12.0) * olcek) as i32).max(e.alan.top));
                 POINT { x, y }
             }
@@ -972,6 +1094,27 @@ impl Drop for Ada {
 
 /// Bostaki maskotun boyu (dp); resmin en/boy orani 204:148.
 const MASKOT_BOY: (f32, f32) = (41.0, 30.0);
+
+/// Windows "Animasyonları kapat" ayarina gore arayuz animasyonlari acik mi?
+fn sistem_anim_acik() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut acik: i32 = 1;
+    unsafe {
+        if SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&mut acik as *mut i32 as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+        {
+            return acik != 0;
+        }
+    }
+    true
+}
 
 /// Farenin ekrandaki yeri (piksel).
 fn imlec() -> POINT {

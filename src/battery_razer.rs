@@ -111,18 +111,21 @@ fn sor(dev: &HidDevice, islem: u8, komut: u8) -> Option<Cevap> {
     dev.send_feature_report(&cerceve(islem, komut)).ok()?;
     // kablosuz alicinin fareye iletip cevap almasi ~150 ms
     sleep(Duration::from_millis(165));
+    let mut uyuyor_goruldu = false;
     for _ in 0..3 {
         let mut r = [0u8; 91];
         let n = dev.get_feature_report(&mut r).ok()?;
         match coz(&r[..n], komut) {
             // mesgul ya da baska bir sorunun cevabi: soruyu yeniden gondermeden biraz sonra tekrar oku
             None => {}
-            Some(Cevap::Uyuyor) if r[1] == 0x01 => {}
+            Some(Cevap::Uyuyor) if r[1] == 0x01 => {
+                uyuyor_goruldu = true;
+            }
             Some(c) => return Some(c),
         }
         sleep(Duration::from_millis(50));
     }
-    Some(Cevap::Uyuyor)
+    if uyuyor_goruldu { Some(Cevap::Uyuyor) } else { None }
 }
 
 /// Cevap ancak sinif (0x07) ve komut sorulanla ayniysa kabul edilir (openrazer de boyle eslestiriyor).

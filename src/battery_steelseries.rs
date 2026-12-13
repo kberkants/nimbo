@@ -88,7 +88,11 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         if biten.contains(&pid) {
             continue;
         }
+        let anahtar = format!("ss:{pid:04x}");
         let bilinen = BILINEN.iter().find(|x| x.0 == pid);
+        if bilinen.is_none() && battery_hid::pilsiz_mi(&anahtar) {
+            continue;
+        }
         // listede olmayan yeni Nova kulakliklar da ayni sayfayi kullaniyor
         // (yalnizca adi Arctis/Nova olan, baska urune bu soru gonderilmez)
         let yol = match bilinen {
@@ -105,10 +109,19 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
             continue;
         }
         let Ok(dev) = d.open_device(api) else { continue };
-        let Some(durum) = oku(&dev, yol) else { continue }; // baska koleksiyon denenir
+        let Some(durum) = oku(&dev, yol) else {
+            if bilinen.is_none() {
+                battery_hid::basarisiz(&anahtar);
+            }
+            continue; // baska koleksiyon denenir
+        };
         // listede olmayan cihaz (kablolu Arctis gibi) sadece gercek okuma verirse gosterilir
         if bilinen.is_none() && !matches!(durum, Durum::Okundu(_)) {
+            battery_hid::basarisiz(&anahtar);
             continue;
+        }
+        if bilinen.is_none() {
+            battery_hid::basarili(&anahtar);
         }
         biten.push(pid);
         let ad = match bilinen {
@@ -211,15 +224,24 @@ fn fare_coz(r: &[u8], komut: u8) -> Option<Durum> {
     Some(okundu((kademe - 1) * 5, b & 0x80 != 0))
 }
 
-/// [seviye, ?, sarj]
+/// Rival 3 / Rival 650: [AA, 01, seviye, (sarj)] veya eski [seviye, ?, sarj]; basta rapor no 0 olabilir.
 fn rival_coz(r: &[u8]) -> Option<Durum> {
-    if r.len() < 3 || r[0] > 100 {
-        return None;
+    let g = if r.first() == Some(&0x00) { &r[1..] } else { r };
+    if g.len() >= 3 && g[0] == 0xAA && g[1] == 0x01 {
+        let seviye = g[2];
+        if seviye == 0 {
+            return Some(Durum::Sessiz);
+        }
+        let sarj = g.get(3).copied().unwrap_or(0) != 0;
+        return Some(okundu(seviye.min(100), sarj));
     }
-    if r[0] == 0 && r[2] == 0 {
-        return Some(Durum::Sessiz);
+    if g.len() >= 3 && g[0] <= 100 {
+        if g[0] == 0 && g[2] == 0 {
+            return Some(Durum::Sessiz);
+        }
+        return Some(okundu(g[0], g[2] != 0));
     }
-    Some(okundu(r[0], r[2] != 0))
+    None
 }
 
 #[cfg(test)]

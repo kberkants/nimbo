@@ -25,6 +25,8 @@ mod media;
 mod fullscreen;
 mod clipboard;
 mod shelf;
+mod notes;
+mod radio;
 mod battery;
 mod clock;
 mod audio;
@@ -114,6 +116,7 @@ const WM_GIZLILIK: u32 = WM_APP + 8;
 const WM_AG: u32 = WM_APP + 9;
 const WM_PARLAKLIK: u32 = WM_APP + 10;
 const WM_GUNCELLEME: u32 = WM_APP + 11;
+const WM_TELSIZ: u32 = WM_APP + 14;
 const WM_KALDIR: u32 = WM_APP + 30;
 const WM_INPUT: u32 = 0x00FF;
 #[cfg(feature = "deneme")]
@@ -145,6 +148,10 @@ fn haber(mesaj: u32) {
     }
 }
 
+pub fn telsiz_haber() {
+    haber(WM_TELSIZ);
+}
+
 struct Uygulama {
     ayar: Ayarlar,
     ada: Ada,
@@ -171,8 +178,6 @@ fn kilit_izle(hwnd: HWND, acik: bool) {
         if acik {
             // simdiki hali baslangic say: acilir acilmaz bos yere gosterge cikmasin
             KILITLER.with(|c| c.set([(GetKeyState(0x14) & 1 != 0, false), (GetKeyState(0x90) & 1 != 0, false)]));
-            // Ham girdi her uygulamadan gelmiyor (yetki farki); gercek durumu sik sik yokla
-            SetTimer(Some(hwnd), ZAMAN_KILIT, 120, None);
             let klavye = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
             if let Err(e) = RegisterRawInputDevices(&[klavye], std::mem::size_of::<RAWINPUTDEVICE>() as u32) {
                 gunluk(&format!("klavye dinlenemiyor: {e}"));
@@ -230,10 +235,23 @@ impl Uygulama {
     fn ayarlari_uygula(&mut self) {
         battery::SINIR.store(self.ayar.dusuk_sinir, Ordering::Relaxed);
         media::ACIK.store(self.ayar.muzik, Ordering::Relaxed);
+        {
+            let yeni: Vec<String> = self.ayar.muzik_dislanan.iter().map(|s| s.to_lowercase()).collect();
+            let mut d = battery::kilit(&media::DISLANAN);
+            if *d != yeni {
+                *d = yeni;
+                drop(d);
+                media::komut(media::Komut::Yenile);
+            }
+        }
         self.mavi_uygula(true);
         updater::ACIK.store(self.ayar.guncelleme_bildirim, Ordering::Relaxed);
         privacy::MIK_ACIK.store(self.ayar.mik_isigi, Ordering::Relaxed);
+        if self.ayar.mik_isigi {
+            privacy::konusma_uyandir();
+        }
         network::BILDIRIM.store(self.ayar.ag_bildirim, Ordering::Relaxed);
+        network::uyandir();
         self.ada.ayar_uygula(&self.ayar);
         kilit_izle(self.ada.hwnd, self.ayar.kilit_gostergesi);
     }
@@ -393,6 +411,7 @@ impl Uygulama {
                 if a.mavi_oto != 0 {
                     // ekran listesi bos olabilir (sekme hic acilmadiysa): tara, liste gelince filtre uygulanir
                     brightness::tara();
+        radio::yenile(telsiz_haber);
                 }
             }
             // saat araligi: her tikta 30 dakika ileri (gece yarisini asinca basa doner)
@@ -416,6 +435,7 @@ impl Uygulama {
             "kamera_isigi" => a.kamera_isigi = !a.kamera_isigi,
             "mik_isigi" => a.mik_isigi = !a.mik_isigi,
             "pano_resim" => a.pano_resim = !a.pano_resim,
+            "buyutulmus_ince" => a.buyutulmus_ince = !a.buyutulmus_ince,
             "zaman_ses" => {
                 a.zaman_ses = !a.zaman_ses;
                 if a.zaman_ses {
@@ -425,6 +445,10 @@ impl Uygulama {
             _ => {
                 if let Some(s) = id.strip_prefix("mavi_oto:").and_then(|s| s.parse::<u8>().ok()) {
                     a.mavi_oto = s.min(2);
+                    if a.mavi_oto != 0 {
+                        brightness::tara();
+        radio::yenile(telsiz_haber);
+                    }
                 } else if let Some(s) = id.strip_prefix("pano_sure:").and_then(|s| s.parse::<u32>().ok()) {
                     a.pano_sure_dk = s.min(1440);
                     a.pano_sure_acik = s > 0;
@@ -478,6 +502,15 @@ impl Uygulama {
                     a.dusuk_sinir = s;
                 } else if let Some(s) = id.strip_prefix("saydam:").and_then(|s| s.parse::<u8>().ok()) {
                     a.saydamlik = s.clamp(30, 100);
+                } else if let Some(ad) = id.strip_prefix("muzik_disla:") {
+                    let k = ad.trim().to_lowercase();
+                    if !k.is_empty() {
+                        if a.muzik_dislanan.iter().any(|x| x.to_lowercase() == k) {
+                            a.muzik_dislanan.retain(|x| x.to_lowercase() != k);
+                        } else {
+                            a.muzik_dislanan.push(ad.trim().to_string());
+                        }
+                    }
                 } else if let Some(k) = id.strip_prefix("sekme:") {
                     if a.gizli_sekmeler.iter().any(|g| g == k) {
                         a.gizli_sekmeler.retain(|g| g != k);
@@ -508,9 +541,42 @@ impl Uygulama {
                     self.ada.sekme_sec(k);
                     self.ada.ciz();
                     return;
+                } else if let Some(_m) = id.strip_prefix("gizlilik:").filter(|_| cfg!(feature = "deneme")) {
+                    #[cfg(feature = "deneme")]
+                    {
+                        let mod_ = match _m {
+                            "kamera" => 1,
+                            "mik" => 2,
+                            "ikisi" => 3,
+                            _ => 0,
+                        };
+                        privacy::DENEME_MOD.store(mod_, std::sync::atomic::Ordering::Relaxed);
+                        {
+                            let mut d = battery::kilit(&privacy::DURUM);
+                            d.kamera = if mod_ & 1 != 0 {
+                                vec![privacy::Kullanan { anahtar: "camera".into(), ad: "Camera (Test)".into() }]
+                            } else {
+                                Vec::new()
+                            };
+                            d.mikrofon = if mod_ & 2 != 0 {
+                                vec![privacy::Kullanan { anahtar: "mic".into(), ad: "Mic (Test)".into() }]
+                            } else {
+                                Vec::new()
+                            };
+                        }
+                        privacy::KONUSUYOR.store(mod_ & 2 != 0, std::sync::atomic::Ordering::Relaxed);
+                        privacy::konusma_uyandir();
+                        self.ada.gizlilik_degisti(&self.ayar);
+                        self.ada.ciz();
+                    }
+                    return;
+                } else if id == "mavi_tazele" {
+                    self.mavi_uygula(true);
+                    return;
                 } else if let Some(k) = id.strip_prefix("dil:") {
                     a.dil = k.to_string();
                     i18n::ayarla(k);
+                    self.ada.dil_yenile();
                     // menu ve ipuclari yeni dille bastan kurulur (eski simgeler kaldirilir)
                     self.tepsi = tray::Tepsi::yeni(&self.ayar, &island::ekranlar());
                 } else if let Some(e) = id.strip_prefix("ekran:") {
@@ -556,7 +622,13 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             _ => u.ada.raf_birakildi(Vec::new(), &u.ayar),
         }),
         WM_MOUSELEAVE => ile(|u| u.ada.fare_cikti()),
-        0x0215 /* WM_CAPTURECHANGED */ => ile(|u| u.ada.yakalama_gitti(&u.ayar)),
+        0x0215 /* WM_CAPTURECHANGED */ => ile(|u| {
+            u.ada.yakalama_gitti(&u.ayar);
+            if let Some(i) = u.ada.istek.take() {
+                u.menu_secildi(&i);
+                u.ada.ciz();
+            }
+        }),
         WM_LBUTTONDOWN => ile(|u| u.ada.bas(x, y)),
         WM_LBUTTONUP => ile(|u| {
             if !u.ada.birak() {
@@ -648,12 +720,10 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             None
         }
         WM_TIMER if wp.0 == ZAMAN_KILIT => ile(|u| {
-            // hizli yoklama tek seferlik: normal araliga don (oyunda gosterge cikmaz, seyrek yokla)
-            let (acik, hizli, yavas) = KILIT_IZLE.with(|c| c.get());
-            if hizli || u.ada.oyunda != yavas {
-                KILIT_IZLE.with(|c| c.set((acik, false, u.ada.oyunda)));
-                unsafe { SetTimer(Some(hwnd), ZAMAN_KILIT, if u.ada.oyunda { 1000 } else { 120 }, None) };
+            unsafe {
+                let _ = KillTimer(Some(hwnd), ZAMAN_KILIT);
             }
+            KILIT_IZLE.with(|c| c.update(|(a, _, y)| (a, false, y)));
             if let Some((caps, acik)) = kilit_degisimi() {
                 u.ada.kilit_degisti(caps, acik, &u.ayar);
             }
@@ -666,10 +736,16 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                 if u.ayar.mavi_oto != 0 {
                     u.mavi_uygula(false);
                 }
+                if u.ayar.kilit_gostergesi {
+                    if let Some((caps, acik)) = kilit_degisimi() {
+                        u.ada.kilit_degisti(caps, acik, &u.ayar);
+                    }
+                }
             }
             island::ZAMAN_CANLI => u.ada.canli_adim(&u.ayar),
             island::ZAMAN_OSD => u.ada.osd_bitti(&u.ayar),
             island::ZAMAN_GECIS => u.ada.gecis_yokla(&u.ayar),
+            island::ZAMAN_IPUCU => u.ada.ipucu_zamani(),
             ZAMAN_ONE_AL => {
                 unsafe {
                     let _ = KillTimer(Some(hwnd), ZAMAN_ONE_AL);
@@ -692,8 +768,13 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             }
             u.ada.guncelle(&u.ayar);
         }),
+        WM_TELSIZ => ile(|u| u.ada.guncelle(&u.ayar)),
         WM_DISPLAYCHANGE | WM_DPICHANGED => ile(|u| {
             let liste = island::ekranlar();
+            if u.ayar.mavi_oto != 0 {
+                brightness::tara();
+        radio::yenile(telsiz_haber);
+            }
             u.mavi_uygula(true);
             u.tepsi.ekranlari_kur(&u.ayar, &liste);
             u.ada.yerlestir(&u.ayar);
@@ -783,6 +864,7 @@ fn main() {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
         uninstall::sor_ve_baslat();
+        blue_light::sifirla();
         return;
     }
     unsafe {
@@ -885,6 +967,7 @@ fn main() {
         ile(|u| {
             if u.ayar.mavi_oto != 0 {
                 brightness::tara();
+        radio::yenile(telsiz_haber);
             }
         });
         SES_IZLE.with(|s| *s.borrow_mut() = Some(audio::SesIzleyici::baslat(|| haber(WM_SES), || haber(WM_SES_CIHAZ))));

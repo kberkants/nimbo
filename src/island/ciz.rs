@@ -13,6 +13,7 @@ impl Ada {
         let (Some(rt), Some(f)) = (self.rt.clone(), self.firca.clone()) else { return };
         self.bolgeler.clear();
         self.sekme_kutulari.clear();
+        self.ipuclari.clear();
         self.hover_alanlar.borrow_mut().clear();
         // Sadece seridin kapladigi alan (ve onceki karede kapladigi alan) temizlenip ekrana verilir:
         // kucuk gorunumlerde 30 fps'de tum yuzeyi kopyalamasin
@@ -101,27 +102,75 @@ impl Ada {
         c: u32,
         a: f32,
     ) {
-        let s = utf16(metin);
+        utf16_ile(metin, |s| unsafe { self.yazi_u16(rt, f, s, bicim, r, c, a) });
+    }
+
+    /// Sabit genislikli rakamlarla (`tnum`) yazi cizer: saat/zamanlayici/kronometre titremesin.
+    pub(super) unsafe fn yazi_tnum(
+        &self,
+        rt: &ID2D1DCRenderTarget,
+        f: &ID2D1SolidColorBrush,
+        metin: &str,
+        bicim: &IDWriteTextFormat,
+        r: D2D_RECT_F,
+        c: u32,
+        a: f32,
+    ) {
+        let Some(typo) = &self.tnum else {
+            unsafe { self.yazi(rt, f, metin, bicim, r, c, a) };
+            return;
+        };
+        utf16_ile(metin, |s| unsafe {
+            let g = (r.right - r.left).max(1.0);
+            let y = (r.bottom - r.top).max(1.0);
+            if let Ok(layout) = self.dw.CreateTextLayout(s, bicim, g, y) {
+                let _ = layout.SetTypography(typo, DWRITE_TEXT_RANGE { startPosition: 0, length: s.len() as u32 });
+                let ys = self.gorunus.yazi_saydam as f32 / 100.0;
+                let (c, a) = match c {
+                    BEYAZ => (self.gorunus.yazi_renk, a * ys),
+                    IKINCIL => (self.gorunus.yazi_renk, a * ys * if self.tema_acik { 0.68 } else { 0.60 }),
+                    _ => (acik_tema_renk(c, self.tema_acik), a),
+                };
+                f.SetColor(&renk(c, a));
+                rt.DrawTextLayout(Vector2 { x: r.left, y: r.top }, &layout, f, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            } else {
+                self.yazi_u16(rt, f, s, bicim, r, c, a);
+            }
+        });
+    }
+
+    unsafe fn yazi_u16(
+        &self,
+        rt: &ID2D1DCRenderTarget,
+        f: &ID2D1SolidColorBrush,
+        s: &[u16],
+        bicim: &IDWriteTextFormat,
+        r: D2D_RECT_F,
+        c: u32,
+        a: f32,
+    ) {
         // Beyaz ve gri yazilar kullanicinin sectigi yazi rengine ve saydamligina uyar
         let ys = self.gorunus.yazi_saydam as f32 / 100.0;
         let (c, a) = match c {
             BEYAZ => (self.gorunus.yazi_renk, a * ys),
-            IKINCIL => (self.gorunus.yazi_renk, a * ys * 0.6),
-            _ => (c, a),
+            IKINCIL => (self.gorunus.yazi_renk, a * ys * if self.tema_acik { 0.68 } else { 0.60 }),
+            _ => (acik_tema_renk(c, self.tema_acik), a),
         };
         unsafe {
             f.SetColor(&renk(c, a));
-            rt.DrawText(&s, bicim, &r, f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            rt.DrawText(s, bicim, &r, f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
 
     pub(super) unsafe fn simge(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, s: char, bicim: &IDWriteTextFormat, r: D2D_RECT_F, c: u32, a: f32) {
-        unsafe { self.yazi(rt, f, &s.to_string(), bicim, r, c, a) }
+        let mut buf = [0u16; 2];
+        let u = s.encode_utf16(&mut buf);
+        unsafe { self.yazi_u16(rt, f, u, bicim, r, c, a) }
     }
 
     pub(super) unsafe fn kutu(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, r: D2D_RECT_F, yaricap: f32, c: u32, a: f32) {
-        // acik Windows temasinda beyaz parlama katmanlari koyu olur
-        let c = if self.tema_acik && c == BEYAZ { self.gorunus.yazi_renk } else { c };
+        // acik Windows temasinda yari saydam beyaz parlama katmanlari koyu olur (opak beyaz dugme/ornek kutusu haric)
+        let c = if self.tema_acik && c == BEYAZ && a < 0.85 { self.gorunus.yazi_renk } else { c };
         unsafe {
             f.SetColor(&renk(c, a));
             rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: yaricap, radiusY: yaricap }, f);
@@ -146,9 +195,10 @@ impl Ada {
     ) {
         let ust = self.ustunde(&r);
         let yc = (r.bottom - r.top).min(r.right - r.left) / 2.0;
+        let simge_r = if s == S_OYNAT { D2D_RECT_F { left: r.left + 1.0, right: r.right + 1.0, ..r } } else { r };
         unsafe {
             self.kutu(rt, f, r, yc, BEYAZ, if ust { 0.18 } else { 0.07 } * a);
-            self.simge(rt, f, s, &self.b.dugme, r, c, a);
+            self.simge(rt, f, s, &self.b.dugme, simge_r, c, a);
         }
         self.bolgeler.push((r, e));
     }
@@ -157,7 +207,7 @@ impl Ada {
         unsafe {
             self.kutu(rt, f, dikdortgen(x, y, g, k), k / 2.0, BEYAZ, 0.12 * a);
             let dolu = (g * oran.clamp(0.0, 1.0)).max(k);
-            self.kutu(rt, f, dikdortgen(x, y, dolu, k), k / 2.0, c, a);
+            self.kutu(rt, f, dikdortgen(x, y, dolu, k), k / 2.0, acik_tema_renk(c, self.tema_acik), a);
         }
     }
 
@@ -236,7 +286,10 @@ impl Ada {
         }
         let x0 = (PEN_G - w) / 2.0;
         let isik = self.ayar_kopya.as_ref().map(|a| self.isiklar(a)).unwrap_or((false, false));
-        let ek = if matches!(self.gorunum, Gorunum::Bos | Gorunum::MuzikKisa | Gorunum::SureKisa | Gorunum::Isik) { isik_ek(isik) } else { 0.0 };
+        let mik = self.ayar_kopya.as_ref().is_some_and(|ay| self.mik_konusuyor(ay));
+        let kisa_mod = matches!(self.gorunum, Gorunum::Bos | Gorunum::MuzikKisa | Gorunum::SureKisa | Gorunum::Isik);
+        let kam_ek = if kisa_mod { isik_ek(isik) } else { 0.0 };
+        let ek = kam_ek + if kisa_mod && mik { 16.0 } else { 0.0 };
         if self.gorunum == Gorunum::Huzme && h < 16.0 {
             // ince isik huzmesi: ortasi parlak, iki ucu sonuk; muzik calarken ritimle dalgalanir
             let caliyor = self.sarki.as_ref().is_some_and(|s| s.caliyor);
@@ -270,8 +323,18 @@ impl Ada {
                     let gg = w * (1.0 - i as f32 * 0.08);
                     let gx = (PEN_G - gg) / 2.0;
                     let rr = dikdortgen(gx, 0.0, gg, *kal);
-                    self.gecis(rt, rr, kal / 2.0, Vector2 { x: gx, y: 0.0 }, Vector2 { x: gx + gg, y: 0.0 },
-                        &[(0.0, renk(c, 0.0)), (0.5, renk(c, *al)), (1.0, renk(c, 0.0))]);
+                    self.gecis_op(rt, rr, kal / 2.0, Vector2 { x: gx, y: 0.0 }, Vector2 { x: gx + gg, y: 0.0 },
+                        &[(0.0, renk(c, 0.0)), (0.5, renk(c, 1.0)), (1.0, renk(c, 0.0))], *al);
+                }
+                if isik_ek(isik) > 0.0 {
+                    self.isik_noktalari(rt, f, x0 + w - isik_ek(isik), h / 2.0, isik, 1.0);
+                }
+                if mik {
+                    let p = Vector2 { x: x0 + w - isik_ek(isik) - 10.0, y: h / 2.0 };
+                    f.SetColor(&renk(ZEMIN, 0.55));
+                    rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 4.5, radiusY: 4.5 }, f);
+                    f.SetColor(&renk(0xff9500, 1.0));
+                    rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 3.5, radiusY: 3.5 }, f);
                 }
             }
             return;
@@ -301,8 +364,22 @@ impl Ada {
                 rt.FillRoundedRectangle(&serit, f);
             }
             if !bos_mu {
-                // koyu ekranda da seridin siniri belli olsun
-                f.SetColor(&renk(BEYAZ, 0.12));
+                // cam derinligi: acikken veya muzik calarken ustte hafif vurgu parlakligi
+                let parlak = self.gorunum == Gorunum::Acik || self.sarki.as_ref().is_some_and(|s| s.caliyor);
+                if parlak && self.gorunum != Gorunum::Bos {
+                    let va = if self.tema_acik { 0.08 } else { 0.14 };
+                    self.gecis_op(
+                        rt,
+                        serit.rect,
+                        r,
+                        Vector2 { x: x0, y: 0.0 },
+                        Vector2 { x: x0, y: h.min(110.0) },
+                        &[(0.0, renk(self.vurgu(), 1.0)), (1.0, renk(self.vurgu(), 0.0))],
+                        va,
+                    );
+                }
+                // koyu ve acik ekranda da seridin siniri cam gibi belli olsun
+                f.SetColor(&renk(BEYAZ, if self.tema_acik { 0.45 } else { 0.14 }));
                 rt.DrawRoundedRectangle(&serit, f, 1.0, None::<&ID2D1StrokeStyle>);
             }
 
@@ -373,17 +450,19 @@ impl Ada {
                 Gorunum::Acik => self.acik_ciz(rt, f, x0, w, h, a),
                 _ => {}
             }
-            if ek > 0.0 {
-                self.isik_noktalari(rt, f, x0 + w - ek, h / 2.0, isik, a);
+            if kam_ek > 0.0 {
+                self.isik_noktalari(rt, f, x0 + w - kam_ek, h / 2.0, isik, a);
             }
-            if self.ayar_kopya.as_ref().is_some_and(|ay| self.mik_konusuyor(ay)) {
-                // mikrofon: sag ustte koyu yesil nokta (mavi seritte secilsin diye biraz koyu)
+            if mik {
+                // mikrofon: sag tarafta canli turuncu nokta (kamera yesilinden net ayrilsin diye)
                 // acik halde sag ustteki dugmelerin (igne, disli) ustune binmesin: en ust kosede kucuk durur
-                let p = if h < 40.0 { Vector2 { x: x0 + w - 13.0, y: h / 2.0 } } else { Vector2 { x: x0 + w - 8.0, y: 6.0 } };
-                let hale = 0.25 + 0.15 * (self.kayan_bas.elapsed().as_secs_f32() * std::f32::consts::PI).sin().abs();
-                f.SetColor(&renk(0x0b8a3e, hale * a));
-                rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 6.0, radiusY: 6.0 }, f);
-                f.SetColor(&renk(0x0b8a3e, a));
+                let p = if h < 40.0 { Vector2 { x: x0 + w - kam_ek - 13.0, y: h / 2.0 } } else { Vector2 { x: x0 + w - 8.0, y: 6.0 } };
+                let hale = 0.20 + 0.14 * (self.kayan_bas.elapsed().as_secs_f32() * std::f32::consts::PI).sin().abs();
+                f.SetColor(&renk(0xff9500, hale * a));
+                rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 6.4, radiusY: 6.4 }, f);
+                f.SetColor(&renk(ZEMIN, 0.55 * a));
+                rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 5.2, radiusY: 5.2 }, f);
+                f.SetColor(&renk(0xff9500, a));
                 rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 4.0, radiusY: 4.0 }, f);
             }
             rt.PopAxisAlignedClip();
@@ -405,6 +484,7 @@ impl Ada {
                 }
                 self.simge(rt, f, s.simge(), &self.b.simge, r, if secili { BEYAZ } else { IKINCIL }, a);
                 self.sekme_kutulari.push((r, s));
+                self.ipucu_ekle(r, s.ad_anahtar());
             }
             let z = clock::simdi();
             // sekmeler cogalinca saat saga kayar
@@ -437,6 +517,7 @@ impl Ada {
                     self.kutu(rt, f, r, 8.0, BEYAZ, if secili { 0.16 } else if ust { 0.09 } else { 0.04 } * a);
                     self.yazi(rt, f, ad, &self.b.merkez, r, if secili { BEYAZ } else { IKINCIL }, a);
                     self.bolgeler.push((r, Eylem::GenelSayfa(genel)));
+                    self.ipucu_ekle(r, if genel { "Genel ayarlar, sürüm ve güncellemeler" } else { "Renkler, saydamlık ve ada boyutu" });
                 }
             } else {
                 let saat = clock::saat_yazi(&z, self.ayar_kopya.as_ref().is_some_and(|x| x.saat_12), false);
@@ -463,6 +544,15 @@ impl Ada {
                 let c = if acik && e == Eylem::AcikKalsin { self.vurgu() } else if acik || ust { BEYAZ } else { IKINCIL };
                 self.simge(rt, f, s, &self.b.simge, r, c, a);
                 self.bolgeler.push((r, e));
+                let ipucu = match e {
+                    Eylem::SekmeAyar => Some("Bu sekmenin ayarları"),
+                    Eylem::AcikKalsin => Some("Adayı açık tut (sabitle)"),
+                    Eylem::AyarAc => Some("Ayarlar ve görünüm"),
+                    _ => None,
+                };
+                if let Some(k) = ipucu {
+                    self.ipucu_ekle(r, k);
+                }
             }
             // yeni surum varsa: guncelle dugmesi
             // ayar sayfasi aciksa hap saatin/ayar dugmelerinin ustune binmesin: guncelleme orada, Genel sayfasinda
@@ -511,23 +601,64 @@ impl Ada {
                 } else {
                     self.ayar_ciz(rt, f, cx, cg, y0, a);
                 }
-                return;
-            }
-            if self.sekme_ayar && sekme_ayarli {
+            } else if self.sekme_ayar && sekme_ayarli {
                 self.sekme_ayar_ciz(rt, f, cx, cg, y0, a);
-                return;
+            } else {
+                let (mut eski_t, mut donusum_var, mut sa) = (Matrix3x2::default(), false, a);
+                if let Some((t0, yon)) = self.sekme_gecis {
+                    let p = (t0.elapsed().as_secs_f32() / 0.14).min(1.0);
+                    let ease = 1.0 - (1.0 - p).powi(3);
+                    let dx = (1.0 - ease) * 10.0 * yon as f32;
+                    sa = a * (0.45 + 0.55 * ease);
+                    rt.GetTransform(&mut eski_t);
+                    let mut m = eski_t;
+                    m.m31 += dx;
+                    rt.SetTransform(&m);
+                    donusum_var = true;
+                }
+                match self.sekme {
+                    Sekme::Muzik => self.muzik_ciz(rt, f, cx, cg, y0, alt, sa),
+                    Sekme::Ses => self.ses_ciz(rt, f, cx, cg, y0, sa),
+                    Sekme::Pil => self.pil_ciz(rt, f, cx, cg, y0, sa),
+                    Sekme::Pano => self.pano_ciz(rt, f, cx, cg, y0, alt, sa),
+                    Sekme::Raf => self.raf_ciz(rt, f, cx, cg, y0, sa),
+                    Sekme::Notlar => self.notlar_ciz(rt, f, cx, cg, y0, sa),
+                    Sekme::Saat => self.saat_ciz(rt, f, cx, cg, y0, alt, sa),
+                    Sekme::Hava => self.hava_ciz(rt, f, cx, cg, y0, alt, sa),
+                    Sekme::Sistem => self.sistem_ciz(rt, f, cx, cg, y0, alt, sa),
+                    Sekme::Parlaklik => self.parlaklik_ciz(rt, f, cx, cg, y0, sa),
+                }
+                if donusum_var {
+                    rt.SetTransform(&eski_t);
+                }
             }
-            match self.sekme {
-                Sekme::Muzik => self.muzik_ciz(rt, f, cx, cg, y0, alt, a),
-                Sekme::Ses => self.ses_ciz(rt, f, cx, cg, y0, a),
-                Sekme::Pil => self.pil_ciz(rt, f, cx, cg, y0, a),
-                Sekme::Pano => self.pano_ciz(rt, f, cx, cg, y0, alt, a),
-                Sekme::Raf => self.raf_ciz(rt, f, cx, cg, y0, a),
-                Sekme::Saat => self.saat_ciz(rt, f, cx, cg, y0, alt, a),
-                Sekme::Hava => self.hava_ciz(rt, f, cx, cg, y0, alt, a),
-                Sekme::Sistem => self.sistem_ciz(rt, f, cx, cg, y0, alt, a),
-                Sekme::Parlaklik => self.parlaklik_ciz(rt, f, cx, cg, y0, a),
-            }
+            self.ipucu_ciz(rt, f, x0, w, h, a);
+        }
+    }
+
+    unsafe fn ipucu_ciz(&self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, x0: f32, w: f32, h: f32, a: f32) {
+        if !self.ipucu_acik {
+            return;
+        }
+        let Some((anahtar, hedef)) = self.ipucu_hedef else { return };
+        let metin = crate::i18n::m(anahtar);
+        let tek_w = self.olc(metin, &self.b.minik) + 18.0;
+        let sar = tek_w > w - 20.0;
+        let tw = tek_w.clamp(48.0, w - 20.0);
+        let th = if sar { 38.0 } else { 24.0 };
+        let tx = ((hedef.left + hedef.right - tw) / 2.0).clamp(x0 + 10.0, x0 + w - tw - 10.0);
+        let mut ty = hedef.bottom + 6.0;
+        if ty + th > h - 6.0 {
+            ty = (hedef.top - th - 6.0).max(6.0);
+        }
+        let tr = dikdortgen(tx, ty, tw, th);
+        let (arka, kenar, arka_a) = if self.tema_acik { (0xffffff, 0x1c1c20, 0.98) } else { (0x1b1b20, BEYAZ, 0.96) };
+        let bicim = if sar { &self.b.minik_sar } else { &self.b.minik_merkez };
+        unsafe {
+            self.kutu(rt, f, tr, 7.0, arka, arka_a * a);
+            f.SetColor(&renk(kenar, 0.22 * a));
+            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: tr, radiusX: 7.0, radiusY: 7.0 }, f, 1.0, None::<&ID2D1StrokeStyle>);
+            self.yazi(rt, f, metin, bicim, tr, BEYAZ, a);
         }
     }
 
@@ -557,5 +688,59 @@ pub(super) fn logo_piksel(g: u32, y: u32) -> Option<Vec<u8>> {
         let mut bgra = vec![0u8; (g * y * 4) as usize];
         cevir.CopyPixels(std::ptr::null(), g * 4, &mut bgra).ok()?;
         Some(bgra)
+    }
+}
+
+/// Acik temada durum ve vurgu renklerini yeterli kontrast icin koyulastirir.
+pub(super) fn acik_tema_renk(c: u32, acik: bool) -> u32 {
+    if !acik {
+        return c;
+    }
+    match c {
+        YESIL => 0x0e7a56,
+        SARI => 0x9a5c00,
+        KIRMIZI => 0xc62828,
+        MAVI => 0x1558b0,
+        TEMA => 0x4b4fb8,
+        _ => c,
+    }
+}
+
+/// Kucuk dugmelerin tiklama alanini merkezini bozmadan en az `min x min` dp yapar.
+pub(super) fn en_az_hedef(r: D2D_RECT_F, min: f32) -> D2D_RECT_F {
+    let gw = r.right - r.left;
+    let gh = r.bottom - r.top;
+    let dx = ((min - gw) / 2.0).max(0.0);
+    let dy = ((min - gh) / 2.0).max(0.0);
+    D2D_RECT_F {
+        left: r.left - dx,
+        top: r.top - dy,
+        right: r.right + dx,
+        bottom: r.bottom + dy,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn acik_tema_renkleri_koyulasir() {
+        assert_eq!(acik_tema_renk(YESIL, false), YESIL);
+        assert_ne!(acik_tema_renk(YESIL, true), YESIL);
+        assert_ne!(acik_tema_renk(SARI, true), SARI);
+        assert_ne!(acik_tema_renk(KIRMIZI, true), KIRMIZI);
+        assert_ne!(acik_tema_renk(MAVI, true), MAVI);
+        assert_ne!(acik_tema_renk(TEMA, true), TEMA);
+    }
+
+    #[test]
+    fn en_az_hedef_merkezi_korur() {
+        let r = en_az_hedef(dikdortgen(92.0, 41.0, 16.0, 18.0), 24.0);
+        assert_eq!((r.right - r.left, r.bottom - r.top), (24.0, 24.0));
+        assert_eq!(((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0), (100.0, 50.0));
+        let buyuk = dikdortgen(10.0, 10.0, 30.0, 30.0);
+        let sabit = en_az_hedef(buyuk, 24.0);
+        assert_eq!((sabit.left, sabit.top, sabit.right, sabit.bottom), (10.0, 10.0, 40.0, 40.0));
     }
 }

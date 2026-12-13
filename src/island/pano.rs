@@ -20,8 +20,18 @@ impl Ada {
                 self.simge(rt, f, '\u{E711}', &self.b.dugme, xr, if ust { BEYAZ } else { IKINCIL }, a);
                 self.bolgeler.push((xr, Eylem::PanoAraKapat));
             } else {
-                let baslik = if n == 0 { crate::i18n::m("Son kopyalananlar").to_string() } else { format!("{} · {n}", crate::i18n::m("Son kopyalananlar")) };
-                self.yazi(rt, f, &baslik, &self.b.minik, dikdortgen(cx, y0, 300.0, 20.0), IKINCIL, a);
+                let mut fx = cx;
+                for (fid, anahtar) in [(0u8, "Tümü"), (1, "Yazı"), (2, "Resim"), (3, "Link")] {
+                    let ad = crate::i18n::m(anahtar);
+                    let fw = (self.olc(ad, &self.b.minik) + 18.0).max(40.0);
+                    let fr = dikdortgen(fx, y0 - 2.0, fw, 22.0);
+                    let sec = self.pano_filtre == fid;
+                    let ust = self.ustunde(&fr);
+                    self.kutu(rt, f, fr, 7.0, if sec { self.vurgu() } else { BEYAZ }, if sec { 0.35 } else if ust { 0.14 } else { 0.06 } * a);
+                    self.yazi(rt, f, ad, &self.b.minik_merkez, fr, if sec || ust { BEYAZ } else { IKINCIL }, a);
+                    self.bolgeler.push((fr, Eylem::PanoFiltre(fid)));
+                    fx += fw + 6.0;
+                }
                 if n > 0 {
                     // ara ve sabitlenmemisleri temizle
                     let ar = dikdortgen(cx + cg - 66.0, y0 - 2.0, 30.0, 24.0);
@@ -51,7 +61,8 @@ impl Ada {
                 return;
             }
             let arama = self.pano_ara.as_deref().is_some_and(|s| !s.is_empty());
-            let bas = self.pano_kaydir.min(m.saturating_sub(5));
+            self.pano_kaydir = self.pano_kaydir.min(m.saturating_sub(5));
+            let bas = self.pano_kaydir;
             // uzun ya da cok satirli ogenin ustune gelince tam metin (satir no, metin)
             let mut ipucu: Option<(usize, String)> = None;
             for (j, &i) in gorunen.iter().skip(bas).take(5).enumerate() {
@@ -140,7 +151,7 @@ impl Ada {
                 let yuk = satirlar.min(sigan) as f32 * 17.0 + 14.0;
                 let ky = if altta { sy + 26.0 } else { sy - yuk - 2.0 };
                 let kr = dikdortgen(cx + 12.0, ky, genislik, yuk);
-                self.kutu(rt, f, kr, 8.0, ZEMIN, 0.97 * a);
+                self.kutu(rt, f, kr, 8.0, self.gorunus.zemin_renk, 0.97 * a);
                 self.kutu(rt, f, kr, 8.0, BEYAZ, 0.12 * a);
                 self.yazi(rt, f, &tam, &self.b.onizleme, dikdortgen(kr.left + 10.0, kr.top + 6.0, genislik - 20.0, yuk - 12.0), BEYAZ, a);
             }
@@ -194,5 +205,81 @@ impl Ada {
                 self.bolgeler.push((dikdortgen(cx, y, cg - 34.0, 24.0), Eylem::RafSatir(j)));
             }
         }
+    }
+
+    pub(super) unsafe fn notlar_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
+        unsafe {
+            let kr = dikdortgen(cx, y0 - 2.0, cg, 28.0);
+            let aktif = self.not_yaz.is_some();
+            self.kutu(rt, f, kr, 8.0, BEYAZ, if aktif { 0.14 } else { 0.07 } * a);
+            self.simge(rt, f, '\u{E70F}', &self.b.dugme, dikdortgen(kr.left + 4.0, kr.top, 24.0, 28.0), if aktif { self.vurgu() } else { IKINCIL }, a);
+            if let Some(y) = &self.not_yaz {
+                let metin = format!("{y}|");
+                self.yazi(rt, f, &metin, &self.b.kucuk, dikdortgen(kr.left + 30.0, kr.top, cg - 38.0, 28.0), BEYAZ, a);
+            } else {
+                self.yazi(rt, f, crate::i18n::m("Not veya hatırlatıcı yaz (ör. 18:30 ara, 20dk mola)"), &self.b.kucuk, dikdortgen(kr.left + 30.0, kr.top, cg - 38.0, 28.0), IKINCIL, a);
+            }
+            self.bolgeler.push((kr, Eylem::NotEkleAc));
+
+            if self.notlar.ogeler.is_empty() {
+                self.ortada_yazi(rt, f, S_NOT, crate::i18n::m("Henüz not yok"), cx, cg, y0 + 18.0, a);
+                return;
+            }
+            for (j, n) in self.notlar.ogeler.iter().take(4).enumerate() {
+                let y = y0 + 34.0 + j as f32 * 28.0;
+                let sr = dikdortgen(cx, y, cg, 24.0);
+                if self.ustunde(&sr) {
+                    self.kutu(rt, f, sr, 6.0, BEYAZ, 0.07 * a);
+                }
+                let (sim, sc) = if n.hatirlat_epok.is_some() && !n.bildirildi {
+                    (S_SAAT, self.vurgu())
+                } else {
+                    (S_NOT, IKINCIL)
+                };
+                self.simge(rt, f, sim, &self.b.dugme, dikdortgen(cx, y, 26.0, 24.0), sc, a);
+                self.yazi(rt, f, &n.metin, &self.b.kucuk, dikdortgen(cx + 28.0, y, cg - 64.0, 24.0), BEYAZ, a);
+                let xr = dikdortgen(cx + cg - 28.0, y, 26.0, 24.0);
+                let x_ust = self.ustunde(&xr);
+                if x_ust {
+                    self.kutu(rt, f, xr, 6.0, KIRMIZI, 0.25 * a);
+                }
+                self.simge(rt, f, '\u{E711}', &self.b.dugme, xr, if x_ust { BEYAZ } else { IKINCIL }, if x_ust { a } else { 0.6 * a });
+                self.bolgeler.push((xr, Eylem::NotSil(j)));
+                self.bolgeler.push((dikdortgen(cx, y, cg - 32.0, 24.0), Eylem::NotKopyala(j)));
+            }
+        }
+    }
+}
+
+/// Pano ogesini turune ayirir: 1 = yazi, 2 = resim, 3 = link.
+pub(super) fn pano_oge_turu(o: &crate::clipboard::Oge) -> u8 {
+    if o.resim.is_some() {
+        2
+    } else {
+        let t = o.metin.trim();
+        if t.starts_with("http://") || t.starts_with("https://") || t.starts_with("www.") {
+            3
+        } else {
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pano_tur_ayrimi() {
+        let o = |m: &str, r: bool| crate::clipboard::Oge {
+            metin: m.to_string(),
+            zaman: std::time::Instant::now(),
+            sabit: false,
+            resim: if r { Some(crate::clipboard::Resim { dosya: std::path::PathBuf::new(), kucuk: Vec::new(), hash: 1 }) } else { None },
+        };
+        assert_eq!(pano_oge_turu(&o("merhaba", false)), 1);
+        assert_eq!(pano_oge_turu(&o("", true)), 2);
+        assert_eq!(pano_oge_turu(&o("https://github.com", false)), 3);
+        assert_eq!(pano_oge_turu(&o("www.example.com", false)), 3);
     }
 }

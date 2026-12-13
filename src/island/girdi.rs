@@ -95,7 +95,11 @@ impl Ada {
                     self.sekme_acildi();
                     zorla = true;
                 } else if s != self.sekme {
+                    let eski_i = self.gorunen_sekmeler.iter().position(|&x| x == self.sekme).unwrap_or(0);
+                    let yeni_i = self.gorunen_sekmeler.iter().position(|&x| x == s).unwrap_or(0);
+                    let yon = if yeni_i >= eski_i { 1 } else { -1 };
                     self.sekme = s;
+                    self.sekme_gecis = Some((Instant::now(), yon));
                     self.sekme_acildi();
                     zorla = true;
                 }
@@ -103,6 +107,25 @@ impl Ada {
         }
         // dugme vurgusu: sadece fare bir alana girdi/cikti ise yeniden ciz
         let (fx, fy) = self.fare;
+        if self.gorunum == Gorunum::Acik {
+            let yeni = self.ipuclari.iter().rev().find(|(r, _)| icinde(r, fx, fy)).map(|&(r, k)| (k, r));
+            let degisti = self.ipucu_hedef.map(|(k, _)| k) != yeni.map(|(k, _)| k);
+            if degisti {
+                self.ipucu_hedef = yeni;
+                if self.ipucu_acik {
+                    self.ipucu_acik = false;
+                    zorla = true;
+                }
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), ZAMAN_IPUCU);
+                    if yeni.is_some() {
+                        SetTimer(Some(self.hwnd), ZAMAN_IPUCU, 500, None);
+                    }
+                }
+            }
+        } else {
+            self.ipucu_temizle();
+        }
         let ayni = !zorla
             && self.hover_imza.len() == self.hover_alanlar.borrow().len()
             && self.hover_alanlar.borrow().iter().zip(&self.hover_imza).all(|(r, &o)| icinde(r, fx, fy) == o);
@@ -112,6 +135,7 @@ impl Ada {
     }
 
     pub fn fare_cikti(&mut self) {
+        self.ipucu_temizle();
         self.izleniyor = false;
         if self.tasima.is_some_and(|t| t.2) {
             return; // tasirken ada kapanmasin
@@ -135,6 +159,29 @@ impl Ada {
                 SetTimer(Some(self.hwnd), ZAMAN_KAPAT, 400, None);
             }
             return;
+        }
+        // Ada, imlec seridin hemen altindaki saydam payda dururken acilinca Windows "fare cikti"
+        // haberini hemen yollar; fare kipirdamazsa ada kapanip yeniden acilir (dongu). Kapatmadan
+        // once imlec gercekten adanin gorunen yerinde mi bak.
+        if self.fare_ustunde {
+            let p = imlec();
+            let mut r = RECT::default();
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r);
+            }
+            let ustunde = unsafe { windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(p) } == self.hwnd;
+            if ustunde {
+                self.fare_hareket(p.x - r.left, p.y - r.top, ayar);
+                return;
+            }
+            let kutuda = p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom;
+            if self.anim && kutuda {
+                // acilma animasyonu henuz imlece yetismedi: biraz daha bekle
+                unsafe {
+                    SetTimer(Some(self.hwnd), ZAMAN_KAPAT, 150, None);
+                }
+                return;
+            }
         }
         self.fare_ustunde = false;
         self.guncelle(ayar);
@@ -203,6 +250,30 @@ impl Ada {
             }
             weather::ara(&sorgu, crate::i18n::DILLER[crate::i18n::su_an()].0);
             self.sehir_ara = Some(sorgu);
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
+        if let Some(mut yazi) = self.not_yaz.take() {
+            match c {
+                27 => return self.guncelle(ayar),
+                13 => {
+                    self.notlar.ekle(&yazi);
+                    return self.guncelle(ayar);
+                }
+                8 => {
+                    yazi.pop();
+                }
+                _ => {
+                    if let Some(ch) = char::from_u32(c).filter(|ch| !ch.is_control()) {
+                        if yazi.chars().count() < 80 {
+                            yazi.push(ch);
+                        }
+                    }
+                }
+            }
+            self.not_yaz = Some(yazi);
             if !self.anim {
                 self.ciz();
             }
@@ -287,6 +358,7 @@ impl Ada {
     }
 
     pub fn tekerlek(&mut self, delta: i16) {
+        self.ipucu_temizle();
         // zamanlayicinin dakika/saniye alaninda tekerlek sureyi degistirir
         if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Saat {
             let (x, y) = self.fare;
@@ -427,7 +499,9 @@ impl Ada {
 
     /// Sol tus basildi: kaydiricinin ustundeyse surukleme baslar.
     pub fn bas(&mut self, px: i32, py: i32) {
+        self.ipucu_temizle();
         let (x, y) = (px as f32 / self.olcek, py as f32 / self.olcek);
+        self.fare = (x, y);
         // muzik sekmesinde bos yerden tutup yana cekmek kaynagi degistirir
         if self.kaynak_kaydirilir() && y > 48.0 && !self.bolgeler.iter().any(|(r, _)| icinde(r, x, y)) {
             self.kaynak_kay = Some((x, 0.0));
@@ -690,6 +764,11 @@ impl Ada {
                 }
             }
             Eylem::KaynakSec(i) => self.kaynaga_gec(i, 0.0),
+            Eylem::MuzikDisla(i) => {
+                if let Some(ad) = self.muzik_uyg_liste.get(i).cloned() {
+                    self.istek = Some(format!("muzik_disla:{ad}"));
+                }
+            }
             Eylem::HavaYenile => weather::yenile(),
             Eylem::KonumBul => {
                 if !self.konum_araniyor {
@@ -864,6 +943,27 @@ impl Ada {
                 self.gorunus.vurgu = None;
                 self.gorunus_degisti = true;
             }
+            Eylem::NotEkleAc => {
+                self.not_yaz = Some(String::new());
+                self.yazma_son = Instant::now();
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(self.hwnd);
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
+                }
+            }
+            Eylem::NotKopyala(i) => {
+                if let Some(metin) = self.notlar.ogeler.get(i).map(|n| n.metin.clone()) {
+                    self.pano.metin_kopyala(self.hwnd, &metin);
+                    self.bildirim_ekle(Bildirim::yeni(S_NOT, self.vurgu(), crate::i18n::m("Kopyalandı").to_string(), String::new()));
+                }
+            }
+            Eylem::NotSil(i) => self.notlar.sil(i),
+            Eylem::HizliWifi => crate::radio::degistir(false, crate::telsiz_haber),
+            Eylem::HizliBluetooth => crate::radio::degistir(true, crate::telsiz_haber),
+            Eylem::PanoFiltre(f) => {
+                self.pano_filtre = f;
+                self.pano_kaydir = 0;
+            }
         }
         self.guncelle(ayar);
     }
@@ -871,8 +971,12 @@ impl Ada {
     /// Panoda gosterilecek ogelerin sirasi (arama varsa suzulmus).
     pub(super) fn pano_gorunen(&self) -> Vec<usize> {
         let sorgu = self.pano_ara.as_deref().unwrap_or("").to_lowercase();
+        let f = self.pano_filtre;
         (0..self.pano.ogeler.len())
-            .filter(|&i| sorgu.is_empty() || self.pano.ogeler[i].metin.to_lowercase().contains(&sorgu))
+            .filter(|&i| {
+                (f == 0 || super::pano::pano_oge_turu(&self.pano.ogeler[i]) == f)
+                    && (sorgu.is_empty() || self.pano.ogeler[i].metin.to_lowercase().contains(&sorgu))
+            })
             .collect()
     }
 
@@ -881,11 +985,13 @@ impl Ada {
         // odak gittiyse tus alamayiz: arama kutusu acik kalip adayi tutmasin
         self.pano_ara = None;
         self.sehir_ara = None;
+        self.not_yaz = None;
     }
 
     /// Fare yakalamasi baska pencereye gecti (Alt+Tab vb.): suruklemeler bitmis sayilir, yoksa ada hic kapanmaz.
     pub fn yakalama_gitti(&mut self, ayar: &Ayarlar) {
-        let vardi = self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some();
+        let mavi_vardi = self.mavi_surukle.take().is_some();
+        let vardi = mavi_vardi || self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some();
         if !vardi {
             return;
         }
@@ -894,6 +1000,13 @@ impl Ada {
         self.kaynak_kay = None;
         self.pano_surukle = None;
         self.raf_tut = None;
+        if mavi_vardi {
+            if ayar.mavi_oto == 0 {
+                crate::blue_light::uygula(&ayar.mavi);
+            } else {
+                self.istek = Some("mavi_tazele".to_string());
+            }
+        }
         self.guncelle(ayar);
     }
 

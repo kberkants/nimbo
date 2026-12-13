@@ -126,10 +126,10 @@ fn compx(dev: &HidDevice) -> Option<Okuma> {
 
     let mut buf = [0u8; 65];
     for _ in 0..4 {
-        let n = dev.read_timeout(&mut buf, 250).ok()?;
-        if n == 0 {
-            break; // fare uyuyor
-        }
+        let n = match dev.read_timeout(&mut buf, 250) {
+            Ok(n) if n > 0 => n,
+            _ => break, // fare uyuyor veya sadece ozellik raporu destekli
+        };
         if let Some(o) = compx_coz(&buf[..n]) {
             return Some(o);
         }

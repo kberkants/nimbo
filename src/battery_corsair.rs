@@ -33,22 +33,32 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         if koleksiyonlar.is_empty() {
             continue;
         }
-        // tum uygun koleksiyonlar denenir; "pili yok" ancak hicbiri cevap vermezse denir
-        let mut durum = None;
+        // tum uygun koleksiyonlar denenir; "pili yok" ancak 3 tur ust uste cevap vermezse denir
+        let mut okumalar: Vec<(u8, Durum)> = Vec::new();
         for d in &koleksiyonlar {
             let Ok(dev) = d.open_device(api) else { continue };
-            durum = if void { void_oku(&dev) } else { bragi_oku(&dev) };
-            if durum.is_some() {
-                break;
+            if void {
+                if let Some(durum) = void_oku(&dev) {
+                    okumalar.push((0, durum));
+                    break;
+                }
+            } else {
+                let v = bragi_oku(&dev);
+                if !v.is_empty() {
+                    okumalar = v;
+                    break;
+                }
             }
         }
-        let Some(durum) = durum else {
+        if okumalar.is_empty() {
             if !void {
-                // Bragi konusmayan ya da pili olmayan cihaz (kablolu klavye gibi)
-                battery_hid::pilsiz_isaretle(anahtar);
+                battery_hid::basarisiz(&anahtar);
             }
             continue;
-        };
+        }
+        if !void {
+            battery_hid::basarili(&anahtar);
+        }
         let urun = koleksiyonlar.iter().find_map(|d| d.product_string()).unwrap_or("").trim().to_string();
         let urun = battery_hid::sade_ad(&urun);
         let ad = if urun.is_empty() || pid == 0x1BA6 {
@@ -66,10 +76,14 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         } else {
             "mouse"
         };
-        battery_hid::ekle(
-            &mut sonuc,
-            Bulunan { id: battery_hid::sabitle(format!("corsair:{k}")), ad: battery_hid::sabitle(ad), tur, durum },
-        );
+        let coklu = okumalar.len() > 1;
+        for (hedef, durum) in okumalar {
+            let id = if coklu { format!("corsair:{k}:{hedef:02x}") } else { format!("corsair:{k}") };
+            battery_hid::ekle(
+                &mut sonuc,
+                Bulunan { id: battery_hid::sabitle(id), ad: battery_hid::sabitle(ad.clone()), tur, durum },
+            );
+        }
     }
     sonuc
 }
@@ -144,7 +158,7 @@ fn bragi_coz(r: &[u8], hedef: u8) -> Option<Option<u32>> {
     Some(Some(g[3] as u32 | (g[4] as u32) << 8 | (g[5] as u32) << 16))
 }
 
-fn bragi_oku(dev: &HidDevice) -> Option<Durum> {
+fn bragi_oku(dev: &HidDevice) -> Vec<(u8, Durum)> {
     battery_hid::hemen_bosalt(dev);
     let mut hedefler = Vec::new();
     let mut alici = false;
@@ -155,15 +169,19 @@ fn bragi_oku(dev: &HidDevice) -> Option<Durum> {
     if hedefler.is_empty() {
         hedefler.push(0x08);
     }
+    let mut bulunanlar = Vec::new();
     for h in hedefler {
         if let Some(seviye) = bragi_sor(dev, h, 0x0F).filter(|&s| s <= 1000) {
             let durum = bragi_sor(dev, h, 0x10);
             let yuzde = ((seviye + 5) / 10).min(100) as u8;
-            return Some(Durum::Okundu(Okuma { seviye: yuzde, sarj: matches!(durum, Some(1 | 3)), mv: None }));
+            bulunanlar.push((h, Durum::Okundu(Okuma { seviye: yuzde, sarj: matches!(durum, Some(1 | 3)), mv: None })));
         }
     }
     // alici cevap verdi ama bagli cihaz susuyor: kapali
-    if alici { Some(Durum::Sessiz) } else { None }
+    if bulunanlar.is_empty() && alici {
+        bulunanlar.push((0x08, Durum::Sessiz));
+    }
+    bulunanlar
 }
 
 #[cfg(test)]

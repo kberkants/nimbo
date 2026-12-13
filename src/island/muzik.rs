@@ -122,7 +122,7 @@ impl Ada {
             // kaynak hapi (sag ust)
             // tiklayinca sabitlenir: baska kaynak calmaya baslasa da ada bunda kalir (igne)
             let k = self.kaynaklar[i.min(n - 1)].clone();
-            let tg = self.olc(&k.ad, &self.b.kucuk).min(96.0);
+            let tg = self.olc(&k.ad, &self.b.kucuk).min(80.0);
             let ig = 18.0;
             let hr = dikdortgen(cx + cg - tg - 30.0 - ig, y0 + 4.0, tg + 26.0 + ig, 20.0);
             let ust = self.ustunde(&hr);
@@ -147,7 +147,7 @@ impl Ada {
                     self.kutu(rt, f, r, 8.0, BEYAZ, 0.1 * a);
                 }
                 self.simge(rt, f, s, &self.b.dugme, r, BEYAZ, if ust { 0.7 } else { 0.25 } * a);
-                self.bolgeler.push((r, Eylem::KaynakYon(yon)));
+                self.bolgeler.push((en_az_hedef(r, 24.0), Eylem::KaynakYon(yon)));
             }
             // sayfa noktalari (ilerleme yazilarinin ortasinda)
             let ny = alt - 11.0;

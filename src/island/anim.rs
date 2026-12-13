@@ -23,7 +23,7 @@ pub(super) fn anim_kare_baslat(hwnd: HWND) {
                 let hwnd = HWND(h as _);
                 let mut son = Instant::now();
                 loop {
-                    if !ANIM_SURUYOR.load(Ordering::Relaxed) {
+                    if !ANIM_SURUYOR.load(Ordering::Acquire) {
                         std::thread::park();
                         continue;
                     }
@@ -31,7 +31,7 @@ pub(super) fn anim_kare_baslat(hwnd: HWND) {
                         if windows::Win32::Graphics::Dwm::DwmFlush().is_err() {
                             std::thread::sleep(Duration::from_millis(8));
                         }
-                        if ANIM_SURUYOR.load(Ordering::Relaxed) && son.elapsed() >= Duration::from_micros(12_500) {
+                        if ANIM_SURUYOR.load(Ordering::Acquire) && son.elapsed() >= Duration::from_micros(12_500) {
                             son = Instant::now();
                             let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                                 Some(hwnd),
@@ -46,7 +46,7 @@ pub(super) fn anim_kare_baslat(hwnd: HWND) {
             .ok()
             .map(|j| j.thread().clone())
     });
-    ANIM_SURUYOR.store(true, Ordering::Relaxed);
+    ANIM_SURUYOR.store(true, Ordering::Release);
     match isci {
         Some(t) => t.unpark(),
         None => unsafe {

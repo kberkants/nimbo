@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Run unit tests
+        run: cargo test --locked
+      - name: Check release build
+        run: cargo check --release --locked
+      - name: Run clippy
+        run: cargo clippy --all-targets --locked

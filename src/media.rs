@@ -100,6 +100,10 @@ pub struct Kaynak {
     pub sabit: bool,
 }
 pub static KAYNAKLAR: Mutex<Vec<Kaynak>> = Mutex::new(Vec::new());
+/// Kullanicinin hareket etmesin diye disladigi uygulama adlari (kucuk harf)
+pub static DISLANAN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// O an medya oturumu olan tum uygulamalar (dislananlar dahil)
+pub static TUM_UYGULAMALAR: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Gosterilen kaynak (None: Windows'un simdiki oturumu)
 static SECILI: Mutex<Option<String>> = Mutex::new(None);
 /// Kullanici kaynagi sabitledi mi
@@ -141,17 +145,30 @@ fn otomatik_gec(id: &str) {
     *s = Some(id.to_string());
 }
 
-/// Butun oturumlar ve kimlikleri.
+/// Butun oturumlar ve kimlikleri (dislanan uygulamalar filtrelenir, tum adlar TUM_UYGULAMALAR'a yazilir).
 fn oturumlar(y: &Yonetici) -> Vec<(String, Oturum)> {
     let mut v: Vec<(String, Oturum)> = Vec::new();
-    let Ok(liste) = y.GetSessions() else { return v };
+    let mut adlar: Vec<String> = Vec::new();
+    let dislanan = kilit(&DISLANAN).clone();
+    let Ok(liste) = y.GetSessions() else {
+        *kilit(&TUM_UYGULAMALAR) = adlar;
+        return v;
+    };
     let n = liste.Size().unwrap_or(0);
     for i in 0..n {
         let Ok(o) = liste.GetAt(i) else { continue };
         let aumid = o.SourceAppUserModelId().map(|s| s.to_string_lossy()).unwrap_or_default();
+        let ad = kaynak_adi(&aumid);
+        if !ad.is_empty() && !adlar.iter().any(|x| x.eq_ignore_ascii_case(&ad)) {
+            adlar.push(ad.clone());
+        }
+        if dislanan.iter().any(|d| d == &ad.to_lowercase()) {
+            continue;
+        }
         let sira = v.iter().filter(|(id, _)| id.rsplit_once('#').map(|x| x.0) == Some(aumid.as_str())).count();
         v.push((format!("{aumid}#{sira}"), o));
     }
+    *kilit(&TUM_UYGULAMALAR) = adlar;
     v
 }
 
@@ -161,16 +178,23 @@ fn secili_oturum(y: &Yonetici) -> Option<(String, Oturum)> {
 }
 
 fn secili_oturum_listeden(y: &Yonetici, liste: &[(String, Oturum)]) -> Option<(String, Oturum)> {
+    if liste.is_empty() {
+        return None;
+    }
     let secili = kilit(&SECILI).clone();
     if let Some(id) = secili {
         if let Some(x) = liste.iter().find(|(i, _)| *i == id) {
             return Some(x.clone());
         }
     }
-    let simdiki = y.GetCurrentSession().ok()?;
-    let aumid = simdiki.SourceAppUserModelId().ok()?.to_string_lossy();
-    let id = liste.iter().find(|(i, _)| i.rsplit_once('#').map(|x| x.0) == Some(aumid.as_str())).map(|x| x.0.clone()).unwrap_or(format!("{aumid}#0"));
-    Some((id, simdiki))
+    if let Ok(simdiki) = y.GetCurrentSession() {
+        if let Ok(aumid) = simdiki.SourceAppUserModelId().map(|s| s.to_string_lossy()) {
+            if let Some(x) = liste.iter().find(|(i, _)| i.rsplit_once('#').map(|x| x.0) == Some(aumid.as_str())) {
+                return Some(x.clone());
+            }
+        }
+    }
+    liste.first().cloned()
 }
 
 fn caliyor_mu(o: &Oturum) -> bool {
@@ -444,14 +468,14 @@ fn oku(o: &Oturum, p: &windows::Media::Control::GlobalSystemMediaTransportContro
         let bas = z.StartTime().map(|t| t.duration).unwrap_or(0);
         let son = z.EndTime().map(|t| t.duration).unwrap_or(0);
         let kon = z.Position().map(|t| t.duration).unwrap_or(0);
-        sure_ms = (son - bas).max(0) as u64 / 10_000;
-        konum_ms = (kon - bas).max(0) as u64 / 10_000;
+        sure_ms = son.saturating_sub(bas).max(0) as u64 / 10_000;
+        konum_ms = kon.saturating_sub(bas).max(0) as u64 / 10_000;
         // Konum, son guncellendigi andaki deger: calarken aradan gecen sureyi ekle
         if caliyor {
             if let Ok(g) = z.LastUpdatedTime() {
                 let simdi = unsafe { GetSystemTimeAsFileTime() };
                 let simdi = ((simdi.dwHighDateTime as i64) << 32) | simdi.dwLowDateTime as i64;
-                let fark = (simdi - g.universal_time) / 10_000;
+                let fark = simdi.saturating_sub(g.universal_time) / 10_000;
                 if (0..6 * 3600 * 1000).contains(&fark) {
                     konum_ms += fark as u64;
                 }
@@ -477,10 +501,11 @@ fn oku(o: &Oturum, p: &windows::Media::Control::GlobalSystemMediaTransportContro
 fn kapak_oku(p: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties, wic: &IWICImagingFactory) -> Option<Kapak> {
     let ref_ = p.Thumbnail().ok()?;
     let akis = ref_.OpenReadAsync().and_then(|a| a.join()).ok()?;
-    let boy = akis.Size().ok()? as u32;
-    if boy == 0 || boy > 8 * 1024 * 1024 {
+    let boy_u64 = akis.Size().ok()?;
+    if boy_u64 == 0 || boy_u64 > 8 * 1024 * 1024 {
         return None;
     }
+    let boy = boy_u64 as u32;
     let tampon = Buffer::Create(boy).ok()?;
     let ib = akis.ReadAsync(&tampon, boy, InputStreamOptions::None).and_then(|a| a.join()).ok()?;
     let n = ib.Length().ok()? as usize;
@@ -598,8 +623,9 @@ pub fn kaynagi_one_getir(id: &str) -> bool {
             let _ = CloseHandle(ph);
             if tamam {
                 let yol = String::from_utf16_lossy(&tampon[..n as usize]).to_lowercase();
-                let ad = yol.rsplit('\\').next().unwrap_or("").trim_end_matches(".exe").to_string();
-                if ad.len() >= 3 && (a.aumid.contains(&ad) || ad.contains(a.aumid.trim_end_matches(".exe"))) {
+                let ad = yol.rsplit('\\').next().unwrap_or("").strip_suffix(".exe").unwrap_or_else(|| yol.rsplit('\\').next().unwrap_or("")).to_string();
+                let aranan = a.aumid.strip_suffix(".exe").unwrap_or(&a.aumid);
+                if ad.len() >= 3 && aranan.len() >= 3 && (a.aumid.contains(&ad) || ad.contains(aranan)) {
                     a.bulunan = Some(h);
                     return false.into();
                 }
@@ -620,4 +646,15 @@ pub fn kaynagi_one_getir(id: &str) -> bool {
         let _ = SetForegroundWindow(h);
     }
     true
+}
+
+#[cfg(test)]
+mod testler {
+    #[test]
+    fn dislanan_eslesme() {
+        let ad = super::kaynak_adi("chrome.exe");
+        assert_eq!(ad, "Chrome");
+        let dislanan = vec!["chrome".to_string()];
+        assert!(dislanan.iter().any(|d| d == &ad.to_lowercase()));
+    }
 }

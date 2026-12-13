@@ -69,6 +69,18 @@ fn gunluk(metin: &str) {
     if !guvenli(&yol) {
         return;
     }
+    if let Ok(m) = std::fs::metadata(&yol) {
+        if m.len() > 64 * 1024 {
+            if let Ok(icerik) = std::fs::read_to_string(&yol) {
+                let mut yari = icerik.len() / 2;
+                while !icerik.is_char_boundary(yari) {
+                    yari += 1;
+                }
+                let kalan = icerik[yari..].find('\n').map(|i| &icerik[yari + i + 1..]).unwrap_or(&icerik[yari..]);
+                let _ = std::fs::write(&yol, kalan);
+            }
+        }
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&yol) {
         let _ = writeln!(f, "{metin}");
     }
@@ -108,7 +120,10 @@ impl Pawn {
                 None,
             )?;
             let mut donen = 0u32;
-            DeviceIoControl(h, IOCTL_YUKLE, Some(modul.as_ptr() as *const _), modul.len() as u32, None, 0, Some(&mut donen), None)?;
+            if let Err(e) = DeviceIoControl(h, IOCTL_YUKLE, Some(modul.as_ptr() as *const _), modul.len() as u32, None, 0, Some(&mut donen), None) {
+                let _ = CloseHandle(h);
+                return Err(e);
+            }
             // Diger izleme programlariyla PCI erisimini paylasmak icin ortak kilit
             let pci = CreateMutexW(None, false, w!("Global\\Access_PCI")).ok();
             Ok(Pawn { h, pci, intel })
@@ -134,7 +149,10 @@ impl Pawn {
             let kilitli = match self.pci {
                 Some(m) => {
                     let w = WaitForSingleObject(m, 50);
-                    w == WAIT_OBJECT_0 || w == WAIT_ABANDONED
+                    if w != WAIT_OBJECT_0 && w != WAIT_ABANDONED {
+                        return None;
+                    }
+                    true
                 }
                 None => false,
             };
@@ -160,7 +178,10 @@ impl Pawn {
 
     /// Intel: TjMax - dijital okuma (paket; olmazsa cekirdek).
     fn intel_sicaklik(&self) -> Option<f32> {
-        let mut tjmax = ((self.msr_oku(MSR_SICAKLIK_HEDEFI)? >> 16) & 0xFF) as f32;
+        let mut tjmax = self
+            .msr_oku(MSR_SICAKLIK_HEDEFI)
+            .map(|v| ((v >> 16) & 0xFF) as f32)
+            .unwrap_or(100.0);
         if tjmax < 60.0 || tjmax > 130.0 {
             tjmax = 100.0;
         }
@@ -209,17 +230,30 @@ fn main() {
     if unsafe { windows::Win32::Foundation::GetLastError() } == windows::Win32::Foundation::ERROR_ALREADY_EXISTS {
         return;
     }
+    let mut ac_hata = 0u32;
+    let mut bos = 0u32;
     let pawn = loop {
         match Pawn::ac() {
             Ok(p) => break p,
             Err(e) => {
-                gunluk(&format!("PawnIO acilamadi: {e}"));
+                if ac_hata == 0 || ac_hata % 10 == 0 {
+                    gunluk(&format!("PawnIO acilamadi: {e}"));
+                }
+                ac_hata = ac_hata.saturating_add(1);
+                if !ada_calisiyor() {
+                    bos += 1;
+                    if bos > 120 {
+                        return;
+                    }
+                } else {
+                    bos = 0;
+                }
                 std::thread::sleep(Duration::from_secs(30));
             }
         }
     };
     gunluk(&format!("PawnIO acildi, islemci: {}", if pawn.intel { "Intel" } else { "AMD" }));
-    let mut bos = 0u32;
+    bos = 0;
     let mut ilk = true;
     loop {
         if ada_calisiyor() {

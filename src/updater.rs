@@ -12,9 +12,14 @@ fn sayilar(s: &str) -> Vec<u32> {
     s.trim_start_matches(['v', 'V']).split('.').map(|p| p.trim().parse().unwrap_or(0)).collect()
 }
 
-/// `etiket` su an calisan surumden yeni mi?
+/// `etiket` su an calisan surumden yeni mi? (sadece "X.Y.Z" veya "vX.Y.Z" biciminde)
 pub fn yeni_mi(etiket: &str) -> bool {
-    sayilar(etiket) > sayilar(env!("CARGO_PKG_VERSION"))
+    let temiz = etiket.trim().trim_start_matches(['v', 'V']);
+    let parcalar: Vec<&str> = temiz.split('.').collect();
+    if parcalar.len() != 3 || parcalar.iter().any(|p| p.is_empty() || p.len() > 4 || !p.chars().all(|c| c.is_ascii_digit())) {
+        return false;
+    }
+    sayilar(temiz) > sayilar(env!("CARGO_PKG_VERSION"))
 }
 
 /// 0 bos, 1 indiriyor, 2 hata, 3 hazir (program kapanip yenisi acilacak)
@@ -23,8 +28,15 @@ pub static DURUM: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new
 /// Yeni surumu GitHub'dan indirir ve program kapaninca yerine koyup yeniden acar.
 /// Sadece resmi `kberkants/nimbo` surum paketi indirilir; hata olursa mevcut program olduğu gibi kalir.
 pub fn uygula(surum: String, haber: fn()) {
-    if DURUM.swap(1, Ordering::Relaxed) == 1 {
-        return;
+    let mut simdi = DURUM.load(Ordering::Relaxed);
+    loop {
+        if matches!(simdi, 1 | 3) {
+            return;
+        }
+        match DURUM.compare_exchange_weak(simdi, 1, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(d) => simdi = d,
+        }
     }
     std::thread::Builder::new()
         .name("guncelle".into())
@@ -52,51 +64,59 @@ fn indir_ve_hazirla(surum: &str) -> Result<(), String> {
     let klasor = crate::settings::veri_klasoru().join("update");
     let _ = std::fs::remove_dir_all(&klasor);
     std::fs::create_dir_all(&klasor).map_err(|e| e.to_string())?;
-    let zip = klasor.join("nimbo.zip");
-    let yol = format!("/kberkants/nimbo/releases/download/v{surum}/Nimbo-{surum}-windows-x64.zip");
-    let veri = crate::weather::https_indir("github.com", &yol)?;
-    if veri.len() < 100_000 || &veri[..2] != b"PK" {
-        return Err("indirilen dosya zip degil".into());
-    }
-    // ozet dosyasi (ayni surum sayfasinda "<zip adi>.sha256") ile indirilen zip karsilastirilir
-    let ozet_metin = crate::weather::https_al("github.com", &format!("{yol}.sha256"))?;
-    let beklenen: String = ozet_metin.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-    if beklenen.len() != 64 || !beklenen.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err("ozet dosyasi gecersiz".into());
-    }
-    if sha256_hex(&veri) != beklenen {
-        return Err("ozet uyusmuyor, paket kurulmadi".into());
-    }
-    std::fs::write(&zip, &veri).map_err(|e| e.to_string())?;
-    let hedef = std::env::current_exe().map_err(|e| e.to_string())?;
-    let betik = klasor.join("guncelle.ps1");
-    let pid = std::process::id();
-    let icerik = format!(
-        "$ErrorActionPreference='Stop'\r\n\
+    let sonuc = (|| -> Result<(), String> {
+        let zip = klasor.join("nimbo.zip");
+        let yol = format!("/kberkants/nimbo/releases/download/v{surum}/Nimbo-{surum}-windows-x64.zip");
+        let veri = crate::weather::https_indir("github.com", &yol)?;
+        if veri.len() < 100_000 || &veri[..2] != b"PK" {
+            return Err("indirilen dosya zip degil".into());
+        }
+        // ozet dosyasi (ayni surum sayfasinda "<zip adi>.sha256") ile indirilen zip karsilastirilir
+        let ozet_metin = crate::weather::https_al("github.com", &format!("{yol}.sha256"))?;
+        let beklenen: String = ozet_metin.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+        if beklenen.len() != 64 || !beklenen.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err("ozet dosyasi gecersiz".into());
+        }
+        if sha256_hex(&veri) != beklenen {
+            return Err("ozet uyusmuyor, paket kurulmadi".into());
+        }
+        std::fs::write(&zip, &veri).map_err(|e| e.to_string())?;
+        let hedef = std::env::current_exe().map_err(|e| e.to_string())?;
+        let betik = klasor.join("guncelle.ps1");
+        let pid = std::process::id();
+        let icerik = format!(
+            "$ErrorActionPreference='Stop'\r\n\
 try {{ Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
 $k = '{k}'\r\n\
 Expand-Archive -LiteralPath (Join-Path $k 'nimbo.zip') -DestinationPath (Join-Path $k 'ac') -Force\r\n\
 $yeni = Get-ChildItem -LiteralPath (Join-Path $k 'ac') -Recurse -Filter 'nimbo.exe' | Select-Object -First 1\r\n\
-if ($yeni) {{ for ($i = 0; $i -lt 10; $i++) {{ try {{ Copy-Item -LiteralPath $yeni.FullName -Destination '{h}' -Force; break }} catch {{ Start-Sleep -Milliseconds 700 }} }}}}\r\n\
 $kl = Split-Path -Parent '{h}'\r\n\
+$ok = $false\r\n\
+if ($yeni) {{ for ($i = 0; $i -lt 10; $i++) {{ try {{ Copy-Item -LiteralPath $yeni.FullName -Destination '{h}' -Force; $ok = $true; break }} catch {{ Start-Sleep -Milliseconds 700 }} }}}}\r\n\
+if (-not $ok) {{ try {{ Add-Content -LiteralPath (Join-Path $kl 'data\\nimbo.log') -Value 'guncelleme: nimbo.exe kopyalanamadi' -ErrorAction SilentlyContinue }} catch {{}} }}\r\n\
 foreach ($ad in 'nimbo-temperature.exe','setup-temperature.ps1') {{ $y = Get-ChildItem -LiteralPath (Join-Path $k 'ac') -Recurse -Filter $ad | Select-Object -First 1; $e = Join-Path $kl $ad; if ($y -and (Test-Path -LiteralPath $e)) {{ try {{ Copy-Item -LiteralPath $y.FullName -Destination $e -Force -ErrorAction Stop }} catch {{}} }} }}\r\n\
-Start-Process '{h}'\r\n\
+Start-Process explorer.exe -ArgumentList '\"{h}\"'\r\n\
 Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue\r\n",
-        k = crate::uninstall::ps_kac(&klasor.display().to_string()),
-        h = crate::uninstall::ps_kac(&hedef.display().to_string()),
-    );
-    std::fs::write(&betik, format!("\u{feff}{icerik}")).map_err(|e| e.to_string())?;
-    use std::os::windows::process::CommandExt;
-    // PATH'te onde duran sahte bir powershell.exe calismasin: tam yol
-    let ps = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
-        .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
-    std::process::Command::new(ps)
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
-        .arg(&betik)
-        .creation_flags(0x0800_0000)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+            k = crate::uninstall::ps_kac(&klasor.display().to_string()),
+            h = crate::uninstall::ps_kac(&hedef.display().to_string()),
+        );
+        std::fs::write(&betik, format!("\u{feff}{icerik}")).map_err(|e| e.to_string())?;
+        use std::os::windows::process::CommandExt;
+        // PATH'te onde duran sahte bir powershell.exe calismasin: tam yol
+        let ps = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+            .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+        std::process::Command::new(ps)
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
+            .arg(&betik)
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if sonuc.is_err() {
+        let _ = std::fs::remove_dir_all(&klasor);
+    }
+    sonuc
 }
 
 /// SHA-256 (kucuk dosyalar icin yeterli, disaridan kutuphane gerekmez).

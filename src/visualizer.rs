@@ -48,12 +48,12 @@ pub fn baslat() {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let mut d = Dinleyici::default();
             loop {
-                if !ISTEK.load(Ordering::Relaxed) {
+                if !ISTEK.load(Ordering::Acquire) {
                     if d.istemci.is_some() {
                         d.kapat();
                         *crate::battery::kilit(&CUBUKLAR) = [0.0; BANT];
                     }
-                    std::thread::park_timeout(Duration::from_millis(500));
+                    std::thread::park();
                     continue;
                 }
                 d.adim();
@@ -68,7 +68,7 @@ pub fn baslat() {
 
 /// Uyuyan is parcacigini hemen uyandirmak icin
 pub fn iste(acik: bool) {
-    let onceki = ISTEK.swap(acik, Ordering::Relaxed);
+    let onceki = ISTEK.swap(acik, Ordering::Release);
     if acik && !onceki {
         if let Some(t) = crate::battery::kilit(&ISCI).as_ref() {
             t.unpark();
@@ -82,10 +82,12 @@ struct Dinleyici {
     yakala: Option<IAudioCaptureClient>,
     kanal: usize,
     bit: u16,
+    float_mi: bool,
     hz: f32,
     halka: std::collections::VecDeque<f32>,
     son_veri: Option<Instant>,
     son_kontrol: Option<Instant>,
+    son_hata: Option<Instant>,
     tepe: f32,
     uyarildi: bool,
     /// Su an dinlenen muzik sureci (None: tum ses)
@@ -197,6 +199,7 @@ impl Dinleyici {
             istemci.Start()?;
             self.kanal = 2;
             self.bit = 32;
+            self.float_mi = true;
             self.hz = 48000.0;
             self.istemci = Some(istemci);
             self.yakala = Some(yakala);
@@ -226,6 +229,16 @@ impl Dinleyici {
             let b = *bicim;
             self.kanal = b.nChannels.max(1) as usize;
             self.bit = b.wBitsPerSample;
+            self.float_mi = if b.wFormatTag == 3 {
+                true
+            } else if b.wFormatTag == 0xFFFE && b.cbSize >= 22 {
+                // WAVEFORMATEXTENSIBLE::SubFormat (offset 24, 16 bayt): KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+                const IEEE_FLOAT_GUID: [u8; 16] = [3, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71];
+                let alt = std::slice::from_raw_parts((bicim as *const u8).add(24), 16);
+                alt == IEEE_FLOAT_GUID
+            } else {
+                false
+            };
             self.hz = (b.nSamplesPerSec as f32).max(8000.0);
             let sonuc = istemci.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2_000_000, 0, bicim, None);
             CoTaskMemFree(Some(bicim as *const _));
@@ -246,6 +259,8 @@ impl Dinleyici {
             }
         }
         self.yakala = None;
+        self.tepe = 0.0;
+        self.duzgun = [0.0; BANT];
     }
 
     unsafe fn adim(&mut self) {
@@ -257,10 +272,15 @@ impl Dinleyici {
             self.son_kontrol = Some(simdi);
         }
         if self.istemci.is_none() || (kontrol && kaynak_pid() != self.pid) {
-            self.kapat();
-            if unsafe { self.ac() }.is_err() {
+            if self.istemci.is_none() && self.son_hata.is_some_and(|h| simdi.saturating_duration_since(h) < Duration::from_millis(1500)) {
                 return;
             }
+            self.kapat();
+            if unsafe { self.ac() }.is_err() {
+                self.son_hata = Some(simdi);
+                return;
+            }
+            self.son_hata = None;
         }
         let Some(y) = self.yakala.clone() else { return };
         let mut geldi = false;
@@ -288,8 +308,12 @@ impl Dinleyici {
                             t += match self.bit {
                                 16 => std::ptr::read_unaligned((veri as *const i16).add(j)) as f32 / 32768.0,
                                 32 => {
-                                    let v = std::ptr::read_unaligned((veri as *const f32).add(j));
-                                    if v.is_finite() { v } else { 0.0 }
+                                    if self.float_mi {
+                                        let v = std::ptr::read_unaligned((veri as *const f32).add(j));
+                                        if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 }
+                                    } else {
+                                        std::ptr::read_unaligned((veri as *const i32).add(j)) as f32 / 2_147_483_648.0
+                                    }
                                 }
                                 24 => {
                                     let b = veri.add(j * 3);

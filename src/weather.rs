@@ -46,9 +46,13 @@ fn https_bayt(sunucu: &str, yol: &str, azami: usize, okuma_ms: i32, toplam_ms: i
             WinHttpSendRequest(istek, None, None, 0, 0, 0).map_err(|e| e.to_string())?;
             WinHttpReceiveResponse(istek, std::ptr::null_mut()).map_err(|e| e.to_string())?;
             durum_200(istek)?;
+            let bitis = std::time::Instant::now() + std::time::Duration::from_millis(toplam_ms.max(1000) as u64);
             let mut veri = Vec::new();
             let mut parca = [0u8; 8192];
             loop {
+                if std::time::Instant::now() >= bitis {
+                    return Err("zaman asimi".into());
+                }
                 let mut okunan = 0u32;
                 WinHttpReadData(istek, parca.as_mut_ptr() as *mut _, parca.len() as u32, &mut okunan)
                     .map_err(|e| e.to_string())?;
@@ -398,6 +402,7 @@ pub fn baslat(ilk_sehir: Option<Konum>, haber: fn()) {
                 match rx.recv_timeout(Duration::from_secs(bekle)) {
                     Ok(yeni) => {
                         sehir = yeni;
+                        hatali = 0;
                         if sehir.is_none() {
                             *kilit(&HAVA) = None;
                             haber();

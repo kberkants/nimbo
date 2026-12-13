@@ -77,7 +77,80 @@ pub struct Olcum {
 }
 
 #[derive(Default)]
+struct Ortak {
+    acik: std::sync::atomic::AtomicBool,
+    veri: std::sync::Mutex<(Olcum, Vec<f32>)>,
+}
+
+#[derive(Default)]
 pub struct Sistem {
+    pub son: Olcum,
+    /// Son 60 saniyenin islemci kullanimi
+    pub gecmis: Vec<f32>,
+    ortak: Option<std::sync::Arc<Ortak>>,
+    isci: Option<std::thread::Thread>,
+}
+
+impl Drop for Sistem {
+    fn drop(&mut self) {
+        if let Some(o) = &self.ortak {
+            o.acik.store(false, std::sync::atomic::Ordering::Release);
+        }
+        if let Some(t) = &self.isci {
+            t.unpark();
+        }
+    }
+}
+
+impl Sistem {
+    pub fn olc(&mut self) {
+        use std::sync::atomic::Ordering;
+        if self.ortak.is_none() {
+            let ortak = std::sync::Arc::new(Ortak::default());
+            let o2 = ortak.clone();
+            let h = std::thread::Builder::new()
+                .name("sistem".into())
+                .stack_size(256 * 1024)
+                .spawn(move || {
+                    let mut olcucu = Olcucu::default();
+                    loop {
+                        if !o2.acik.load(Ordering::Acquire) {
+                            olcucu.dinlen();
+                            std::thread::park();
+                            continue;
+                        }
+                        olcucu.olc();
+                        *crate::battery::kilit(&o2.veri) = (olcucu.son, olcucu.gecmis.clone());
+                        std::thread::park_timeout(std::time::Duration::from_secs(1));
+                    }
+                })
+                .ok()
+                .map(|j| j.thread().clone());
+            self.ortak = Some(ortak);
+            self.isci = h;
+        }
+        if let Some(o) = &self.ortak {
+            if !o.acik.swap(true, Ordering::Release) {
+                if let Some(t) = &self.isci {
+                    t.unpark();
+                }
+            }
+            let (son, gecmis) = crate::battery::kilit(&o.veri).clone();
+            self.son = son;
+            self.gecmis = gecmis;
+        }
+    }
+
+    /// Sekme kapaninca: bir sonraki acilista ilk olcum sifirdan baslasin.
+    pub fn dinlen(&mut self) {
+        if let Some(o) = &self.ortak {
+            o.acik.store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Olcucu {
     onceki: Option<(u64, u64)>,
     sorgu: Option<(PDH_HQUERY, PDH_HCOUNTER)>,
     kartlar: Option<Vec<u32>>,
@@ -93,7 +166,7 @@ fn ft(f: FILETIME) -> u64 {
     ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
 }
 
-impl Drop for Sistem {
+impl Drop for Olcucu {
     fn drop(&mut self) {
         if let Some((q, _)) = self.sorgu.take() {
             unsafe {
@@ -108,7 +181,7 @@ impl Drop for Sistem {
     }
 }
 
-impl Sistem {
+impl Olcucu {
     pub fn olc(&mut self) {
         let mut o = Olcum::default();
         // islemci
@@ -136,13 +209,13 @@ impl Sistem {
         }
         // Nimbo'nun kendisi
         unsafe {
-            use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+            use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
             use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
             use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
             let p = GetCurrentProcess();
-            let mut pm = PROCESS_MEMORY_COUNTERS { cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32, ..Default::default() };
-            if K32GetProcessMemoryInfo(p, &mut pm, pm.cb).as_bool() {
-                o.nimbo_bellek = pm.WorkingSetSize as f32 / (1024.0 * 1024.0);
+            let mut pm = PROCESS_MEMORY_COUNTERS_EX { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+            if K32GetProcessMemoryInfo(p, &mut pm as *mut _ as *mut PROCESS_MEMORY_COUNTERS, pm.cb).as_bool() {
+                o.nimbo_bellek = pm.PrivateUsage as f32 / (1024.0 * 1024.0);
             }
             let (mut a, mut b, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
             if GetProcessTimes(p, &mut a, &mut b, &mut k, &mut u).is_ok() {
@@ -185,7 +258,7 @@ impl Sistem {
         let en_taze = adaylar
             .into_iter()
             .filter_map(|y| {
-                let g = std::fs::metadata(&y).and_then(|m| m.modified()).ok()?.elapsed().ok()?;
+                let g = std::fs::metadata(&y).and_then(|m| m.modified()).ok()?.elapsed().unwrap_or(std::time::Duration::ZERO);
                 Some((g, y))
             })
             .min_by_key(|(g, _)| *g);
@@ -256,24 +329,38 @@ impl Sistem {
         unsafe {
             if self.kartlar.is_none() {
                 let mut l = KmtListe { n: 0, p: std::ptr::null_mut() };
-                D3DKMTEnumAdapters2(&mut l);
-                let mut v = vec![KmtKart::default(); l.n as usize];
-                l.p = v.as_mut_ptr();
-                let tamam = l.n > 0 && D3DKMTEnumAdapters2(&mut l) >= 0;
-                self.kartlar = Some(if tamam { v.iter().take(l.n as usize).map(|k| k.h).collect() } else { Vec::new() });
+                if D3DKMTEnumAdapters2(&mut l) >= 0 && l.n > 0 {
+                    let mut v = vec![KmtKart::default(); l.n as usize];
+                    l.p = v.as_mut_ptr();
+                    if D3DKMTEnumAdapters2(&mut l) >= 0 {
+                        self.kartlar = Some(v.iter().take(l.n as usize).map(|k| k.h).collect());
+                    }
+                }
             }
             let mut en: Option<f32> = None;
-            for &h in self.kartlar.as_ref()? {
-                let mut p = KartPerf::default();
-                let mut s = KmtSorgu {
-                    h,
-                    tur: KMTQAITYPE_ADAPTERPERFDATA,
-                    veri: &mut p as *mut _ as *mut _,
-                    boyut: size_of::<KartPerf>() as u32,
-                };
-                if D3DKMTQueryAdapterInfo(&mut s) >= 0 && p.sicaklik > 0 && p.sicaklik < 1500 {
-                    let t = p.sicaklik as f32 / 10.0;
-                    en = Some(en.map_or(t, |e: f32| e.max(t)));
+            let mut sorgu_ok = false;
+            if let Some(kartlar) = self.kartlar.as_ref() {
+                for &h in kartlar {
+                    let mut p = KartPerf::default();
+                    let mut s = KmtSorgu {
+                        h,
+                        tur: KMTQAITYPE_ADAPTERPERFDATA,
+                        veri: &mut p as *mut _ as *mut _,
+                        boyut: size_of::<KartPerf>() as u32,
+                    };
+                    if D3DKMTQueryAdapterInfo(&mut s) >= 0 {
+                        sorgu_ok = true;
+                        if p.sicaklik > 0 && p.sicaklik < 1500 {
+                            let t = p.sicaklik as f32 / 10.0;
+                            en = Some(en.map_or(t, |e: f32| e.max(t)));
+                        }
+                    }
+                }
+                if !sorgu_ok && !kartlar.is_empty() {
+                    for &h in kartlar {
+                        let _ = D3DKMTCloseAdapter(&h);
+                    }
+                    self.kartlar = None;
                 }
             }
             en

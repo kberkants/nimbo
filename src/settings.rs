@@ -117,6 +117,10 @@ pub struct Ayarlar {
     pub pano_sure_acik: bool,
     /// Pano: bu programlardan kopyalananlar hic kaydedilmez (parola yoneticileri)
     pub pano_dislanan: Vec<String>,
+    /// Muzik / dalga: bu uygulamalardan gelen medya yoksayilir ("chrome", "spotify"...)
+    pub muzik_dislanan: Vec<String>,
+    /// On plandaki pencere buyutulmus (maximized) iken ince isik cubuguna kucul
+    pub buyutulmus_ince: bool,
 }
 
 impl Default for Ayarlar {
@@ -183,6 +187,8 @@ impl Default for Ayarlar {
                 .into_iter()
                 .map(String::from)
                 .collect(),
+            muzik_dislanan: Vec::new(),
+            buyutulmus_ince: false,
         }
     }
 }
@@ -241,18 +247,28 @@ fn eski_veriyi_tasi(ana: &std::path::Path, yeni: &std::path::Path) {
 impl Ayarlar {
     pub fn ac() -> Ayarlar {
         let yol = veri_klasoru().join("settings.json");
-        match fs::read_to_string(&yol) {
-            Ok(m) => match serde_json::from_str(m.trim_start_matches('\u{feff}')) {
-                Ok(a) => a,
-                Err(e) => {
-                    gunluk(&format!("settings.json bozuk, varsayilanlar kullaniliyor: {e}"));
-                    // sonraki kayit bozuk dosyanin ustune yazmasin
-                    let _ = fs::copy(&yol, yol.with_extension("json.bozuk"));
-                    Ayarlar::default()
+        for deneme in 0..4 {
+            match fs::read_to_string(&yol) {
+                Ok(m) => {
+                    return match serde_json::from_str(m.trim_start_matches('\u{feff}')) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            gunluk(&format!("settings.json bozuk, varsayilanlar kullaniliyor: {e}"));
+                            // sonraki kayit bozuk dosyanin ustune yazmasin
+                            let _ = fs::copy(&yol, yol.with_extension("json.bozuk"));
+                            Ayarlar::default()
+                        }
+                    };
                 }
-            },
-            Err(_) => Ayarlar::default(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ayarlar::default(),
+                Err(e) if deneme == 3 => {
+                    gunluk(&format!("settings.json okunamadi, varsayilanlar kullaniliyor: {e}"));
+                    return Ayarlar::default();
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
         }
+        Ayarlar::default()
     }
 
     pub fn kaydet(&self) {

@@ -150,15 +150,14 @@ pub fn sor_ve_baslat() -> bool {
 fn baslat(ayarlari_sil: bool) -> bool {
     let exe = exe_yolu();
     let Some(klasor) = exe.parent() else { return false };
-    // sadece bizim dosyalar; klasorun tamamina dokunulmaz
-    settings::baslangic_ayarla(false);
-    liste_kaydi(false);
-    masaustu_kisayolu(false);
     let betik = format!(
         r#"$ErrorActionPreference = 'SilentlyContinue'
 $exe = {exe}
 $dir = {dir}
 Wait-Process -Id {pid} -Timeout 20
+$calisan = Get-Process nimbo | Where-Object {{ $_.Path -eq $exe }}
+foreach ($p in $calisan) {{ $null = $p.CloseMainWindow() }}
+if ($calisan) {{ Start-Sleep -Milliseconds 600 }}
 Get-Process nimbo | Where-Object {{ $_.Path -eq $exe }} | Stop-Process -Force
 if (Get-ScheduledTask -TaskName 'Nimbo Temperature') {{
     # yonetici yetkisiyle diskteki bir dosyayi degil, sabit komutu calistir
@@ -169,7 +168,7 @@ if (Get-ScheduledTask -TaskName 'Nimbo Temperature') {{
 }}
 Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) '{lnk}') -Force
 Start-Sleep -Milliseconds 800
-foreach ($f in 'nimbo.exe','nimbo-temperature.exe','nimbo-sicaklik.exe','setup-temperature.ps1','LICENSE.txt','LICENSE-PawnIO-module.txt','INTEL-TEST.txt') {{
+foreach ($f in 'nimbo.exe','nimbo-temperature.exe','nimbo-sicaklik.exe','setup-temperature.ps1','LICENSE.txt','THIRD_PARTY_NOTICES.txt','LICENSE-PawnIO-module.txt','INTEL-TEST.txt') {{
     Remove-Item -LiteralPath (Join-Path $dir $f) -Force
 }}
 if ({sil}) {{
@@ -217,9 +216,14 @@ Remove-Item -LiteralPath $PSCommandPath -Force
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
     if r.is_err() {
+        let _ = std::fs::remove_file(&yol);
         settings::gunluk("kaldirma betigi baslatilamadi");
         return false;
     }
+    // sadece bizim dosyalar; klasorun tamamina dokunulmaz
+    settings::baslangic_ayarla(false);
+    liste_kaydi(false);
+    masaustu_kisayolu(false);
     settings::gunluk("kaldirma baslatildi");
     true
 }

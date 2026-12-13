@@ -1,3 +1,9 @@
 /target
 /program/
 *.log
+/HANDOFF.md
+/analiz/
+/github-onizleme.html
+*.zip
+*.sha256
+*.pdb

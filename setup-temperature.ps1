@@ -21,8 +21,12 @@ if (-not $admin) {
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"")
     if ($Remove) { $argList += '-Remove' }
     if ($Silent) { $argList += '-Silent' }
-    Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList $argList
-    exit
+    try {
+        Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList $argList
+    } catch {
+        Write-Host 'Administrator permission was cancelled. Temperature setup skipped.'
+    }
+    exit 0
 }
 
 if ($Remove) {
@@ -37,9 +41,9 @@ if ($Remove) {
 }
 
 $helper = Join-Path $folder 'nimbo-temperature.exe'
-if (-not (Test-Path $helper)) {
+if (-not (Test-Path -LiteralPath $helper)) {
     Write-Host "nimbo-temperature.exe was not found next to this script ($folder)."
-    Read-Host 'Press Enter to close'
+    if (-not $Silent) { Read-Host 'Press Enter to close' }
     exit 1
 }
 
@@ -48,10 +52,14 @@ if ($pawnio) {
     Write-Host "PawnIO is already installed ($($pawnio.DisplayVersion))."
 } else {
     Write-Host 'Installing PawnIO (signed driver by namazso) with winget...'
-    winget install --id namazso.PawnIO -e --accept-package-agreements --accept-source-agreements
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        try {
+            winget install --id namazso.PawnIO -e --accept-package-agreements --accept-source-agreements
+        } catch {}
+    }
     if (-not (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO' -ErrorAction SilentlyContinue)) {
         Write-Host 'PawnIO could not be installed. Install it from https://pawnio.eu and run this script again.'
-        Read-Host 'Press Enter to close'
+        if (-not $Silent) { Read-Host 'Press Enter to close' }
         exit 1
     }
 }
@@ -59,11 +67,11 @@ if ($pawnio) {
 # The helper runs with admin rights, so it must not sit in a folder normal programs can write to:
 # copy it to Program Files (admin-only); it writes its output next to itself, also in that admin-only folder.
 $installDir = Join-Path $env:ProgramFiles 'Nimbo'
-New-Item -ItemType Directory -Force $installDir | Out-Null
+New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 Get-Process nimbo-temperature -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 300
 $secureHelper = Join-Path $installDir 'nimbo-temperature.exe'
-Copy-Item $helper $secureHelper -Force
+Copy-Item -LiteralPath $helper -Destination $secureHelper -Force
 
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $action = New-ScheduledTaskAction -Execute $secureHelper -WorkingDirectory $installDir
@@ -73,4 +81,4 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 Start-ScheduledTask -TaskName $task
 Write-Host "Done. The CPU temperature shows up in Nimbo's System tab within a few seconds."
-Read-Host 'Press Enter to close'
+if (-not $Silent) { Read-Host 'Press Enter to close' }

@@ -204,6 +204,9 @@ pub fn ay_gun_sayisi(yil: i32, ay: u32) -> u32 {
 
 /// Ayin 1'i haftanin kacinci gunu (0 = Pazartesi).
 pub fn ilk_gun(yil: i32, ay: u32) -> u32 {
+    if !(1..=12).contains(&ay) {
+        return 0;
+    }
     // Sakamoto: 0 = Pazar
     const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
     let y = if ay < 3 { yil - 1 } else { yil };

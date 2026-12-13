@@ -321,7 +321,8 @@ impl Ses {
         // ayni program ve 2 sn'den taze ise onceki taramanin kulplari kullanilir; yeni ses oturumu acildiysa en gec 2 sn sonra yakalanir
         let gecerli = matches!(&*onbellek, Some((a, t, _)) if a == anahtar && t.elapsed() < std::time::Duration::from_secs(2));
         if !gecerli {
-            let kulplar: Vec<_> = self.oturumlar().into_iter().filter(|(e, _, _)| e.eq_ignore_ascii_case(anahtar)).map(|(_, h, _)| h).collect();
+            let aranan = anahtar.to_lowercase();
+            let kulplar: Vec<_> = self.oturumlar().into_iter().filter(|(e, _, _)| e.to_lowercase() == aranan).map(|(_, h, _)| h).collect();
             *onbellek = Some((anahtar.to_string(), std::time::Instant::now(), kulplar));
         }
         if let Some((_, _, kulplar)) = &*onbellek {
@@ -337,14 +338,15 @@ impl Ses {
     }
 
     pub fn uygulama_sessiz(&self, anahtar: &str) {
+        let aranan = anahtar.to_lowercase();
         let liste = self.oturumlar();
         // uygulamanin tum oturumlari sessizse ac, degilse hepsini sustur
         let simdi = liste
             .iter()
-            .filter(|(e, _, _)| e.eq_ignore_ascii_case(anahtar))
+            .filter(|(e, _, _)| e.to_lowercase() == aranan)
             .all(|(_, h, _)| unsafe { h.GetMute().map(|b| b.as_bool()).unwrap_or(false) });
         for (exe, h, _) in liste {
-            if exe.eq_ignore_ascii_case(anahtar) {
+            if exe.to_lowercase() == aranan {
                 unsafe {
                     let _ = h.SetMute(!simdi, std::ptr::null());
                 }

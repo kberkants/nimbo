@@ -262,7 +262,7 @@ pub fn simgeleri_one_al() {
         }
         let mut i = 0u32;
         loop {
-            let mut ad = [0u16; 128];
+            let mut ad = [0u16; 256];
             let mut boy = ad.len() as u32;
             if RegEnumKeyExW(kok, i, Some(PWSTR(ad.as_mut_ptr())), &mut boy, None, None, None, None).is_err() {
                 break;

@@ -303,7 +303,7 @@ fn kollar() -> Vec<Genel> {
     use windows::System::Power::BatteryStatus;
     let mut liste = Vec::new();
     let Ok(v) = RawGameController::RawGameControllers() else { return liste };
-    for k in v {
+    for (idx, k) in v.into_iter().enumerate() {
         let Ok(r) = k.TryGetBatteryReport() else { continue };
         let kalan = r.RemainingCapacityInMilliwattHours().and_then(|x| x.Value()).ok();
         let tam = r.FullChargeCapacityInMilliwattHours().and_then(|x| x.Value()).ok();
@@ -317,8 +317,14 @@ fn kollar() -> Vec<Genel> {
         }
         let ad = k.DisplayName().map(|s| String::from_utf16_lossy(&s)).unwrap_or_default();
         let ad = if ad.is_empty() { "Controller".to_string() } else { ad };
+        let kimlik = k
+            .NonRoamableId()
+            .map(|s| String::from_utf16_lossy(&s))
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{ad}#{idx}"));
         liste.push(Genel {
-            id: sabitle(format!("kol:{ad}")),
+            id: sabitle(format!("kol:{kimlik}")),
             ad: sabitle(ad),
             tur: "gamepad",
             okuma: Okuma {
@@ -371,10 +377,10 @@ fn hid_piller() -> Vec<Genel> {
                 break;
             }
             i += 1;
-            // ayrinti: cbSize (4) + yol (UTF-16); x64'te cbSize = 8
+            // ayrinti: cbSize (4/8) + yol (UTF-16)
             let mut tampon = vec![0u64; 256];
             let detay = tampon.as_mut_ptr() as *mut windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVICE_INTERFACE_DETAIL_DATA_W;
-            (*detay).cbSize = 8;
+            (*detay).cbSize = size_of::<windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
             if SetupDiGetDeviceInterfaceDetailW(h, &ara, Some(detay), (tampon.len() * 8) as u32, None, None).is_err() {
                 continue;
             }
@@ -410,7 +416,7 @@ fn hid_piller() -> Vec<Genel> {
                     let mut d = 0u32;
                     DeviceIoControl(dosya, 0x294044, Some(girdi.as_ptr() as *const _), 12, Some(cikti.as_mut_ptr() as *mut _), cikti.len() as u32, Some(&mut d), None).is_ok()
                 };
-                let mut bilgi = [0u8; 32];
+                let mut bilgi = [0u8; 36];
                 let mut ad_ham = [0u8; 256];
                 let bilgi_ok = sor(0, &mut bilgi);
                 let ad = if sor(4, &mut ad_ham) { yazi(&ad_ham) } else { String::new() };
@@ -421,13 +427,23 @@ fn hid_piller() -> Vec<Genel> {
                 let durum_ok = DeviceIoControl(dosya, 0x29404C, Some(bekle.as_ptr() as *const _), 20, Some(durum.as_mut_ptr() as *mut _), 16, Some(&mut d), None).is_ok();
                 if bilgi_ok && durum_ok {
                     let u = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-                    let (yetenek, tam) = (u(&bilgi, 0), u(&bilgi, 16));
+                    let (_yetenek, tam) = (u(&bilgi, 0), u(&bilgi, 16));
                     let (guc, kap) = (u(&durum, 0), u(&durum, 4));
-                    let seviye = if yetenek & 0x4000_0000 != 0 || tam == 0 { kap.min(100) } else { (kap as u64 * 100 / tam as u64).min(100) as u32 };
+                    let seviye = if tam > 0 && tam != 0xFFFF_FFFF {
+                        (kap as u64 * 100 / tam as u64).min(100) as u32
+                    } else {
+                        kap.min(100)
+                    };
                     if kap != 0xFFFF_FFFF {
                         let ad = if ad.is_empty() { "HID".to_string() } else { ad };
+                        let id = if ad == "HID" {
+                            let h = yol.bytes().fold(0xcbf29ce484222325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100000001b3));
+                            format!("hid:{h:x}")
+                        } else {
+                            format!("hid:{ad}")
+                        };
                         liste.push(Genel {
-                            id: sabitle(format!("hid:{ad}")),
+                            id: sabitle(id),
                             tur: tur_tahmin(&ad),
                             ad: sabitle(ad),
                             okuma: Okuma { seviye: seviye as u8, sarj: guc & 4 != 0, mv: None },

@@ -94,15 +94,27 @@ pub fn baslat(haber: fn()) {
                 }
             };
             let mut ilk = true;
+            let mut bekleyen = false;
             loop {
                 tur_yap(&mut api, ilk);
                 ilk = false;
-                TARANIYOR.store(false, Ordering::Relaxed);
+                if !bekleyen {
+                    TARANIYOR.store(false, Ordering::Relaxed);
+                }
                 haber();
+                if bekleyen {
+                    bekleyen = false;
+                    continue;
+                }
                 match rx.recv_timeout(Duration::from_secs(60)) {
-                    Ok(()) | Err(RecvTimeoutError::Timeout) => {
-                        // ust uste gelen istekleri tek tura indir
+                    Ok(()) => {
                         while rx.try_recv().is_ok() {}
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        if rx.try_recv().is_ok() {
+                            bekleyen = true;
+                            while rx.try_recv().is_ok() {}
+                        }
                     }
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
@@ -166,8 +178,15 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
         }
         // Markadan bagimsiz: Bluetooth, oyun kollari, laptop pili
         for g in crate::battery_generic::tara() {
-            if yeni.iter().any(|c| c.id == g.id || ayni_cihaz(c, g.id, g.ad)) {
+            if yeni.iter().any(|c| c.id == g.id) {
                 continue;
+            }
+            if let Some(pos) = yeni.iter().position(|c| ayni_cihaz(c, g.id, g.ad)) {
+                if matches!(yeni[pos].hal, Hal::Acik { .. }) {
+                    continue;
+                }
+                // alici takili ama cihaz Bluetooth'a gecmis: kapali marka girdisini canli Bluetooth okumasiyla degistir
+                yeni.remove(pos);
             }
             let hal = Hal::Acik { seviye: g.okuma.seviye, sarj: g.okuma.sarj };
             let onceki = eski.iter().find(|c| c.id == g.id).map(|c| c.hal);

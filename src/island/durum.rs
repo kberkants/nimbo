@@ -252,6 +252,7 @@ impl Ada {
     }
 
     pub(super) fn sekme_acildi(&mut self) {
+        self.ipucu_temizle();
         self.sekme_ayar = false;
         // baska sekmeye gecince arama/yazma kutulari kapansin (yoksa ada acik kalir)
         self.pano_ara = None;
@@ -259,6 +260,7 @@ impl Ada {
         self.duzen_bitir();
         if self.sekme == Sekme::Parlaklik {
             crate::brightness::tara();
+            crate::radio::yenile(crate::telsiz_haber);
         }
         if self.sekme != Sekme::Saat {
             self.takvim = None;
@@ -284,11 +286,12 @@ impl Ada {
         // Arama/yazma kutusu acikken ada acik tutulur; ama fare disarida ve 10 sn tus basilmadiysa birak
         if self.fare_ustunde {
             self.yazma_son = simdi;
-        } else if (self.sehir_ara.is_some() || self.pano_ara.is_some() || self.duzen.is_some())
+        } else if (self.sehir_ara.is_some() || self.pano_ara.is_some() || self.not_yaz.is_some() || self.duzen.is_some())
             && simdi.duration_since(self.yazma_son) > Duration::from_secs(10)
         {
             self.sehir_ara = None;
             self.pano_ara = None;
+            self.not_yaz = None;
             self.duzen_bitir();
             degisti = true;
         }
@@ -327,6 +330,18 @@ impl Ada {
                 }
             }
             gunluk(if oyunda { "oyun/tam ekran: ada gizlendi" } else { "oyun bitti: ada geri geldi" });
+        }
+        let buyut = ayar.buyutulmus_ince && !self.oyunda && crate::fullscreen::buyutulmus_var_mi(self.hwnd);
+        if buyut != self.buyutulmus {
+            self.buyutulmus = buyut;
+            degisti = true;
+        }
+        for metin in self.notlar.vadesi_gelenler() {
+            self.bildirim_ekle(Bildirim::yeni(S_SAAT, self.vurgu(), metin, String::new()));
+            if ayar.zaman_ses && !ayar.rahatsiz {
+                crate::sounds::cal(crate::sounds::Ses::SureDoldu);
+            }
+            degisti = true;
         }
         if self.zorla_bitis.is_some_and(|b| b <= simdi) {
             self.zorla_bitis = None;
@@ -419,7 +434,7 @@ impl Ada {
             }
             return (Gorunum::Gizli, 0.0, 0.0);
         }
-        if self.fare_ustunde || self.zorla_bitis.is_some() || self.gorunus.acik_kalsin || self.duzen.is_some() || self.sehir_ara.is_some() || self.pano_ara.is_some() {
+        if self.fare_ustunde || self.zorla_bitis.is_some() || self.gorunus.acik_kalsin || self.duzen.is_some() || self.sehir_ara.is_some() || self.pano_ara.is_some() || self.not_yaz.is_some() {
             return (Gorunum::Acik, ACIK_G, ACIK_Y);
         }
         let simdi = Instant::now();
@@ -432,17 +447,14 @@ impl Ada {
         if let Some(b) = bildirim {
             return (Gorunum::Bildirim, self.bildirim_gen(b), 40.0);
         }
-        if ayar.huzme {
+        if ayar.huzme || (ayar.buyutulmus_ince && self.buyutulmus) {
             return (Gorunum::Huzme, 220.0, 12.0);
         }
-        let ek = isik_ek(self.isiklar(ayar));
+        let ek = isik_ek(self.isiklar(ayar)) + if self.mik_konusuyor(ayar) { 16.0 } else { 0.0 };
         let (g, w, h) = self.kisa_hedef(ayar);
-        if g == Gorunum::Gizli && ek == 0.0 && self.mik_konusuyor(ayar) {
-            return (Gorunum::Isik, 28.0, 24.0);
-        }
         if ek > 0.0 {
             if g == Gorunum::Gizli {
-                return (Gorunum::Isik, ek + 10.0, 24.0);
+                return (Gorunum::Isik, (ek + 12.0).max(28.0), 24.0);
             }
             return (g, w + ek, h);
         }
@@ -494,25 +506,25 @@ impl Ada {
 
     pub(super) fn olc(&self, metin: &str, f: &IDWriteTextFormat) -> f32 {
         use windows::core::Interface;
-        let anahtar = (metin.to_string(), f.as_raw() as usize);
-        if let Some(&g) = self.olc_onb.borrow().get(&anahtar) {
+        let fid = f.as_raw() as usize;
+        if let Some(g) = self.olc_onb.borrow().get(&fid).and_then(|m| m.get(metin)).copied() {
             return g;
         }
-        let s = utf16(metin);
         let mut sonuc = metin.chars().count() as f32 * 7.0;
-        unsafe {
-            if let Ok(l) = self.dw.CreateTextLayout(&s, f, 2000.0, 40.0) {
+        utf16_ile(metin, |s| unsafe {
+            if let Ok(l) = self.dw.CreateTextLayout(s, f, 2000.0, 40.0) {
                 let mut m = DWRITE_TEXT_METRICS::default();
                 if l.GetMetrics(&mut m).is_ok() {
                     sonuc = m.widthIncludingTrailingWhitespace;
                 }
             }
-        }
+        });
         let mut onb = self.olc_onb.borrow_mut();
-        if onb.len() >= 512 {
+        let toplam: usize = onb.values().map(|m| m.len()).sum();
+        if toplam >= 512 {
             onb.clear();
         }
-        onb.insert(anahtar, sonuc);
+        onb.entry(fid).or_default().insert(metin.to_string(), sonuc);
         sonuc
     }
 
@@ -587,7 +599,14 @@ impl Ada {
         unsafe {
             let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r);
         }
-        let ekran_ust = ekranlar().iter().find(|e| r.left + self.pg / 2 >= e.alan.left && r.left + self.pg / 2 < e.alan.right).map(|e| e.alan.top).unwrap_or(r.top);
+        let ekran_ust = match self.ekran_ust_onb {
+            Some((ust, t)) if t.elapsed() < Duration::from_secs(5) => ust,
+            _ => {
+                let ust = ekranlar().iter().find(|e| r.left + self.pg / 2 >= e.alan.left && r.left + self.pg / 2 < e.alan.right).map(|e| e.alan.top).unwrap_or(r.top);
+                self.ekran_ust_onb = Some((ust, Instant::now()));
+                ust
+            }
+        };
         let ustte = r.top <= ekran_ust + 2;
         let serit = self.serit_ustunde(p);
         let basili_simdi = unsafe {
@@ -676,10 +695,12 @@ impl Ada {
             self.sekme_acildi();
         }
         if g != Gorunum::Acik && self.gorunum == Gorunum::Acik {
+            self.ipucu_temizle();
             self.sistem.dinlen();
             self.takvim = None;
             self.sehir_ara = None;
             self.pano_ara = None;
+            self.not_yaz = None;
             self.duzen_bitir();
         }
         self.gorunum = g;
@@ -710,13 +731,19 @@ impl Ada {
             self.gorunur = true;
         }
         if (self.boy.0 - w).abs() > 0.5 || (self.boy.1 - h).abs() > 0.5 {
-            // hedef degistiyse gecisi su anki boydan yeniden baslat
-            if !self.anim || self.anim_bas.1 != (w, h) {
-                self.anim_bas = (self.boy, (w, h), Instant::now());
-            }
-            if !self.anim {
-                self.anim = true;
-                anim_kare_baslat(self.hwnd);
+            if !self.anim_acik {
+                self.boy = self.hedef;
+                self.anim_durdur();
+                self.ciz();
+            } else {
+                // hedef degistiyse gecisi su anki boydan yeniden baslat
+                if !self.anim || self.anim_bas.1 != (w, h) {
+                    self.anim_bas = (self.boy, (w, h), Instant::now());
+                }
+                if !self.anim {
+                    self.anim = true;
+                    anim_kare_baslat(self.hwnd);
+                }
             }
         } else {
             self.ciz();
@@ -735,9 +762,11 @@ impl Ada {
 
     pub(super) fn canli_ayarla(&mut self) {
         let acik = self.gorunum == Gorunum::Acik;
+        let sistem_acik = acik && self.sekme == Sekme::Sistem && !self.ayar_acik && !self.sekme_ayar;
+        crate::network::izle(sistem_acik);
         let dalga = self.dalga_gorunur();
         crate::visualizer::iste(dalga);
-        let aralik = if self.kaynak_gecis.is_some() {
+        let aralik = if self.kaynak_gecis.is_some() || self.sekme_gecis.is_some() {
             16
         } else if dalga {
             33
@@ -773,6 +802,10 @@ impl Ada {
             self.kaynak_gecis = None;
             self.canli_ayarla();
         }
+        if self.sekme_gecis.is_some_and(|(t, _)| t.elapsed() >= Duration::from_millis(140)) {
+            self.sekme_gecis = None;
+            self.canli_ayarla();
+        }
         if self.zaman.calisiyor() && self.zaman.kalan().is_zero() {
             self.zaman_kontrol(ayar);
             self.guncelle(ayar);
@@ -791,7 +824,7 @@ impl Ada {
     pub(super) fn anim_durdur(&mut self) {
         if self.anim {
             self.anim = false;
-            ANIM_SURUYOR.store(false, std::sync::atomic::Ordering::Relaxed);
+            ANIM_SURUYOR.store(false, std::sync::atomic::Ordering::Release);
             anim_kare_durdur(self.hwnd);
         }
     }
@@ -802,15 +835,14 @@ impl Ada {
         if !self.anim {
             return; // gecis bittikten sonra kuyrukta kalan kare haberi
         }
-        // Hiz yuzde 70: 0.40 sn yerine ~0.57 sn
-        const SURE: f32 = 0.40 / 0.70;
         // En fazla 60 kare/sn: ekran 180 Hz olsa da sistemi zorlamasin
         if self.son_kare.elapsed() < Duration::from_micros(12_500) {
             return;
         }
         self.son_kare = Instant::now();
         let ((bw, bh), (hw, hh), t0) = self.anim_bas;
-        let t = (t0.elapsed().as_secs_f32() / SURE).min(1.0);
+        let sure = if hh >= bh { 0.32 } else { 0.20 };
+        let t = (t0.elapsed().as_secs_f32() / sure).min(1.0);
         // yavaslayarak dur (ease-out cubic); a..b araligindaki ilerlemeye gore
         let egri = |a: f32, b: f32| {
             let x = ((t - a) / (b - a)).clamp(0.0, 1.0);

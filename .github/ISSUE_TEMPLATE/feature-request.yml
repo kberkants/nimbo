@@ -1,0 +1,12 @@
+name: Feature request
+description: Suggest an improvement or a new idea for Nimbo.
+title: "Idea: <short summary>"
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like Nimbo to do?
+      description: Describe the feature and how it would help you.
+    validations:
+      required: true

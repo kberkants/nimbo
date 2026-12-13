@@ -117,6 +117,31 @@ impl Ada {
             self.kutu(rt, f, r, 13.0, 0xffa040, if ust { 0.3 } else { 0.18 } * a);
             self.yazi(rt, f, yazi, &self.b.merkez, r, BEYAZ, a);
             self.bolgeler.push((r, Eylem::MaviSayfa));
+            // hizli sistem anahtarlari (Wi-Fi, Bluetooth, Sessiz, Mikrofon)
+            if !mavi_mod {
+                let mut hx = r.right + 14.0;
+                let wifi_ok = crate::radio::WIFI_ACIK.load(std::sync::atomic::Ordering::Acquire);
+                let bt_ok = crate::radio::BT_ACIK.load(std::sync::atomic::Ordering::Acquire);
+                let sessiz = self.ses_durum.sessiz;
+                let mik_sus = self.ses_durum.mik_sessiz.unwrap_or(false);
+                for (sim, ipucu, aktif, renk_aktif, eylem) in [
+                    ('\u{E701}', "Wi-Fi", wifi_ok, YESIL, Eylem::HizliWifi),
+                    ('\u{E702}', "Bluetooth", bt_ok, MAVI, Eylem::HizliBluetooth),
+                    (if sessiz { S_SESSIZ } else { S_SES }, "Ses", sessiz, KIRMIZI, Eylem::Sessiz),
+                    ('\u{E720}', "Mikrofon", mik_sus, KIRMIZI, Eylem::Mik),
+                ] {
+                    if hx + 32.0 > cx + cg {
+                        break;
+                    }
+                    let hr = dikdortgen(hx, y, 32.0, 26.0);
+                    let hust = self.ustunde(&hr);
+                    self.kutu(rt, f, hr, 13.0, if aktif { renk_aktif } else { BEYAZ }, if aktif { 0.28 } else if hust { 0.16 } else { 0.08 } * a);
+                    self.simge(rt, f, sim, &self.b.dugme, hr, if aktif { renk_aktif } else { BEYAZ }, a);
+                    self.bolgeler.push((hr, eylem));
+                    self.ipucu_ekle(hr, ipucu);
+                    hx += 38.0;
+                }
+            }
             // mavi isik otomatigi: tiklayinca Kapali -> Gun batimi -> Saat araligi
             if mavi_mod {
                 let oto = self.ayar_kopya.as_ref().map(|k| k.mavi_oto).unwrap_or(0);

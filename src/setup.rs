@@ -83,6 +83,7 @@ thread_local! {
     static SECIM: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
     static ICERIK: RefCell<Option<Icerik>> = const { RefCell::new(None) };
     static IPTAL: Cell<bool> = const { Cell::new(true) };
+    static KAPANDI: Cell<bool> = const { Cell::new(false) };
     static UZERINDE: Cell<i32> = const { Cell::new(-1) };
     static IZLE: Cell<bool> = const { Cell::new(false) };
     static BASILAN: Cell<i32> = const { Cell::new(-1) };
@@ -367,6 +368,7 @@ unsafe extern "system" fn islem(hwnd: HWND, mesaj: u32, wp: WPARAM, lp: LPARAM) 
                 LRESULT(0)
             }
             WM_DESTROY => {
+                KAPANDI.set(true);
                 PostQuitMessage(0);
                 LRESULT(0)
             }
@@ -427,7 +429,11 @@ fn pencere(ic: Icerik, ilk: Vec<bool>, hatada_iptal: bool) -> Option<Vec<bool>> 
     BASILAN.set(-1);
     ODAK.set(-1);
     IPTAL.set(true);
-    let Some(durum) = kur() else { return hata(ilk) };
+    KAPANDI.set(false);
+    let Some(durum) = kur() else {
+        ICERIK.with(|i| *i.borrow_mut() = None);
+        return hata(ilk);
+    };
     DURUM.with(|d| *d.borrow_mut() = Some(durum));
     unsafe {
         let ornek = GetModuleHandleW(None).unwrap_or_default();
@@ -450,6 +456,8 @@ fn pencere(ic: Icerik, ilk: Vec<bool>, hatada_iptal: bool) -> Option<Vec<bool>> 
         let x = (GetSystemMetrics(SM_CXSCREEN) - g) / 2;
         let yy = (GetSystemMetrics(SM_CYSCREEN) - y) / 2;
         let Ok(pencere) = CreateWindowExW(WS_EX_TOPMOST, w!("NimboKurulum"), &baslik, stil, x, yy, g, y, None, None, Some(ornek.into()), None) else {
+            DURUM.with(|d| *d.borrow_mut() = None);
+            ICERIK.with(|i| *i.borrow_mut() = None);
             return hata(ilk);
         };
         let koyu: i32 = 1;
@@ -460,6 +468,10 @@ fn pencere(ic: Icerik, ilk: Vec<bool>, hatada_iptal: bool) -> Option<Vec<bool>> 
         while GetMessageW(&mut ms, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&ms);
             DispatchMessageW(&ms);
+        }
+        if !KAPANDI.get() {
+            let _ = DestroyWindow(pencere);
+            PostQuitMessage(ms.wParam.0 as i32);
         }
     }
     DURUM.with(|d| *d.borrow_mut() = None);

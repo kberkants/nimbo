@@ -93,13 +93,18 @@ fn dongu(rx: Receiver<Is>, haber: fn()) {
         }
         if tara || tutamaklar.is_empty() {
             kapat(&mut tutamaklar);
-            let liste = unsafe { bul(&mut tutamaklar) };
+            let mut liste = unsafe { bul(&mut tutamaklar) };
+            for (c, s) in &ayarlar {
+                if let Some(e) = liste.iter_mut().find(|e| &e.cihaz == c && e.seviye.is_some()) {
+                    e.seviye = Some(*s);
+                }
+            }
             *crate::battery::kilit(&EKRANLAR) = liste;
             haber();
         }
         for (c, s) in ayarlar {
             if let Some(t) = tutamaklar.iter().find(|t| t.cihaz == c) {
-                let deger = (s as u32 * t.en_cok + 50) / 100;
+                let deger = ((s as u64 * t.en_cok as u64 + 50) / 100) as u32;
                 let tamam = unsafe { SetVCPFeature(t.h, PARLAKLIK, deger) } != 0;
                 if !tamam {
                     // monitor mesgulse bir kez daha dene
@@ -144,7 +149,7 @@ unsafe fn bul(tutamaklar: &mut Vec<Tutamak>) -> Vec<Ekran> {
                         std::thread::sleep(Duration::from_millis(50));
                     }
                     if oldu {
-                        seviye = Some(((simdi * 100 + en_cok / 2) / en_cok).min(100) as u8);
+                        seviye = Some(((simdi as u64 * 100 + en_cok as u64 / 2) / en_cok as u64).min(100) as u8);
                         tutamaklar.push(Tutamak { cihaz: e.ad.clone(), h, en_cok, hepsi });
                     } else {
                         let _ = DestroyPhysicalMonitors(&hepsi);
