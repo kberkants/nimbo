@@ -199,7 +199,7 @@ pub fn tara(api: &mut HidApi) -> Vec<Bulunan> {
         };
         ekle(&mut sonuc, Bulunan { id: s.id, ad: s.urun, tur: s.tur, durum });
     }
-    for b in crate::battery_logitech::tara(api) {
+    for b in crate::battery_logitech::tara(api).into_iter().chain(crate::battery_razer::tara(api)) {
         ekle(&mut sonuc, b);
     }
     sonuc
