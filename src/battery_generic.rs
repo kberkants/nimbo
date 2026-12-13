@@ -1,6 +1,8 @@
 //! Markadan bagimsiz pil okuma: Windows'un kendisinin bildigi piller.
 //! - Bluetooth cihazlar (klasik ve BLE): Windows pil seviyesini aygitin
 //!   {104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2 ozelligine yazar (Ayarlar > Bluetooth'ta gorunen yuzde).
+//!   Windows bu ozelligi doldurmadiysa BLE cihazin pil servisinin (0x180F / 0x2A19) Windows'taki
+//!   onbellek degeri okunur (BatTray'deki yontem, MIT; cihaza radyo uzerinden soru gitmez).
 //! - Oyun kollari (Xbox ve Windows'un tanidigi digerleri): Windows.Gaming.Input pil raporu.
 //! - Laptop pili: GetSystemPowerStatus.
 //! Hicbir cihaza bir sey gonderilmez; sadece Windows'un zaten bildigi okunur.
@@ -98,6 +100,7 @@ fn bluetooth() -> Vec<Genel> {
     let mut bulunan: Vec<(String, String, u8, &'static str)> = Vec::new();
     // kap -> herhangi bir dugumu bagli mi
     let mut baglilik: Vec<(String, bool)> = Vec::new();
+    let gatt = gatt_piller();
     for sayici in ["BTHENUM", "BTHLE", "BTHLEDEVICE"] {
         unsafe {
             let Ok(h) = SetupDiGetClassDevsW(None, &HSTRING::from(sayici), None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { continue };
@@ -118,8 +121,15 @@ fn bluetooth() -> Vec<Genel> {
                         None => baglilik.push((k.clone(), b != 0)),
                     }
                 }
-                let Some(p) = ozellik(h, &d, &BT_PIL) else { continue };
-                let Some(&seviye) = p.first() else { continue };
+                let seviye = match ozellik(h, &d, &BT_PIL).and_then(|p| p.first().copied()) {
+                    Some(s) => s,
+                    // sadece cihaz dugumu (BTHLE): servis dugumlerinin adlari "Generic Attribute..." gibi
+                    None if sayici == "BTHLE" => match kap.as_ref().and_then(|k| gatt.iter().find(|g| &g.0 == k)) {
+                        Some(g) => g.1,
+                        None => continue,
+                    },
+                    None => continue,
+                };
                 if seviye > 100 {
                     continue;
                 }
@@ -161,6 +171,79 @@ fn bluetooth() -> Vec<Genel> {
             okuma: Okuma { seviye, sarj: false, mv: None },
         })
         .collect()
+}
+
+/// BLE pil servisi (0x180F) olan cihazlarin 0x2A19 pil seviyesi, Windows'un onbelleginden. (kap, seviye)
+fn gatt_piller() -> Vec<(String, u8)> {
+    use windows::Win32::Devices::Bluetooth::{
+        BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE, BTH_LE_GATT_CHARACTERISTIC, BTH_LE_GATT_CHARACTERISTIC_VALUE,
+        BluetoothGATTGetCharacteristicValue, BluetoothGATTGetCharacteristics,
+    };
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        DIGCF_DEVICEINTERFACE, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SetupDiEnumDeviceInterfaces,
+        SetupDiGetDeviceInterfaceDetailW,
+    };
+    use windows::Win32::Foundation::{CloseHandle, GENERIC_READ};
+    use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows::core::PCWSTR;
+    const PIL_SERVISI: GUID = GUID::from_u128(0x0000180F_0000_1000_8000_00805F9B34FB);
+    let mut liste = Vec::new();
+    unsafe {
+        let Ok(h) = SetupDiGetClassDevsW(Some(&PIL_SERVISI), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else {
+            return liste;
+        };
+        let mut i = 0;
+        loop {
+            let mut ara = SP_DEVICE_INTERFACE_DATA { cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+            if SetupDiEnumDeviceInterfaces(h, None, &PIL_SERVISI, i, &mut ara).is_err() {
+                break;
+            }
+            i += 1;
+            let mut tampon = vec![0u64; 256];
+            let detay = tampon.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+            (*detay).cbSize = size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+            let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            if SetupDiGetDeviceInterfaceDetailW(h, &ara, Some(detay), (tampon.len() * 8) as u32, None, Some(&mut d)).is_err() {
+                continue;
+            }
+            let Some(kap) = ozellik(h, &d, &DEVPKEY_Device_ContainerId)
+                .filter(|v| v.len() >= 16)
+                .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
+            else {
+                continue;
+            };
+            let yol = PCWSTR(std::ptr::addr_of!((*detay).DevicePath) as *const u16);
+            let Ok(dosya) = CreateFileW(yol, GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) else {
+                continue;
+            };
+            let mut adet = 0u16;
+            let _ = BluetoothGATTGetCharacteristics(dosya, None, None, &mut adet, BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE);
+            if adet > 0 && adet < 64 {
+                let mut ozler = vec![BTH_LE_GATT_CHARACTERISTIC::default(); adet as usize];
+                let mut gercek = 0u16;
+                if BluetoothGATTGetCharacteristics(dosya, None, Some(&mut ozler), &mut gercek, BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE).is_ok() {
+                    for o in ozler.iter().take(gercek as usize) {
+                        if o.CharacteristicUuid.IsShortUuid == 0 || o.CharacteristicUuid.Value.ShortUuid != 0x2A19 || o.IsReadable == 0 {
+                            continue;
+                        }
+                        let mut deger = [0u32; 8];
+                        let dp = deger.as_mut_ptr() as *mut BTH_LE_GATT_CHARACTERISTIC_VALUE;
+                        let tamam = BluetoothGATTGetCharacteristicValue(dosya, o, 32, Some(dp), None, BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE).is_ok();
+                        if tamam && (*dp).DataSize >= 1 {
+                            let s = (*dp).Data[0];
+                            if s <= 100 {
+                                liste.push((kap.clone(), s));
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            let _ = CloseHandle(dosya);
+        }
+        let _ = SetupDiDestroyDeviceInfoList(h);
+    }
+    liste
 }
 
 /// Oyun kollari (Windows.Gaming.Input). Kablolu kollar pil raporu vermez, onlar atlanir.
