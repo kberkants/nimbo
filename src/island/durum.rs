@@ -191,10 +191,28 @@ impl Ada {
         self.bildirim_bitis = None;
     }
 
-    /// G44: HID cihaz listesini dosyaya yazar ve sonucu bildirir.
+    /// "Destek iste": bilgi dosyasini yazar, klasorunu dosya secili acar ve sonucu bildirir.
     pub fn hid_tani_yaz(&mut self, ayar: &Ayarlar) {
-        let b = match crate::battery_hid::tani_yaz() {
-            Some(n) => Bildirim::yeni(S_PIL_DOLU, self.vurgu(), crate::i18n::m("Cihaz listesi yazıldı").to_string(), crate::i18n::f("{n} cihaz · data\\hid-devices.json", &[("n", &n.to_string())])),
+        let b = match crate::battery_hid::destek_yaz() {
+            Some((yol, n)) => {
+                let arg: Vec<u16> = format!("/select,\"{}\"", yol.to_string_lossy()).encode_utf16().chain(Some(0)).collect();
+                unsafe {
+                    windows::Win32::UI::Shell::ShellExecuteW(
+                        None,
+                        windows::core::w!("open"),
+                        windows::core::w!("explorer.exe"),
+                        windows::core::PCWSTR(arg.as_ptr()),
+                        None,
+                        windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+                    );
+                }
+                Bildirim::yeni(
+                    S_PIL_DOLU,
+                    self.vurgu(),
+                    crate::i18n::m("Destek dosyası hazır").to_string(),
+                    crate::i18n::f("{n} cihaz · nimbo-destek.txt dosyasını gönder", &[("n", &n.to_string())]),
+                )
+            }
             None => Bildirim::yeni(S_AG_YOK, KIRMIZI, crate::i18n::m("Cihaz listesi yazılamadı").to_string(), String::new()),
         };
         self.bildirim_ekle(b);

@@ -118,7 +118,7 @@ impl Tepsi {
             let _ = mavi_alt.append(&o);
             mavi_oto_ogeler.push((v, o));
         }
-        let m_hid = MenuItem::with_id("hid_tani", crate::i18n::m("Cihaz listesini dosyaya yaz"), true, None);
+        let m_hid = MenuItem::with_id("hid_tani", crate::i18n::m("Pil desteği iste (bilgi dosyası)"), true, None);
         let goster = MenuItem::with_id("goster", crate::i18n::m("Adayı göster"), true, None);
         let oku = MenuItem::with_id("oku", crate::i18n::m("Pilleri şimdi oku"), true, None);
         let cik = MenuItem::with_id("cik", crate::i18n::m("Çıkış"), true, None);

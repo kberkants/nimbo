@@ -79,7 +79,15 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Any Bluetooth device that reports its battery to Windows (headphones, mice, keyboards, controllers).
 - Game controllers through Windows (Xbox and compatible).
 - Laptop battery.
-- Direct readers for some wireless receivers that Windows can't read: Razer BlackShark V2 HyperSpeed, ATK A9 SE, Lenovo Legion M410.
+- Bluetooth LE devices whose battery Windows does not show: read from the device's battery service (cached value).
+- Direct readers for wireless gear Windows can't read (only "what is your battery?" questions are sent, never settings):
+  - Logitech: Unifying, Lightspeed and Bolt receivers and wired devices (HID++ 2.0).
+  - Razer: wireless mice (Viper, DeathAdder, Basilisk, Naga, Cobra, Orochi, Pro Click...) and BlackShark V2 HyperSpeed.
+  - CompX-family mice: ATK, VXE, VGN, Lamzu, Pulsar, Attack Shark, Scyrox, Incott... (by brand, not a fixed model list).
+  - SteelSeries: Arctis Nova / Arctis headsets, Aerox, Prime and Rival wireless mice.
+  - Corsair: Void / HS70 headsets and Bragi devices (HS80, Virtuoso, Slipstream mice and keyboards).
+  - Lenovo Legion M410.
+- Most of these were written from public protocol notes without the hardware at hand; if yours is missing or wrong, use "Request battery support" below.
 - Alerts when a device connects, is full, gets low or critical. Optional reminder to charge low devices when you finish a game.
 
 ### Clipboard
@@ -116,7 +124,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Pin button keeps the island open.
 - Do not disturb (tray menu or Settings > General): silences pop-ups, song/volume/lock indicators and camera/microphone lights until you turn it off. Critical battery alerts still show. Resets when Nimbo restarts.
 - Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the night strength you set with the blue light sliders while Auto is on. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (use the left/right arrows to move each by 30 minutes).
-- "Write device list to file" (tray menu) saves every connected HID device's VID/PID/usage to `data\hid-devices.json`, useful for asking for battery support for a new device.
+- "Request battery support (info file)" (tray menu) writes `data\nimbo-destek.txt` (Nimbo's battery list plus each connected HID device's VID/PID, name and usage pages, no serial numbers) and opens its folder, ready to send for a device Nimbo does not read yet.
 - Change background, text and accent colors and the transparency (Settings > Look).
 - Island size slider (75–150%, Settings > Look) on top of the automatic per-screen size.
 - Optional "Follow Windows theme" (Settings > General): light island when Windows apps use the light theme. Your own colors are kept and come back when it is off.
@@ -167,7 +175,7 @@ powershell -File install.ps1            # copies the exe to program\, adds a Sta
 powershell -File install.ps1 -Autostart # same, and start with Windows
 ```
 
-The source code comments and the file names under `src/island/` are in Turkish; the other file names are in English. `cargo build --release` also builds the temperature helper (`src/bin/nimbo-temperature.rs`). Adding a new wireless receiver means adding one entry to `src/battery_hid.rs`.
+The source code comments and the file names under `src/island/` are in Turkish; the other file names are in English. `cargo build --release` also builds the temperature helper (`src/bin/nimbo-temperature.rs`). Brand readers live in `src/battery_*.rs` (Logitech, Razer, CompX, SteelSeries, Corsair); a one-off receiver can still be added as one entry in `src/battery_hid.rs`.
 
 ## Credits
 

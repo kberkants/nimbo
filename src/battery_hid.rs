@@ -94,28 +94,57 @@ pub const SURUCULER: &[Surucu] = &[
     },
 ];
 
-/// Tani: bagli tum HID cihazlarini data\hid-devices.json dosyasina yazar (VID, PID, kullanim sayfasi).
-/// Yeni bir cihaz destegi istenirken bu dosya paylasilir. Cihazlara hicbir sey gonderilmez. Cihaz sayisini dondurur.
-pub fn tani_yaz() -> Option<usize> {
+/// "Destek iste": tanınmayan bir cihaz icin gelistiriciye gonderilecek bilgi dosyasini
+/// (data\\nimbo-destek.txt) yazar. Icinde Nimbo'nun okudugu cihazlar ve bagli HID cihazlarin
+/// uretici/urun kimlikleri, adlari ve kullanim sayfalari var; seri numarasi ya da kisisel bilgi yok.
+/// Cihazlara hicbir sey gonderilmez. (dosya yolu, cihaz sayisi) dondurur.
+pub fn destek_yaz() -> Option<(std::path::PathBuf, usize)> {
+    use std::fmt::Write;
     let mut api = HidApi::new().ok()?;
     let _ = api.refresh_devices();
-    let liste: Vec<serde_json::Value> = api
-        .device_list()
-        .map(|d| {
-            serde_json::json!({
-                "vid": format!("0x{:04X}", d.vendor_id()),
-                "pid": format!("0x{:04X}", d.product_id()),
-                "usage_page": format!("0x{:04X}", d.usage_page()),
-                "usage": format!("0x{:04X}", d.usage()),
-                "uretici": d.manufacturer_string().unwrap_or(""),
-                "urun": d.product_string().unwrap_or(""),
-            })
-        })
-        .collect();
-    let n = liste.len();
-    let m = serde_json::to_string_pretty(&liste).ok()?;
-    std::fs::write(crate::settings::veri_klasoru().join("hid-devices.json"), m).ok()?;
-    Some(n)
+    let mut m = String::new();
+    let _ = writeln!(m, "Nimbo {} - pil destegi istegi / battery support request", env!("CARGO_PKG_VERSION"));
+    let _ = writeln!(m, "Bu dosyayi Nimbo'yu sana veren kisiye gonder. Icinde sadece bagli cihazlarin marka/model kimlikleri var.");
+    let _ = writeln!(m, "Send this file to whoever gave you Nimbo. It only lists device brand/model ids.\n");
+    let _ = writeln!(m, "== Nimbo'nun okudugu piller / batteries Nimbo reads ==");
+    let okunan = crate::battery::kilit(&crate::battery::CIHAZLAR).clone();
+    if okunan.is_empty() {
+        let _ = writeln!(m, "(yok / none)");
+    }
+    for c in &okunan {
+        let _ = writeln!(m, "{} [{}] {} -> {:?}", c.ad, c.tur, c.id, c.hal);
+    }
+    // VID:PID basina tek satir grup, altinda koleksiyonlar
+    let mut gruplar: Vec<((u16, u16), Vec<String>, String)> = Vec::new();
+    for d in api.device_list() {
+        let anahtar = (d.vendor_id(), d.product_id());
+        let satir = format!(
+            "    arayuz {:>2}  kullanim {:04X}:{:04X}",
+            d.interface_number(),
+            d.usage_page(),
+            d.usage()
+        );
+        let baslik = format!("{} | {}", d.manufacturer_string().unwrap_or("?").trim(), d.product_string().unwrap_or("?").trim());
+        match gruplar.iter_mut().find(|g| g.0 == anahtar) {
+            Some(g) => {
+                if !g.1.contains(&satir) {
+                    g.1.push(satir)
+                }
+            }
+            None => gruplar.push((anahtar, vec![satir], baslik)),
+        }
+    }
+    gruplar.sort_by_key(|g| g.0);
+    let _ = writeln!(m, "\n== Bagli HID cihazlar / connected HID devices ({}) ==", gruplar.len());
+    for (k, satirlar, baslik) in &gruplar {
+        let _ = writeln!(m, "{:04X}:{:04X}  {}", k.0, k.1, baslik);
+        for s in satirlar {
+            let _ = writeln!(m, "{s}");
+        }
+    }
+    let yol = crate::settings::veri_klasoru().join("nimbo-destek.txt");
+    std::fs::write(&yol, m).ok()?;
+    Some((yol, gruplar.len()))
 }
 
 /// Bu turda bulunan bir cihaz. Marka modulleri (Logitech, Razer...) adlari cihazdan okudugu icin
@@ -393,5 +422,13 @@ mod testler {
         for b in tara(&mut api) {
             println!("{} | {} | {} | {:?}", b.id, b.ad, b.tur, b.durum);
         }
+    }
+
+    /// Elle: `cargo test --release destek_dosyasi -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn destek_dosyasi() {
+        let (yol, n) = destek_yaz().unwrap();
+        println!("{} ({n} cihaz)\n{}", yol.display(), std::fs::read_to_string(&yol).unwrap());
     }
 }
