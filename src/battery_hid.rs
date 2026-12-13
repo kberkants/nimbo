@@ -187,8 +187,17 @@ pub fn tara(api: &mut HidApi) -> Vec<Bulunan> {
         };
         ekle(&mut sonuc, Bulunan { id: s.id, ad: s.urun, tur: s.tur, durum });
     }
-    for b in crate::battery_logitech::tara(api).into_iter().chain(crate::battery_razer::tara(api)).chain(crate::battery_compx::tara(api)) {
-        ekle(&mut sonuc, b);
+    let markalar: [fn(&HidApi) -> Vec<Bulunan>; 5] = [
+        crate::battery_logitech::tara,
+        crate::battery_razer::tara,
+        crate::battery_compx::tara,
+        crate::battery_steelseries::tara,
+        crate::battery_corsair::tara,
+    ];
+    for tara in markalar {
+        for b in tara(api) {
+            ekle(&mut sonuc, b);
+        }
     }
     sonuc
 }
