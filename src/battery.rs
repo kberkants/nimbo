@@ -62,6 +62,8 @@ pub static TARANIYOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// Tarama dugmesi: ayni okuma, ama bitene kadar TARANIYOR yanar.
 pub fn tara_istegi() {
     TARANIYOR.store(true, Ordering::Relaxed);
+    // pili olmadigi bilinen cihazlara elle taramada yeniden sorulur
+    battery_hid::onbellek_temizle();
     simdi_oku();
 }
 
@@ -138,8 +140,8 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
     let mut olaylar: Vec<Olay> = Vec::new();
     {
         let eski: Vec<Cihaz> = kilit(&CIHAZLAR).clone(); // kilit tarama boyunca tutulmaz
-        for (s, durum) in sonuclar {
-            let hal = match durum {
+        for s in sonuclar {
+            let hal = match s.durum {
                 Durum::Yok => continue,
                 Durum::Okundu(o) => Hal::Acik { seviye: o.seviye, sarj: o.sarj },
                 Durum::Sessiz => {
@@ -157,10 +159,10 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
             let yeni_gelen = acik && uzun && !matches!(onceki, Some(Hal::Acik { .. }));
             if let Some(tur) = olay_bul(onceki, hal, sinir, ilk, yeni_gelen) {
                 if let Hal::Acik { seviye, .. } = hal {
-                    olaylar.push(Olay { tur, ad: s.urun, cihaz_tur: s.tur, seviye });
+                    olaylar.push(Olay { tur, ad: s.ad, cihaz_tur: s.tur, seviye });
                 }
             }
-            yeni.push(Cihaz { id: s.id, ad: s.urun, tur: s.tur, hal });
+            yeni.push(Cihaz { id: s.id, ad: s.ad, tur: s.tur, hal });
         }
         // Markadan bagimsiz: Bluetooth, oyun kollari, laptop pili
         for g in crate::battery_generic::tara() {

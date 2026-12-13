@@ -6,8 +6,6 @@
 //! Hicbir cihaza bir sey gonderilmez; sadece Windows'un zaten bildigi okunur.
 
 use crate::battery_hid::Okuma;
-use std::collections::HashSet;
-use std::sync::Mutex;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     DIGCF_ALLCLASSES, DIGCF_PRESENT, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
     SetupDiGetClassDevsW, SetupDiGetDevicePropertyW,
@@ -30,21 +28,10 @@ pub struct Genel {
     pub okuma: Okuma,
 }
 
-/// Cihaz kimlik ve adlari pil listesinde &'static str olarak tutuluyor; her biri bir kez saklanir.
-fn sabitle(s: String) -> &'static str {
-    static HAVUZ: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
-    let mut h = HAVUZ.lock().unwrap_or_else(|e| e.into_inner());
-    let h = h.get_or_insert_with(HashSet::new);
-    if let Some(&v) = h.get(s.as_str()) {
-        return v;
-    }
-    let v: &'static str = Box::leak(s.into_boxed_str());
-    h.insert(v);
-    v
-}
+use crate::battery_hid::sabitle;
 
 /// Adindan cihaz turunu tahmin et (simge icin).
-fn tur_tahmin(ad: &str) -> &'static str {
+pub fn tur_tahmin(ad: &str) -> &'static str {
     let k = ad.to_lowercase();
     let var = |l: &[&str]| l.iter().any(|x| k.contains(x));
     if var(&["mouse", "fare", "mx ", "trackpad"]) {

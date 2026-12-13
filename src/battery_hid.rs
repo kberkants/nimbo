@@ -130,16 +130,57 @@ pub fn tani_yaz() -> Option<usize> {
     Some(n)
 }
 
-/// Her cihaz id'si icin bir sonuc. Sira SURUCULER'deki ilk gorulus sirasidir.
-pub fn tara(api: &mut HidApi) -> Vec<(&'static Surucu, Durum)> {
-    let _ = api.refresh_devices();
-    let mut sonuc: Vec<(&'static Surucu, Durum)> = Vec::new();
-    for s in SURUCULER {
-        let onceki = sonuc.iter().position(|(x, _)| x.id == s.id);
-        if let Some(i) = onceki {
-            if matches!(sonuc[i].1, Durum::Okundu(_)) {
-                continue; // ayni cihaz baska yoldan zaten okundu
+/// Bu turda bulunan bir cihaz. Marka modulleri (Logitech, Razer...) adlari cihazdan okudugu icin
+/// kimlik ve ad calisirken uretilir; `sabitle` ile bir kez saklanir.
+pub struct Bulunan {
+    pub id: &'static str,
+    pub ad: &'static str,
+    pub tur: &'static str,
+    pub durum: Durum,
+}
+
+/// Cihaz kimlik ve adlari pil listesinde &'static str olarak tutuluyor; her biri bir kez saklanir.
+pub fn sabitle(s: String) -> &'static str {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    static HAVUZ: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    let mut h = HAVUZ.lock().unwrap_or_else(|e| e.into_inner());
+    let h = h.get_or_insert_with(HashSet::new);
+    if let Some(&v) = h.get(s.as_str()) {
+        return v;
+    }
+    let v: &'static str = Box::leak(s.into_boxed_str());
+    h.insert(v);
+    v
+}
+
+fn derece(d: &Durum) -> u8 {
+    match d {
+        Durum::Yok => 0,
+        Durum::Sessiz => 1,
+        Durum::Okundu(_) => 2,
+    }
+}
+
+/// Listeye ekler; ayni kimlik zaten varsa daha iyi durumu (Yok < Sessiz < Okundu) tutar.
+pub fn ekle(liste: &mut Vec<Bulunan>, b: Bulunan) {
+    match liste.iter_mut().find(|x| x.id == b.id) {
+        Some(x) => {
+            if derece(&b.durum) > derece(&x.durum) {
+                *x = b;
             }
+        }
+        None => liste.push(b),
+    }
+}
+
+/// Sabit tablodaki cihazlar ve marka modullerinin buldugu cihazlar.
+pub fn tara(api: &mut HidApi) -> Vec<Bulunan> {
+    let _ = api.refresh_devices();
+    let mut sonuc: Vec<Bulunan> = Vec::new();
+    for s in SURUCULER {
+        if sonuc.iter().any(|x| x.id == s.id && matches!(x.durum, Durum::Okundu(_))) {
+            continue; // ayni cihaz baska yoldan zaten okundu
         }
         let bilgi = api.device_list().find(|d| {
             d.vendor_id() == s.vid
@@ -156,17 +197,62 @@ pub fn tara(api: &mut HidApi) -> Vec<(&'static Surucu, Durum)> {
                 Err(_) => Durum::Sessiz,
             },
         };
-        match onceki {
-            // Yok < Sessiz < Okundu: daha iyi olani tut
-            Some(i) => {
-                if !matches!(durum, Durum::Yok) {
-                    sonuc[i] = (s, durum);
-                }
-            }
-            None => sonuc.push((s, durum)),
-        }
+        ekle(&mut sonuc, Bulunan { id: s.id, ad: s.urun, tur: s.tur, durum });
+    }
+    for b in crate::battery_logitech::tara(api) {
+        ekle(&mut sonuc, b);
     }
     sonuc
+}
+
+/// Pil ozelligi olmadigi anlasilan cihazlar (anahtar: marka modulu verir). Her turda yeniden sorulmasin
+/// diye tutulur; elle taramada temizlenir.
+static PILSIZ: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn pilsiz_mi(anahtar: &str) -> bool {
+    PILSIZ.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|x| x == anahtar)
+}
+
+pub fn pilsiz_isaretle(anahtar: String) {
+    let mut l = PILSIZ.lock().unwrap_or_else(|e| e.into_inner());
+    if !l.contains(&anahtar) {
+        l.push(anahtar);
+    }
+}
+
+pub fn onbellek_temizle() {
+    PILSIZ.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Bekleyen cevaplari beklemeden at (0 ms).
+pub fn hemen_bosalt(dev: &HidDevice) {
+    let mut buf = [0u8; 128];
+    for _ in 0..64 {
+        match dev.read_timeout(&mut buf, 0) {
+            Ok(n) if n > 0 => continue,
+            _ => return,
+        }
+    }
+}
+
+/// Ayni USB arayuzunun HID koleksiyonlarini eslemek icin yolun ortak kismi:
+/// `\\?\hid#vid_046d&pid_c539&mi_02&col01#8&2a3b&0&0000#{..}` -> `\\?\hid#vid_046d&pid_c539&mi_02#8&2a3b&0`
+/// ("&colNN" ve ornek kimligindeki son koleksiyon sayaci atilir).
+pub fn yol_koku(yol: &str) -> String {
+    let k = yol.to_ascii_lowercase();
+    let p: Vec<&str> = k.split('#').collect();
+    if p.len() < 3 {
+        return k;
+    }
+    let arayuz = match p[1].find("&col") {
+        Some(i) => &p[1][..i],
+        None => p[1],
+    };
+    let ornek = match p[2].rfind('&') {
+        Some(i) => &p[2][..i],
+        None => p[2],
+    };
+    format!("{}#{}#{}", p[0], arayuz, ornek)
 }
 
 /// Kuyrukta bekleyen eski cevaplari at.
