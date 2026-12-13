@@ -16,23 +16,32 @@ const VOID: &[u16] = &[
 
 pub fn tara(api: &HidApi) -> Vec<Bulunan> {
     let mut sonuc = Vec::new();
-    let mut biten: Vec<u16> = Vec::new();
-    for d in api.device_list().filter(|d| d.vendor_id() == VID) {
-        let pid = d.product_id();
-        if biten.contains(&pid) {
-            continue;
-        }
-        let void = VOID.contains(&pid);
-        let uygun = if void { (d.usage_page(), d.usage()) == (0xFFC5, 0x0001) } else { d.usage_page() == 0xFF42 };
-        if !uygun {
-            continue;
-        }
+    let mut pidler: Vec<u16> = api.device_list().filter(|d| d.vendor_id() == VID).map(|d| d.product_id()).collect();
+    pidler.sort_unstable();
+    pidler.dedup();
+    for pid in pidler {
         let anahtar = format!("corsair:{pid:04x}");
         if battery_hid::pilsiz_mi(&anahtar) {
             continue;
         }
-        let Ok(dev) = d.open_device(api) else { continue };
-        let durum = if void { void_oku(&dev) } else { bragi_oku(&dev) };
+        let void = VOID.contains(&pid);
+        let koleksiyonlar: Vec<_> = api
+            .device_list()
+            .filter(|d| d.vendor_id() == VID && d.product_id() == pid)
+            .filter(|d| if void { (d.usage_page(), d.usage()) == (0xFFC5, 0x0001) } else { d.usage_page() == 0xFF42 })
+            .collect();
+        if koleksiyonlar.is_empty() {
+            continue;
+        }
+        // tum uygun koleksiyonlar denenir; "pili yok" ancak hicbiri cevap vermezse denir
+        let mut durum = None;
+        for d in &koleksiyonlar {
+            let Ok(dev) = d.open_device(api) else { continue };
+            durum = if void { void_oku(&dev) } else { bragi_oku(&dev) };
+            if durum.is_some() {
+                break;
+            }
+        }
         let Some(durum) = durum else {
             if !void {
                 // Bragi konusmayan ya da pili olmayan cihaz (kablolu klavye gibi)
@@ -40,8 +49,8 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
             }
             continue;
         };
-        biten.push(pid);
-        let urun = d.product_string().unwrap_or("").trim().to_string();
+        let urun = koleksiyonlar.iter().find_map(|d| d.product_string()).unwrap_or("").trim().to_string();
+        let urun = battery_hid::sade_ad(&urun);
         let ad = if urun.is_empty() || pid == 0x1BA6 {
             if void { "Corsair Void".to_string() } else { format!("Corsair ({pid:04X})") }
         } else if urun.to_lowercase().starts_with("corsair") {
@@ -71,7 +80,7 @@ fn void_oku(dev: &HidDevice) -> Option<Durum> {
     let mut r = [0u8; 64];
     for _ in 0..4 {
         match dev.read_timeout(&mut r, 350) {
-            Ok(n) if n >= 5 => {
+            Ok(n) if n > 0 => {
                 if let Some(d) = void_coz(&r[..n]) {
                     return Some(d);
                 }
@@ -106,7 +115,7 @@ fn bragi_sor(dev: &HidDevice, hedef: u8, ozellik: u8) -> Option<u32> {
     for _ in 0..4 {
         match dev.read_timeout(&mut r, 250) {
             Ok(n) if n > 0 => {
-                if let Some(v) = bragi_coz(&r[..n]) {
+                if let Some(v) = bragi_coz(&r[..n], hedef) {
                     return v;
                 }
             }
@@ -117,8 +126,8 @@ fn bragi_sor(dev: &HidDevice, hedef: u8, ozellik: u8) -> Option<u32> {
 }
 
 /// [hedef, 02, hata, deger (3 bayt, kucuk uclu)]; basta rapor no 0 kalmis olabilir.
-/// Some(None): cihaz hata kodu dondu.
-fn bragi_coz(r: &[u8]) -> Option<Option<u32>> {
+/// Some(None): cihaz hata kodu dondu. Baska hedefin (ya da iCUE'nun) cevabi atlanir.
+fn bragi_coz(r: &[u8], hedef: u8) -> Option<Option<u32>> {
     let g = if r.len() >= 7 && r[0] == 0 && r[2] == 0x02 {
         &r[1..]
     } else if r.len() >= 6 && r[1] == 0x02 {
@@ -126,6 +135,9 @@ fn bragi_coz(r: &[u8]) -> Option<Option<u32>> {
     } else {
         return None;
     };
+    if g[0] != hedef {
+        return None;
+    }
     if g[2] != 0 {
         return Some(None);
     }
@@ -147,7 +159,7 @@ fn bragi_oku(dev: &HidDevice) -> Option<Durum> {
         if let Some(seviye) = bragi_sor(dev, h, 0x0F).filter(|&s| s <= 1000) {
             let durum = bragi_sor(dev, h, 0x10);
             let yuzde = ((seviye + 5) / 10).min(100) as u8;
-            return Some(Durum::Okundu(Okuma { seviye: yuzde, sarj: durum == Some(1), mv: None }));
+            return Some(Durum::Okundu(Okuma { seviye: yuzde, sarj: matches!(durum, Some(1 | 3)), mv: None }));
         }
     }
     // alici cevap verdi ama bagli cihaz susuyor: kapali
@@ -163,8 +175,9 @@ mod testler {
         assert!(matches!(void_coz(&[0x64, 0, 0x80 | 68, 0xB1, 1]), Some(Durum::Okundu(Okuma { seviye: 68, sarj: false, .. }))));
         assert!(matches!(void_coz(&[0x64, 0, 45, 0xB1, 4]), Some(Durum::Okundu(Okuma { seviye: 45, sarj: true, .. }))));
         assert!(matches!(void_coz(&[0x64, 0, 0, 0xB1, 0]), Some(Durum::Sessiz)));
-        assert_eq!(bragi_coz(&[0x00, 0x09, 0x02, 0x00, 0xB6, 0x03, 0x00]), Some(Some(950)));
-        assert_eq!(bragi_coz(&[0x09, 0x02, 0x00, 0xB6, 0x03, 0x00]), Some(Some(950)));
-        assert_eq!(bragi_coz(&[0x09, 0x02, 0x05, 0, 0, 0]), Some(None));
+        assert_eq!(bragi_coz(&[0x00, 0x09, 0x02, 0x00, 0xB6, 0x03, 0x00], 0x09), Some(Some(950)));
+        assert_eq!(bragi_coz(&[0x00, 0x09, 0x02, 0x00, 0xB6, 0x03, 0x00], 0x08), None);
+        assert_eq!(bragi_coz(&[0x09, 0x02, 0x00, 0xB6, 0x03, 0x00], 0x09), Some(Some(950)));
+        assert_eq!(bragi_coz(&[0x09, 0x02, 0x05, 0, 0, 0], 0x09), Some(None));
     }
 }

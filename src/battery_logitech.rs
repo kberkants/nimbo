@@ -141,7 +141,11 @@ impl Hat<'_> {
 }
 
 /// 0x1004 durum: [yuzde, seviye bitleri, sarj durumu, dis guc].
+/// Sarj durumu: 0 pilde, 1 sarj, 2 yavas sarj, 3 doldu (kablo takili), 4+ hata.
 fn birlesik_coz(p: &[u8]) -> Option<Okuma> {
+    if p[2] >= 4 {
+        return None;
+    }
     let seviye = if p[0] > 0 && p[0] <= 100 {
         p[0]
     } else {
@@ -153,10 +157,11 @@ fn birlesik_coz(p: &[u8]) -> Option<Okuma> {
             _ => return None,
         }
     };
-    Some(Okuma { seviye, sarj: matches!(p[2], 1 | 2), mv: None })
+    Some(Okuma { seviye, sarj: matches!(p[2], 1..=3), mv: None })
 }
 
-/// 0x1000: [yuzde, sonraki yuzde, durum]. Durum 1/2/4 sarj, 3 dolu, 5+ hata.
+/// 0x1000: [yuzde, sonraki yuzde, durum]. Durum 1/2/4 sarj, 3 dolu (kablo takili), 5+ hata.
+/// "Dolu" da sarj sayilir; yoksa "Doldu" bildirimi hic gelmez.
 fn durum_coz(p: &[u8]) -> Option<Okuma> {
     if p[0] > 100 || p[2] > 4 {
         return None;
@@ -165,7 +170,7 @@ fn durum_coz(p: &[u8]) -> Option<Okuma> {
         return None;
     }
     let seviye = if p[2] == 3 && p[0] == 0 { 100 } else { p[0] };
-    Some(Okuma { seviye, sarj: matches!(p[2], 1 | 2 | 4), mv: None })
+    Some(Okuma { seviye, sarj: matches!(p[2], 1..=4), mv: None })
 }
 
 /// 0x1001: [mV (buyuk uclu, 2 bayt), bayraklar]; bayrak 7. bit = sarj oluyor.
@@ -271,9 +276,10 @@ fn yuva_oku(hat: &Hat, kok: &str, yuva: u8, urun: &str) -> Option<Bulunan> {
         return match hat.pil(yuva, k.pil) {
             Ok(Some(o)) => Some(Bulunan { id: k.id, ad: k.ad, tur: k.tur, durum: Durum::Okundu(o) }),
             Ok(None) => Some(Bulunan { id: k.id, ad: k.ad, tur: k.tur, durum: Durum::Sessiz }),
-            Err(_) => {
-                // cihaz kapali olabilir; ya da yuvaya baska bir cihaz eslendi: bir dahakine bastan bak
-                if matches!(hat.ping(yuva), Ok(true)) {
+            Err(hata) => {
+                // cihaz kapali olabilir; ya da yuvaya baska bir cihaz eslendi: bir dahakine bastan bak.
+                // Zaman asiminda ping de zaman asimina ugrar; sadece hata kodu donunce bakilir.
+                if matches!(hata, Hata::Ret) && matches!(hat.ping(yuva), Ok(true)) {
                     KAYITLAR.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != anahtar);
                 }
                 Some(Bulunan { id: k.id, ad: k.ad, tur: k.tur, durum: Durum::Sessiz })
@@ -326,7 +332,9 @@ mod testler {
         let o = birlesik_coz(&[73, 4, 0, 0]).unwrap();
         assert_eq!((o.seviye, o.sarj), (73, false));
         let o = birlesik_coz(&[0, 8, 3, 1]).unwrap();
-        assert_eq!((o.seviye, o.sarj), (100, false));
+        assert_eq!((o.seviye, o.sarj), (100, true));
+        assert!(birlesik_coz(&[50, 4, 4, 0]).is_none());
+        assert!(durum_coz(&[100, 100, 3]).unwrap().sarj);
         let o = durum_coz(&[40, 30, 1]).unwrap();
         assert_eq!((o.seviye, o.sarj), (40, true));
         assert!(durum_coz(&[40, 30, 6]).is_none());

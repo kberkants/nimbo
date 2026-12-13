@@ -173,6 +173,57 @@ fn bluetooth() -> Vec<Genel> {
         .collect()
 }
 
+/// Destek dosyasi icin Bluetooth ozeti: (ad, bagli mi, Windows pil bildiriyor mu, BLE pil servisi var mi).
+/// Cihaz kimligi (GUID) verilmez; sadece ad.
+pub fn bt_ozet() -> Vec<(String, bool, bool, bool)> {
+    let gatt = gatt_piller();
+    // kap -> (en kisa ad, bagli, pil ozelligi)
+    let mut l: Vec<(String, String, bool, bool)> = Vec::new();
+    for sayici in ["BTHENUM", "BTHLE", "BTHLEDEVICE"] {
+        unsafe {
+            let Ok(h) = SetupDiGetClassDevsW(None, &HSTRING::from(sayici), None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { continue };
+            let mut i = 0;
+            loop {
+                let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+                if SetupDiEnumDeviceInfo(h, i, &mut d).is_err() {
+                    break;
+                }
+                i += 1;
+                let Some(kap) = ozellik(h, &d, &DEVPKEY_Device_ContainerId)
+                    .filter(|v| v.len() >= 16)
+                    .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
+                else {
+                    continue;
+                };
+                let ad = ozellik(h, &d, &DEVPKEY_Device_FriendlyName)
+                    .or_else(|| ozellik(h, &d, &DEVPKEY_NAME))
+                    .map(|v| sade_ad(&yazi(&v)))
+                    .unwrap_or_default();
+                let bagli = ozellik(h, &d, &BAGLI).and_then(|v| v.first().copied()).is_some_and(|b| b != 0);
+                let pil = ozellik(h, &d, &BT_PIL).and_then(|v| v.first().copied()).is_some_and(|b| b <= 100);
+                match l.iter_mut().find(|x| x.0 == kap) {
+                    Some(x) => {
+                        if !ad.is_empty() && (x.1.is_empty() || ad.chars().count() < x.1.chars().count()) {
+                            x.1 = ad;
+                        }
+                        x.2 |= bagli;
+                        x.3 |= pil;
+                    }
+                    None => l.push((kap, ad, bagli, pil)),
+                }
+            }
+            let _ = SetupDiDestroyDeviceInfoList(h);
+        }
+    }
+    l.into_iter()
+        .filter(|x| !x.1.is_empty())
+        .map(|(kap, ad, bagli, pil)| {
+            let servis = gatt.iter().any(|g| g.0 == kap);
+            (ad, bagli, pil, servis)
+        })
+        .collect()
+}
+
 /// BLE pil servisi (0x180F) olan cihazlarin 0x2A19 pil seviyesi, Windows'un onbelleginden. (kap, seviye)
 fn gatt_piller() -> Vec<(String, u8)> {
     use windows::Win32::Devices::Bluetooth::{

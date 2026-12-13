@@ -100,19 +100,22 @@ pub const SURUCULER: &[Surucu] = &[
 /// Cihazlara hicbir sey gonderilmez. (dosya yolu, cihaz sayisi) dondurur.
 pub fn destek_yaz() -> Option<(std::path::PathBuf, usize)> {
     use std::fmt::Write;
-    let mut api = HidApi::new().ok()?;
-    let _ = api.refresh_devices();
+    // HidApi::new cihaz listesini zaten bir kez cikariyor; ayrica yenilemeye gerek yok
+    let api = HidApi::new().ok()?;
     let mut m = String::new();
     let _ = writeln!(m, "Nimbo {} - pil destegi istegi / battery support request", env!("CARGO_PKG_VERSION"));
-    let _ = writeln!(m, "Bu dosyayi Nimbo'yu sana veren kisiye gonder. Icinde sadece bagli cihazlarin marka/model kimlikleri var.");
-    let _ = writeln!(m, "Send this file to whoever gave you Nimbo. It only lists device brand/model ids.\n");
+    let _ = writeln!(m, "Bu dosyayi Nimbo'yu sana veren kisiye gonder. Icinde bagli cihazlarin marka/model kimlikleri ve");
+    let _ = writeln!(m, "Bluetooth cihazlarinin adlari var (ad olarak kendi adini verdiysen o da gorunur; istersen silebilirsin).");
+    let _ = writeln!(m, "Send this file to whoever gave you Nimbo. It lists device brand/model ids and Bluetooth device names.\n");
     let _ = writeln!(m, "== Nimbo'nun okudugu piller / batteries Nimbo reads ==");
     let okunan = crate::battery::kilit(&crate::battery::CIHAZLAR).clone();
     if okunan.is_empty() {
         let _ = writeln!(m, "(yok / none)");
     }
     for c in &okunan {
-        let _ = writeln!(m, "{} [{}] {} -> {:?}", c.ad, c.tur, c.id, c.hal);
+        // Bluetooth kimligi cihazin Windows GUID'ini tasiyor: yazilmaz
+        let kaynak = if c.id.starts_with("bt:") { "bt" } else if c.id.starts_with("hid:") { "hid" } else { c.id };
+        let _ = writeln!(m, "{} [{}] {} -> {:?}", c.ad, c.tur, kaynak, c.hal);
     }
     // VID:PID basina tek satir grup, altinda koleksiyonlar
     let mut gruplar: Vec<((u16, u16), Vec<String>, String)> = Vec::new();
@@ -130,6 +133,10 @@ pub fn destek_yaz() -> Option<(std::path::PathBuf, usize)> {
                 if !g.1.contains(&satir) {
                     g.1.push(satir)
                 }
+                // ilk koleksiyon adsiz geldiyse doluyla degistir
+                if g.2.contains('?') && !baslik.contains('?') {
+                    g.2 = baslik;
+                }
             }
             None => gruplar.push((anahtar, vec![satir], baslik)),
         }
@@ -141,6 +148,17 @@ pub fn destek_yaz() -> Option<(std::path::PathBuf, usize)> {
         for s in satirlar {
             let _ = writeln!(m, "{s}");
         }
+    }
+    let bt = crate::battery_generic::bt_ozet();
+    let _ = writeln!(m, "\n== Bluetooth cihazlar / Bluetooth devices ({}) ==", bt.len());
+    for (ad, bagli, pil, servis) in &bt {
+        let _ = writeln!(
+            m,
+            "{ad} | {} | Windows pil: {} | BLE pil servisi: {}",
+            if *bagli { "bagli/connected" } else { "bagli degil/not connected" },
+            if *pil { "var/yes" } else { "yok/no" },
+            if *servis { "var/yes" } else { "yok/no" }
+        );
     }
     let yol = crate::settings::veri_klasoru().join("nimbo-destek.txt");
     std::fs::write(&yol, m).ok()?;
@@ -223,12 +241,65 @@ pub fn tara(api: &mut HidApi) -> Vec<Bulunan> {
         crate::battery_steelseries::tara,
         crate::battery_corsair::tara,
     ];
-    for tara in markalar {
+    const ADLAR: [&str; 5] = ["Logitech", "Razer", "CompX", "SteelSeries", "Corsair"];
+    for (tara, ad) in markalar.into_iter().zip(ADLAR) {
+        let bas = std::time::Instant::now();
         for b in tara(api) {
             ekle(&mut sonuc, b);
         }
+        // hangi markanin taramayi yavaslattigi arkadas testlerinde gunlukten gorulsun
+        let sure = bas.elapsed();
+        if sure > std::time::Duration::from_secs(2) {
+            crate::settings::gunluk(&format!("pil: {ad} taramasi {} ms surdu", sure.as_millis()));
+        }
     }
     sonuc
+}
+
+/// Kablo ve alici halleri tek kart olsun diye urun adindaki alici eklerini atar.
+/// Harf sinirina bakarak keser: adinda (TM) ya da Turkce harf olan cihaz programi dusurmesin.
+pub fn sade_ad(ad: &str) -> String {
+    const EKLER: &[&str] = &[
+        " hyperpolling wireless dongle", " 8k dongle", " 4k dongle", " wireless dongle", " dongle", " wireless receiver",
+        " gaming receiver", " receiver", " (wired)", " (wireless)", " 2.4g", " wired", " usb",
+    ];
+    let mut s = ad.trim().to_string();
+    loop {
+        let k = s.to_lowercase();
+        let Some(ek) = EKLER.iter().find(|e| k.len() > e.len() + 1 && k.ends_with(*e)) else { break };
+        // kucuk harfe cevirme bayt boyunu degistirebilir: kesme yerini asil dizide harf sinirindan bul
+        let n = s.chars().count() - ek.chars().count();
+        let i = s.char_indices().nth(n).map(|x| x.0).unwrap_or(s.len());
+        s.truncate(i);
+        s = s.trim().to_string();
+    }
+    s
+}
+
+/// Pili okunamayan bilinmeyen cihazlar icin ardisik basarisiz tur sayisi; 3 olunca pilsiz sayilir.
+static BASARISIZ: std::sync::Mutex<Vec<(String, u8)>> = std::sync::Mutex::new(Vec::new());
+
+pub fn basarisiz(anahtar: &str) {
+    let mut l = BASARISIZ.lock().unwrap_or_else(|e| e.into_inner());
+    let n = match l.iter_mut().find(|x| x.0 == anahtar) {
+        Some(x) => {
+            x.1 = x.1.saturating_add(1);
+            x.1
+        }
+        None => {
+            l.push((anahtar.to_string(), 1));
+            1
+        }
+    };
+    if n >= 3 {
+        l.retain(|x| x.0 != anahtar);
+        drop(l);
+        pilsiz_isaretle(anahtar.to_string());
+    }
+}
+
+pub fn basarili(anahtar: &str) {
+    BASARISIZ.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != anahtar);
 }
 
 /// Pil ozelligi olmadigi anlasilan cihazlar (anahtar: marka modulu verir). Her turda yeniden sorulmasin
@@ -248,6 +319,7 @@ pub fn pilsiz_isaretle(anahtar: String) {
 
 pub fn onbellek_temizle() {
     PILSIZ.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    BASARISIZ.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// Bekleyen cevaplari beklemeden at (0 ms).
@@ -430,5 +502,17 @@ mod testler {
     fn destek_dosyasi() {
         let (yol, n) = destek_yaz().unwrap();
         println!("{} ({n} cihaz)\n{}", yol.display(), std::fs::read_to_string(&yol).unwrap());
+    }
+
+    #[test]
+    fn sade_ad_guvenli() {
+        assert_eq!(sade_ad("VXE R1 Pro 4K Dongle"), "VXE R1 Pro");
+        assert_eq!(sade_ad("Razer Viper V2 Pro Wireless Dongle"), "Razer Viper V2 Pro");
+        assert_eq!(sade_ad("Lamzu Maya X"), "Lamzu Maya X");
+        // cok baytli harfler: dusmemeli
+        assert_eq!(sade_ad("Fare™ Receiver"), "Fare™");
+        assert_eq!(sade_ad("ŞÇĞİ"), "ŞÇĞİ");
+        assert_eq!(sade_ad("İİİİİİİİ dongle"), "İİİİİİİİ");
+        assert_eq!(sade_ad("a™™™™™™™™™"), "a™™™™™™™™™");
     }
 }

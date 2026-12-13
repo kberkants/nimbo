@@ -166,7 +166,7 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
         }
         // Markadan bagimsiz: Bluetooth, oyun kollari, laptop pili
         for g in crate::battery_generic::tara() {
-            if yeni.iter().any(|c| c.id == g.id) {
+            if yeni.iter().any(|c| c.id == g.id || ayni_cihaz(c, g.id, g.ad)) {
                 continue;
             }
             let hal = Hal::Acik { seviye: g.okuma.seviye, sarj: g.okuma.sarj };
@@ -182,6 +182,19 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
     if !olaylar.is_empty() {
         kilit(&OLAYLAR).extend(olaylar);
     }
+}
+
+/// Bluetooth (ya da HID pil sinifi) girdisi, marka okuyucusunun zaten okudugu cihaz mi?
+/// Ornek: Bluetooth'la bagli "MX Master 3S" hem `logi:` hem `bt:` olarak gelir. Adlardan biri
+/// otekini iceriyorsa ayni cihaz sayilir (marka okuyucusu sarj bilgisini de verdigi icin o kalir).
+fn ayni_cihaz(marka: &Cihaz, genel_id: &str, genel_ad: &str) -> bool {
+    if !(genel_id.starts_with("bt:") || genel_id.starts_with("hid:")) || marka.id.starts_with("bt:") {
+        return false;
+    }
+    let a = marka.ad.to_lowercase();
+    let b = genel_ad.to_lowercase();
+    let b = b.trim();
+    b.chars().count() >= 4 && (a.contains(b) || b.contains(a.as_str()))
 }
 
 /// Pil Paneli'ndeki kurallarin adaya uyarlanmis hali.
@@ -235,5 +248,14 @@ mod testler {
         assert_eq!(olay_bul(Some(a(21, false)), a(20, false), 20, false, true), Some(OlayTur::Azaldi));
         assert_eq!(olay_bul(Some(a(19, false)), a(18, false), 20, false, true), None);
         assert_eq!(olay_bul(Some(a(6, false)), a(5, false), 20, false, true), Some(OlayTur::Kritik));
+    }
+
+    #[test]
+    fn bluetooth_ikizi() {
+        let c = Cihaz { id: "logi:logitech mx master 3s", ad: "Logitech MX Master 3S", tur: "mouse", hal: Hal::Kapali { son: None } };
+        assert!(ayni_cihaz(&c, "bt:abc", "MX Master 3S"));
+        assert!(!ayni_cihaz(&c, "bt:abc", "MX"));
+        assert!(!ayni_cihaz(&c, "kol:x", "MX Master 3S"));
+        assert!(!ayni_cihaz(&c, "bt:abc", "Galaxy Buds"));
     }
 }

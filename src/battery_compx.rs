@@ -18,8 +18,9 @@ const URETICILER: &[u16] = &[
     0x373E, // Lamzu
     0x37B0, // Lamzu
     0x3710, // Pulsar
-    0x25A7, // Areson / Attack Shark
     0x3555, // CompX
+    // 0x25A7 (Areson) bilerek yok: bircok ucuz markanin ortak kimligi, klavyeler de var.
+    // Attack Shark gibi o kimligi kullanan fareler adlarindan taniniyor.
 ];
 const AURORA_URETICI: &[u16] = &[0x3554, 0x373E, 0x37B0];
 
@@ -34,18 +35,20 @@ const MARKALAR: &[&str] = &[
 /// Bu calismada en az bir kez cevap vermis cihazlar: sonra susarsa "kapali" gosterilir.
 static GORULEN: Mutex<Vec<(u16, u16)>> = Mutex::new(Vec::new());
 
+/// Adinda fare olmadigini gosteren bir kelime var mi (kucuk harfli ad). Bu cihazlara soru gitmez.
 fn fare_degil(ad: &str) -> bool {
-    ["keyboard", "headset", "audio", "microphone", "gamepad", "controller"].iter().any(|x| ad.contains(x))
+    if ["keyboard", "keypad", "headset", "audio", "microphone", "gamepad", "controller"].iter().any(|x| ad.contains(x)) {
+        return true;
+    }
+    ad.split(|c: char| !c.is_alphanumeric()).any(|k| matches!(k, "kb" | "kbd" | "tkl" | "pcmk" | "he"))
 }
 
 pub fn tara(api: &HidApi) -> Vec<Bulunan> {
     let mut sonuc = Vec::new();
-    let mut bakilan: Vec<(u16, u16)> = Vec::new();
+    // (vid, pid) -> konusulacak koleksiyonlar
+    let mut gruplar: Vec<((u16, u16), String, Vec<(&hidapi::DeviceInfo, fn(&HidDevice) -> Option<Okuma>)>)> = Vec::new();
     for d in api.device_list() {
         let (vid, pid) = (d.vendor_id(), d.product_id());
-        if bakilan.contains(&(vid, pid)) {
-            continue;
-        }
         let urun = d.product_string().unwrap_or("").to_string();
         let kucuk = urun.to_lowercase();
         if fare_degil(&kucuk) {
@@ -62,12 +65,23 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         } else {
             continue;
         };
+        match gruplar.iter_mut().find(|g| g.0 == (vid, pid)) {
+            Some(g) => {
+                g.2.push((d, yontem));
+                if g.1.is_empty() {
+                    g.1 = urun;
+                }
+            }
+            None => gruplar.push(((vid, pid), urun, vec![(d, yontem)])),
+        }
+    }
+    for ((vid, pid), urun, koleksiyonlar) in gruplar {
         let anahtar = format!("compx:{vid:04x}:{pid:04x}");
         if battery_hid::pilsiz_mi(&anahtar) {
             continue;
         }
-        let Ok(dev) = d.open_device(api) else { continue };
-        let okuma = yontem(&dev);
+        // tum koleksiyonlar denenir; "kapali" ancak hicbiri cevap vermezse denir
+        let okuma = koleksiyonlar.iter().find_map(|(d, yontem)| d.open_device(api).ok().and_then(|dev| yontem(&dev)));
         let gorulmus = GORULEN.lock().unwrap_or_else(|e| e.into_inner()).contains(&(vid, pid));
         let sabit_ad = ADLAR.iter().find(|x| x.0 == vid && x.1 == pid).map(|x| x.2);
         let durum = match okuma {
@@ -75,16 +89,20 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
                 if !gorulmus {
                     GORULEN.lock().unwrap_or_else(|e| e.into_inner()).push((vid, pid));
                 }
+                battery_hid::basarili(&anahtar);
                 Durum::Okundu(o)
             }
             // daha once cevap veren (ya da bilinen) cihazin alicisi takili: fare kapali/uykuda
             None if gorulmus || sabit_ad.is_some() => Durum::Sessiz,
-            None => continue, // ayni cihazin baska koleksiyonu cevap verebilir
+            None => {
+                // hic cevap vermeyen bilinmeyen cihaz: uc turdan sonra sorulmaz (elle taramada yine sorulur)
+                battery_hid::basarisiz(&anahtar);
+                continue;
+            }
         };
-        bakilan.push((vid, pid));
         let ad = match sabit_ad {
             Some(a) => a.to_string(),
-            None if !urun.is_empty() => sade_ad(&urun),
+            None if !urun.is_empty() => battery_hid::sade_ad(&urun),
             None => format!("Mouse ({vid:04X}:{pid:04X})"),
         };
         battery_hid::ekle(
@@ -93,18 +111,6 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         );
     }
     sonuc
-}
-
-/// Kablo ve alici halleri tek kart olsun diye alici eklerini at.
-fn sade_ad(ad: &str) -> String {
-    let mut s = ad.trim().to_string();
-    for ek in [" 8K Dongle", " 4K Dongle", " Wireless Dongle", " Dongle", " Receiver", " Wireless", " Wired", " 2.4G"] {
-        if s.len() > ek.len() && s[s.len() - ek.len()..].eq_ignore_ascii_case(ek) {
-            s.truncate(s.len() - ek.len());
-            s = s.trim().to_string();
-        }
-    }
-    s
 }
 
 /// 17 baytlik cerceve: [0]=08 (rapor no), [1]=04 guc sorusu, [16]=0x55 - toplam.
@@ -253,8 +259,10 @@ mod testler {
     }
 
     #[test]
-    fn ad_sadelesir() {
-        assert_eq!(sade_ad("VXE R1 Pro 4K Dongle"), "VXE R1 Pro");
-        assert_eq!(sade_ad("Lamzu Maya X"), "Lamzu Maya X");
+    fn fare_olmayanlar() {
+        assert!(fare_degil("pulsar pcmk 2 he"));
+        assert!(fare_degil("vxe kb"));
+        assert!(!fare_degil("pulsar x2h"));
+        assert!(!fare_degil("nk mouse nano dongle"));
     }
 }

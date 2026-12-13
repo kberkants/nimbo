@@ -108,27 +108,30 @@ fn cerceve(islem: u8, komut: u8) -> [u8; 91] {
 
 /// None: bu koleksiyon 90 baytlik raporu almiyor.
 fn sor(dev: &HidDevice, islem: u8, komut: u8) -> Option<Cevap> {
-    let f = cerceve(islem, komut);
-    for _ in 0..2 {
-        dev.send_feature_report(&f).ok()?;
-        // kablosuz alicinin fareye iletip cevap almasi ~150 ms
-        sleep(Duration::from_millis(165));
+    dev.send_feature_report(&cerceve(islem, komut)).ok()?;
+    // kablosuz alicinin fareye iletip cevap almasi ~150 ms
+    sleep(Duration::from_millis(165));
+    for _ in 0..3 {
         let mut r = [0u8; 91];
         let n = dev.get_feature_report(&mut r).ok()?;
         match coz(&r[..n], komut) {
-            Some(Cevap::Uyuyor) if r[1] == 0x01 => continue, // mesgul: bir kez daha
-            c => return c,
+            // mesgul ya da baska bir sorunun cevabi: soruyu yeniden gondermeden biraz sonra tekrar oku
+            None => {}
+            Some(Cevap::Uyuyor) if r[1] == 0x01 => {}
+            Some(c) => return Some(c),
         }
+        sleep(Duration::from_millis(50));
     }
     Some(Cevap::Uyuyor)
 }
 
+/// Cevap ancak sinif (0x07) ve komut sorulanla ayniysa kabul edilir (openrazer de boyle eslestiriyor).
 fn coz(r: &[u8], komut: u8) -> Option<Cevap> {
-    if r.len() < 11 {
+    if r.len() < 11 || r[7] != 0x07 || r[8] != komut {
         return None;
     }
     match r[1] {
-        0x02 if r[7] == 0x07 && r[8] == komut => Some(Cevap::Tamam(r[10])),
+        0x02 => Some(Cevap::Tamam(r[10])),
         0x01 | 0x04 => Some(Cevap::Uyuyor),
         0x03 | 0x05 => Some(Cevap::Yok),
         _ => None,
@@ -170,7 +173,7 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         let urun = koleksiyonlar.iter().find_map(|d| d.product_string()).unwrap_or("").to_string();
         let ad = match bilinen {
             Some(b) => b.1.to_string(),
-            None if !urun.is_empty() => urun,
+            None if !urun.is_empty() => battery_hid::sade_ad(&urun),
             None => format!("Razer ({pid:04X})"),
         };
         let islemler: &[u8] = match bilinen {
@@ -199,7 +202,9 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
                     Cevap::Yok => {}
                 }
             }
-            break; // rapor bu koleksiyonda; digerlerine bakmaya gerek yok
+            if sonuc_durum.is_some() {
+                break; // bu koleksiyon konusuyor; "desteklenmiyor" dediyse digerleri de denenir
+            }
         }
         let durum = match sonuc_durum {
             Some(d) => d,
@@ -213,11 +218,14 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         };
         // listede olmayan cihaz sadece gercek bir okuma verirse gosterilir (kablolu klavye "kapali" gorunmesin)
         if bilinen.is_none() && !matches!(durum, Durum::Okundu(_)) {
-            if !rapor_var {
+            if rapor_var {
+                battery_hid::basarisiz(&anahtar); // uc tur ust uste okunamazsa birakilir
+            } else {
                 battery_hid::pilsiz_isaretle(anahtar);
             }
             continue;
         }
+        battery_hid::basarili(&anahtar);
         let tur = if bilinen.is_some() { "mouse" } else { tur_tahmin(&ad) };
         battery_hid::ekle(
             &mut sonuc,
@@ -252,5 +260,7 @@ mod testler {
         assert_eq!(coz(&r, 0x80), Some(Cevap::Yok));
         r[1] = 0x04;
         assert_eq!(coz(&r, 0x80), Some(Cevap::Uyuyor));
+        // baska komutun cevabi kabul edilmez
+        assert_eq!(coz(&r, 0x84), None);
     }
 }

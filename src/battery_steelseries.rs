@@ -45,8 +45,7 @@ const BILINEN: &[(u16, &str, Yol)] = &[
     (0x220E, "SteelSeries Arctis 7P+", Yol::NovaKademe),
     (0x1260, "SteelSeries Arctis 7", Yol::EskiArctis),
     (0x12AD, "SteelSeries Arctis 7", Yol::EskiArctis),
-    (0x12B3, "SteelSeries Arctis 1 Wireless", Yol::EskiArctis),
-    (0x12C2, "SteelSeries Arctis 9 Wireless", Yol::EskiArctis),
+    // Arctis 1 Wireless ve Arctis 9 baska sorular kullaniyor; denenmeden eklenmedi (yanlis soru gitmesin).
     (0x1838, "SteelSeries Aerox 3 Wireless", Yol::Fare(0xD2)),
     (0x183A, "SteelSeries Aerox 3 Wireless", Yol::Fare(0x92)),
     (0x1878, "SteelSeries Aerox 3 Wireless", Yol::Fare(0xD2)),
@@ -107,6 +106,10 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         }
         let Ok(dev) = d.open_device(api) else { continue };
         let Some(durum) = oku(&dev, yol) else { continue }; // baska koleksiyon denenir
+        // listede olmayan cihaz (kablolu Arctis gibi) sadece gercek okuma verirse gosterilir
+        if bilinen.is_none() && !matches!(durum, Durum::Okundu(_)) {
+            continue;
+        }
         biten.push(pid);
         let ad = match bilinen {
             Some(b) => b.1.to_string(),
