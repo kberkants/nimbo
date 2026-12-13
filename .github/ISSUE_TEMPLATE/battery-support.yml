@@ -1,0 +1,27 @@
+name: Battery support request
+description: My wireless mouse, keyboard or headset's battery doesn't show in Nimbo.
+title: "Battery: <brand and model>"
+labels: ["battery"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Device
+      description: Brand and exact model, and how it is connected (USB receiver, cable, Bluetooth).
+      placeholder: "Logitech G305, Lightspeed receiver"
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Info file
+      description: |
+        In Nimbo's tray menu, click "Request battery support (info file)". A folder opens with `nimbo-destek.txt` selected.
+        Drag that file here (or paste its text). It has device ids and names only; remove any name you don't want to share.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Does the brand's own app (G HUB, Synapse, iCUE...) show the battery? Is the device charging right now?

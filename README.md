@@ -3,7 +3,7 @@
 <h1 align="center">Nimbo</h1>
 
 <p align="center">A small, native "dynamic island" for Windows, written in Rust.<br>
-Music, volume, brightness, device batteries, clipboard, file shelf, timer, weather and system stats in one strip at the top of your screen.</p>
+Music, volume, brightness, wireless device batteries (Logitech, Razer, SteelSeries, Corsair, Bluetooth...), clipboard, file shelf, timer, weather and system stats in one strip at the top of your screen.</p>
 
 <p align="center">
   <a href="https://github.com/kberkants/nimbo/releases/latest"><img src="https://img.shields.io/github/v/release/kberkants/nimbo?style=flat-square" alt="Latest release"></a>
@@ -14,7 +14,7 @@ Music, volume, brightness, device batteries, clipboard, file shelf, timer, weath
 
 <p align="center"><a href="#install"><b>Install</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
 
-<p align="center"><b>~20 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.5 MB</b> main exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
+<p align="center"><b>~20 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.6 MB</b> main exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
 
 <p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, file shelf, clock, weather and system tabs"></p>
 
@@ -24,7 +24,7 @@ Music, volume, brightness, device batteries, clipboard, file shelf, timer, weath
 
 Nimbo lives as a tiny strip at the top center of your screen. Hover it and it smoothly opens into a panel with tabs; move the mouse away and it folds back. While music plays the strip turns into a mini player, and short alerts (low battery, timer done, song changed) pop out of it.
 
-<sub>Memory: about 20 MB private (Task Manager Details shows about 60 MB "working set", mostly shared Windows and Direct2D DLLs), with the island open and music playing. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Download: about 0.9 MB zipped. Measured on Windows 11.</sub>
+<sub>Memory: about 20 MB private (Task Manager Details shows about 60 MB "working set", mostly shared Windows and Direct2D DLLs), with the island open and music playing. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Download: about 1 MB zipped. Measured on Windows 11.</sub>
 
 ## Install
 
@@ -124,7 +124,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - Pin button keeps the island open.
 - Do not disturb (tray menu or Settings > General): silences pop-ups, song/volume/lock indicators and camera/microphone lights until you turn it off. Critical battery alerts still show. Resets when Nimbo restarts.
 - Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the night strength you set with the blue light sliders while Auto is on. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (use the left/right arrows to move each by 30 minutes).
-- "Request battery support (info file)" (tray menu) writes `data\nimbo-destek.txt` (Nimbo's battery list plus each connected HID device's VID/PID, name and usage pages, no serial numbers) and opens its folder, ready to send for a device Nimbo does not read yet.
+- "Request battery support (info file)" (tray menu) writes `data\nimbo-destek.txt` and opens its folder. It lists the batteries Nimbo reads, each connected HID device's VID/PID, name and usage pages, and your Bluetooth device names (no serial numbers or device ids; edit out any name you'd rather not share). Attach it to a [battery support request](https://github.com/kberkants/nimbo/issues/new?template=battery-support.yml) for a device Nimbo does not read yet.
 - Change background, text and accent colors and the transparency (Settings > Look).
 - Island size slider (75–150%, Settings > Look) on top of the automatic per-screen size.
 - Optional "Follow Windows theme" (Settings > General): light island when Windows apps use the light theme. Your own colors are kept and come back when it is off.
