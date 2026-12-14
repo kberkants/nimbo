@@ -259,7 +259,8 @@ impl Ada {
             match c {
                 27 => return self.guncelle(ayar),
                 13 => {
-                    self.notlar.ekle(&yazi);
+                    self.notlar.ekle(&yazi, self.not_yeni_renk);
+                    self.not_kaydir = 0;
                     return self.guncelle(ayar);
                 }
                 8 => {
@@ -379,6 +380,13 @@ impl Ada {
         }
         let (x, y) = self.fare;
         let yon: i32 = if delta > 0 { 1 } else { -1 };
+        if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Muzik && !self.ayar_acik {
+            self.muzik_ses_adim(yon * 5);
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
         if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Ses && !self.ayar_acik {
             // liste sigmiyorsa ustunde tekerlek her yerde kaydirir
             if self.cikis_alan.is_some_and(|r| icinde(&r, x, y)) {
@@ -415,6 +423,12 @@ impl Ada {
             self.pil_kaydir = if yon < 0 { self.pil_kaydir + 1 } else { self.pil_kaydir.saturating_sub(1) };
         } else if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Parlaklik && self.parlak_toplam > 4 {
             self.parlak_kaydir = if yon < 0 { self.parlak_kaydir + 1 } else { self.parlak_kaydir.saturating_sub(1) };
+        } else if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Notlar && self.notlar.ogeler.len() > 4 {
+            let max = self.notlar.ogeler.len() - 4;
+            self.not_kaydir = if yon < 0 { (self.not_kaydir + 1).min(max) } else { self.not_kaydir.saturating_sub(1) };
+        } else if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Sistem && self.sistem_gorevler && self.gorevler.len() > 4 {
+            let max = self.gorevler.len() - 4;
+            self.gorev_kaydir = if yon < 0 { (self.gorev_kaydir + 1).min(max) } else { self.gorev_kaydir.saturating_sub(1) };
         } else if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Pano {
             let n = self.pano_gorunen().len();
             if delta < 0 {
@@ -439,7 +453,6 @@ impl Ada {
         match e {
             Eylem::AdaBoyut => self.gorunus.boyut = ((75.0 + oran * 75.0) / 5.0).round() as u8 * 5,
             Eylem::ZeminSaydam => self.gorunus.zemin_saydam = (30.0 + oran * 70.0).round() as u8,
-            Eylem::YaziSaydam => self.gorunus.yazi_saydam = (40.0 + oran * 60.0).round() as u8,
             Eylem::Sv => self.renk_koy(hsv_rgb(self.ton, oran, 1.0 - dikey)),
             Eylem::Ton => {
                 self.ton = dikey * 360.0;
@@ -456,6 +469,7 @@ impl Ada {
                     self.ses_durum.sessiz = false;
                 }
             }
+            Eylem::MuzikSesCubugu => self.muzik_ses_ayarla(oran),
             Eylem::UygSes(i) => self.uyg_ses(i, oran),
             Eylem::Parlaklik(i) => self.parlaklik_ayarla(i, oran),
             _ => {}
@@ -544,7 +558,7 @@ impl Ada {
             }
             return;
         }
-        if let Some(&(r, e)) = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::YaziSaydam | Eylem::Sv | Eylem::Ton | Eylem::Ilerleme | Eylem::SesCubugu | Eylem::UygSes(_) | Eylem::Parlaklik(_))) {
+        if let Some(&(r, e)) = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::Sv | Eylem::Ton | Eylem::Ilerleme | Eylem::SesCubugu | Eylem::MuzikSesCubugu | Eylem::UygSes(_) | Eylem::Parlaklik(_))) {
             self.surukle = Some((r, e));
             self.kaydirici(r, e, x, y);
             unsafe {
@@ -680,7 +694,7 @@ impl Ada {
                         self.istek = Some(format!("mavi:{cihaz}:{v}"));
                     }
                 }
-            } else if matches!(e, Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::YaziSaydam | Eylem::Sv | Eylem::Ton) {
+            } else if matches!(e, Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::Sv | Eylem::Ton) {
                 // ses / parlaklik kaydiricilari ayar dosyasini degistirmez
                 self.gorunus_degisti = true;
             }
@@ -749,6 +763,9 @@ impl Ada {
                 self.ses.seviye_ayarla(oran);
                 self.ses_durum = self.ses.durum();
             }
+            Eylem::MuzikSesCubugu => self.muzik_ses_ayarla(oran),
+            Eylem::MuzikSesAdim(d) => self.muzik_ses_adim(d as i32),
+            Eylem::MuzikSessiz => self.muzik_sessiz_degistir(),
             Eylem::UygSes(i) => self.uyg_ses(i, oran),
             Eylem::UygSessiz(i) => {
                 if let Some(u) = self.ses_durum.uygulamalar.get_mut(i) {
@@ -838,6 +855,30 @@ impl Ada {
             }
             Eylem::RafSil(i) => self.raf.sil(i),
             Eylem::RafTemizle => self.raf.bosalt(),
+            Eylem::DonusturSec => crate::convert::choose::choose(crate::donustur_haber),
+            Eylem::DonusturBaslat(i) => self.donustur_baslat(i),
+            Eylem::DonusturIptal => self.donustur_iptal(),
+            Eylem::DonusturKlasor => self.donustur_klasor(),
+            Eylem::DonusturTemizle => self.donustur_temizle(),
+            Eylem::EkranGoruntusu => crate::screenshot::baslat(self.hwnd.0 as isize),
+            Eylem::EkranKilitle => unsafe {
+                let _ = windows::Win32::System::Shutdown::LockWorkStation();
+            },
+            Eylem::RenkSecici => crate::eyedropper::baslat(self.hwnd.0 as isize, crate::renk_haber),
+            Eylem::UykuModu => {
+                if self.uyku_onay.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+                    self.uyku_onay = None;
+                    std::thread::Builder::new()
+                        .name("uyku".into())
+                        .stack_size(128 * 1024)
+                        .spawn(|| unsafe {
+                            windows::Win32::System::Power::SetSuspendState(0, 0, 0);
+                        })
+                        .ok();
+                } else {
+                    self.uyku_onay = Some(Instant::now());
+                }
+            }
             Eylem::PanoSil(i) => {
                 self.pano.sil(i);
                 self.pano_kopyalanan = None;
@@ -903,7 +944,7 @@ impl Ada {
                 self.gorunus.acik_kalsin = !self.gorunus.acik_kalsin;
                 self.gorunus_degisti = true;
             }
-            Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::YaziSaydam => {}
+            Eylem::AdaBoyut | Eylem::ZeminSaydam => {}
             Eylem::Hedef(h) => self.hedef_sec(h),
             Eylem::SaatKarti => {
                 self.takvim = match self.takvim {
@@ -957,15 +998,101 @@ impl Ada {
                     self.bildirim_ekle(Bildirim::yeni(S_NOT, self.vurgu(), crate::i18n::m("Kopyalandı").to_string(), String::new()));
                 }
             }
+            Eylem::NotYeniRenk(c) => self.not_yeni_renk = c,
+            Eylem::NotRenk(i) => self.notlar.renk_degistir(i),
             Eylem::NotSil(i) => self.notlar.sil(i),
+            Eylem::SistemGorunum(g) => {
+                self.sistem_gorevler = g;
+                self.gorev_kaydir = 0;
+                self.gorev_zorla = None;
+                if g {
+                    self.gorevler = crate::system::gorevler_listele();
+                } else {
+                    self.sistem.olc();
+                }
+            }
+            Eylem::GorevKapat(i) => {
+                if let Some(g) = self.gorevler.get(i).cloned() {
+                    let zorla = self.gorev_zorla.is_some_and(|(p, t)| p == g.pid && t.elapsed() < Duration::from_secs(3));
+                    crate::system::gorev_kapat(g.pid, g.hwnd, zorla);
+                    if zorla {
+                        self.gorev_zorla = None;
+                        self.gorevler.remove(i);
+                    } else {
+                        self.gorev_zorla = Some((g.pid, Instant::now()));
+                    }
+                }
+            }
             Eylem::HizliWifi => crate::radio::degistir(false, crate::telsiz_haber),
             Eylem::HizliBluetooth => crate::radio::degistir(true, crate::telsiz_haber),
             Eylem::PanoFiltre(f) => {
+                self.pano_gorunum = 0;
                 self.pano_filtre = f;
                 self.pano_kaydir = 0;
             }
+            Eylem::PanoGorunum(g) => {
+                self.pano_gorunum = g;
+                self.pano_ara = None;
+                if g == 1 {
+                    self.raf_boyut.clear();
+                    self.raf.olmayanlari_at();
+                }
+            }
         }
         self.guncelle(ayar);
+    }
+
+    pub(super) fn muzik_uyg_bul(&self) -> Option<usize> {
+        let kaynak = self.sarki.as_ref()?.kaynak.as_str();
+        uygulama_eslestir(kaynak, &self.ses_durum.uygulamalar)
+    }
+
+    fn muzik_ses_ayarla(&mut self, oran: f32) {
+        let s = oran.clamp(0.0, 1.0);
+        if self.muzik_uyg_bul().is_none() {
+            self.ses_durum.uygulamalar = self.ses.uygulamalar();
+        }
+        if let Some(i) = self.muzik_uyg_bul() {
+            let anahtar = self.ses_durum.uygulamalar[i].anahtar.clone();
+            self.ses.uygulama_seviye(&anahtar, s);
+            self.ses_durum.uygulamalar[i].seviye = s;
+            if s > 0.0 {
+                self.ses_durum.uygulamalar[i].sessiz = false;
+            }
+        } else {
+            self.ses.seviye_ayarla(s);
+            self.ses_durum.seviye = s;
+            if s > 0.0 {
+                self.ses_durum.sessiz = false;
+            }
+        }
+    }
+
+    fn muzik_ses_adim(&mut self, d: i32) {
+        if self.muzik_uyg_bul().is_none() {
+            self.ses_durum.uygulamalar = self.ses.uygulamalar();
+        }
+        let mevcut = self
+            .muzik_uyg_bul()
+            .and_then(|i| self.ses_durum.uygulamalar.get(i))
+            .map(|u| u.seviye)
+            .unwrap_or(self.ses_durum.seviye);
+        let yeni = ((mevcut * 100.0).round() as i32 + d).clamp(0, 100) as f32 / 100.0;
+        self.muzik_ses_ayarla(yeni);
+    }
+
+    fn muzik_sessiz_degistir(&mut self) {
+        if self.muzik_uyg_bul().is_none() {
+            self.ses_durum.uygulamalar = self.ses.uygulamalar();
+        }
+        if let Some(i) = self.muzik_uyg_bul() {
+            let anahtar = self.ses_durum.uygulamalar[i].anahtar.clone();
+            self.ses.uygulama_sessiz(&anahtar);
+            self.ses_durum.uygulamalar[i].sessiz = !self.ses_durum.uygulamalar[i].sessiz;
+        } else {
+            self.ses.sessiz_degistir();
+            self.ses_durum = self.ses.durum();
+        }
     }
 
     /// Panoda gosterilecek ogelerin sirasi (arama varsa suzulmus).
@@ -1010,22 +1137,53 @@ impl Ada {
         self.guncelle(ayar);
     }
 
-    /// Disaridan bir dosya adanin ustune geldi: raf sekmesini ac.
+    /// Suruklenen dosya sag tarafa mi (Donustur) sol tarafa mi (Rafa koy) geliyor?
+    fn surukle_sagda(&self) -> bool {
+        let x = crate::shelf::SURUKLE_X.load(std::sync::atomic::Ordering::Relaxed);
+        x >= self.konum.x + self.pg / 2
+    }
+
+    /// Disaridan bir dosya adanin ustune geldi: Pano sekmesinde (Rafa koy / Donustur) acilir.
     pub fn raf_geldi(&mut self, ayar: &Ayarlar) {
         self.raf_ustunde = true;
-        self.sekme = Sekme::Raf;
+        self.raf_sag = self.surukle_sagda();
+        self.sekme = Sekme::Pano;
         self.ayar_acik = false;
+        self.sekme_ayar = false;
         self.sekme_acildi();
         self.goster(30, ayar);
     }
 
-    /// Dosya birakildi (yollar rafa eklenir) ya da vazgecildi.
+    /// Dosya suruklenirken sag/sol secimini canli guncelle.
+    pub fn raf_hareket(&mut self) {
+        let sag = self.surukle_sagda();
+        if sag != self.raf_sag {
+            self.raf_sag = sag;
+            if !self.anim {
+                self.ciz();
+            }
+        }
+    }
+
+    /// Dosya birakildi (sagdaysa Donustur, soldaysa Rafa koy) ya da vazgecildi.
     pub fn raf_birakildi(&mut self, yollar: Vec<std::path::PathBuf>, ayar: &Ayarlar) {
         self.raf_ustunde = false;
         if !yollar.is_empty() {
-            self.raf.ekle(yollar);
+            let sag = self.surukle_sagda();
+            self.sekme = Sekme::Pano;
+            if sag {
+                self.pano_gorunum = 2;
+                let s: Vec<String> = yollar.into_iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                self.donustur_dosya_al(s);
+                self.goster(20, ayar);
+            } else {
+                self.pano_gorunum = 1;
+                self.raf.ekle(yollar);
+                self.goster(8, ayar);
+            }
+        } else {
+            self.goster(if self.pano_gorunum == 0 && self.pano.ogeler.is_empty() { 1 } else { 6 }, ayar);
         }
-        self.goster(if self.raf.dosyalar.is_empty() { 1 } else { 6 }, ayar);
         if !self.anim {
             self.ciz();
         }
@@ -1046,5 +1204,51 @@ impl Ada {
                 self.ciz();
             }
         }
+    }
+}
+
+fn uygulama_eslestir(kaynak: &str, liste: &[crate::audio::Uygulama]) -> Option<usize> {
+    let k = kaynak.trim().to_lowercase();
+    if k.is_empty() {
+        return None;
+    }
+    liste
+        .iter()
+        .position(|u| u.ad.to_lowercase() == k || u.anahtar == k)
+        .or_else(|| {
+            liste
+                .iter()
+                .enumerate()
+                .filter(|(_, u)| u.ad.to_lowercase().contains(&k) || k.contains(&u.anahtar))
+                .max_by_key(|(_, u)| u.aktif)
+                .map(|(i, _)| i)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn muzik_kaynagi_ses_oturumuyla_eslesir() {
+        let u = |anahtar: &str, ad: &str, aktif: bool| crate::audio::Uygulama {
+            anahtar: anahtar.into(),
+            ad: ad.into(),
+            seviye: 0.5,
+            sessiz: false,
+            aktif,
+        };
+        let liste = vec![
+            u("discord", "Discord", false),
+            u("spotify", "Spotify", true),
+            u("chrome", "Chrome", false),
+            u("msedge", "Edge", false),
+            u("ytm-rs", "ytm-rs", false),
+        ];
+        assert_eq!(uygulama_eslestir("Spotify", &liste), Some(1));
+        assert_eq!(uygulama_eslestir("Chrome", &liste), Some(2));
+        assert_eq!(uygulama_eslestir("Edge", &liste), Some(3));
+        assert_eq!(uygulama_eslestir("ytm-rs", &liste), Some(4));
+        assert_eq!(uygulama_eslestir("VLC", &liste), None);
     }
 }

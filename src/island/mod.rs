@@ -9,6 +9,7 @@ mod ayar;
 mod cihaz;
 mod ciz;
 mod donanim;
+mod donustur;
 mod durum;
 mod girdi;
 mod hava;
@@ -138,6 +139,8 @@ const S_COP: char = '\u{E74D}';
 const S_SIFIRLA: char = '\u{E72C}';
 const S_KONUM: char = '\u{E707}';
 const S_DISLI: char = '\u{E713}';
+const S_DONUSTUR: char = '\u{E8AB}';
+const S_KAMERA: char = '\u{E722}';
 
 /// Gorunus ayarlarinda secilebilen renkler
 pub const ZEMIN_RENKLERI: [u32; 6] = [0x0d0d0f, 0x1c1c20, 0x101828, 0x1a1030, 0x0e1a16, 0x2a1414];
@@ -175,12 +178,12 @@ pub enum Sekme {
     Ses,
     Pil,
     Pano,
-    Raf,
     Notlar,
     Saat,
     Hava,
     Sistem,
     Parlaklik,
+    Hizli,
 }
 
 impl Sekme {
@@ -190,11 +193,11 @@ impl Sekme {
         Sekme::Parlaklik,
         Sekme::Pil,
         Sekme::Pano,
-        Sekme::Raf,
         Sekme::Notlar,
         Sekme::Saat,
         Sekme::Hava,
         Sekme::Sistem,
+        Sekme::Hizli,
     ];
     pub fn kimlik(self) -> &'static str {
         match self {
@@ -202,12 +205,12 @@ impl Sekme {
             Sekme::Ses => "ses",
             Sekme::Pil => "pil",
             Sekme::Pano => "pano",
-            Sekme::Raf => "raf",
             Sekme::Notlar => "notlar",
             Sekme::Saat => "saat",
             Sekme::Hava => "hava",
             Sekme::Sistem => "sistem",
             Sekme::Parlaklik => "parlaklik",
+            Sekme::Hizli => "hizli",
         }
     }
     pub fn ad_anahtar(self) -> &'static str {
@@ -216,12 +219,12 @@ impl Sekme {
             Sekme::Ses => "Ses",
             Sekme::Pil => "Piller",
             Sekme::Pano => "Pano",
-            Sekme::Raf => "Dosya rafı",
             Sekme::Notlar => "Notlar",
             Sekme::Saat => "Saat ve zamanlayıcı",
             Sekme::Hava => "Hava durumu",
             Sekme::Sistem => "Sistem",
             Sekme::Parlaklik => "Parlaklık",
+            Sekme::Hizli => "Hızlı",
         }
     }
     pub fn ad(self) -> &'static str {
@@ -233,12 +236,12 @@ impl Sekme {
             Sekme::Ses => S_SES,
             Sekme::Pil => S_PIL_DOLU,
             Sekme::Pano => S_PANO,
-            Sekme::Raf => S_RAF,
             Sekme::Notlar => S_NOT,
             Sekme::Saat => S_SAAT,
             Sekme::Hava => S_BULUT,
             Sekme::Sistem => S_ISLEMCI,
             Sekme::Parlaklik => S_GUNES,
+            Sekme::Hizli => '\u{E71D}',
         }
     }
     pub fn bul(k: &str) -> Option<Sekme> {
@@ -302,6 +305,7 @@ enum Eylem {
     PanoAraAc,
     PanoAraKapat,
     PanoFiltre(u8),
+    PanoGorunum(u8),
     /// Zamanlayicinin kurulan suresini degistir (saniye)
     ZamanAyar(i32),
     Pomodoro,
@@ -320,7 +324,6 @@ enum Eylem {
     AcikKalsin,
     ZeminSaydam,
     AdaBoyut,
-    YaziSaydam,
     /// Renk secicide hangi renk ayarlaniyor: 0 zemin, 1 yazi, 2 vurgu
     Hedef(u8),
     /// Renk alani (doygunluk/parlaklik) ve ton cubugu: suruklenir
@@ -362,10 +365,26 @@ enum Eylem {
     KonumBul,
     HavaYenile,
     NotEkleAc,
+    NotYeniRenk(u8),
+    NotRenk(usize),
     NotKopyala(usize),
     NotSil(usize),
+    SistemGorunum(bool),
+    GorevKapat(usize),
     HizliWifi,
     HizliBluetooth,
+    MuzikSesCubugu,
+    MuzikSesAdim(i8),
+    MuzikSessiz,
+    EkranGoruntusu,
+    EkranKilitle,
+    RenkSecici,
+    UykuModu,
+    DonusturSec,
+    DonusturBaslat(usize),
+    DonusturIptal,
+    DonusturKlasor,
+    DonusturTemizle,
 }
 
 pub struct Ekran {
@@ -472,6 +491,9 @@ struct Bicimler {
     dev_sol: IDWriteTextFormat,
     /// Pano onizlemesi: satir saran, ustten hizali
     onizleme: IDWriteTextFormat,
+    soz_aktif: IDWriteTextFormat,
+    soz_yakin: IDWriteTextFormat,
+    soz_uzak: IDWriteTextFormat,
 }
 
 pub struct Ada {
@@ -554,6 +576,8 @@ pub struct Ada {
     raf_ustunde: bool,
     notlar: crate::notes::Notlar,
     not_yaz: Option<String>,
+    not_yeni_renk: u8,
+    not_kaydir: usize,
     sekme_gecis: Option<(Instant, i8)>,
     buyutulmus: bool,
     /// Panoda arama: yazilan suzgec
@@ -563,6 +587,11 @@ pub struct Ada {
     pano_surukle: Option<(usize, f32, bool)>,
     /// Cop kutusuna bir kez basildi: ikinci basista hepsi silinir
     pano_sil_onay: Option<Instant>,
+    uyku_onay: Option<Instant>,
+    sistem_gorevler: bool,
+    gorevler: Vec<crate::system::Gorev>,
+    gorev_kaydir: usize,
+    gorev_zorla: Option<(u32, Instant)>,
     /// Monitorler ve parlakliklari (parlaklik is parcaciginin son okumasi)
     parlak: Vec<crate::brightness::Ekran>,
     /// "Hepsi" kaydiricisinin kendi degeri: tek tek monitor ayarlaninca oynamasin
@@ -599,6 +628,7 @@ pub struct Ada {
     /// Cizim onbellekleri (cizim yuzeyi yenilenince bosaltilir)
     kapak_firca: Option<ID2D1BitmapBrush>,
     pano_bmp: std::collections::HashMap<u64, ID2D1Bitmap>,
+    pano_buyuk_bmp: Option<(u64, u32, u32, ID2D1Bitmap)>,
     /// Olculen yazi genislikleri (bicim -> (metin -> dp)); her karede yeniden olculmesin
     olc_onb: std::cell::RefCell<std::collections::HashMap<usize, std::collections::HashMap<String, f32>>>,
     ekran_ust_onb: Option<(i32, Instant)>,
@@ -610,6 +640,8 @@ pub struct Ada {
     ton: f32,
     pub pano: Pano,
     pano_kaydir: usize,
+    pano_gorunum: u8,
+    raf_sag: bool,
     zaman: Zamanlayici,
     krono: Kronometre,
     ses: Ses,
@@ -650,6 +682,11 @@ pub struct Ada {
     kapak: Option<(Arc<Kapak>, ID2D1Bitmap)>,
     /// bostaki isaret: logonun kucugu (piksel boyu, resim)
     logo: Option<(u32, ID2D1Bitmap)>,
+    sozler: Vec<crate::lyrics::SozSatir>,
+    soz_anahtar: (String, String),
+    soz_son_idx: Option<usize>,
+    soz_gecis: Option<(Instant, f32)>,
+    donustur: donustur::Durum,
 }
 
 impl Ada {
@@ -729,6 +766,9 @@ impl Ada {
                     f.SetParagraphAlignment(windows::Win32::Graphics::DirectWrite::DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
                     f
                 },
+                soz_aktif: bicim(false, k, 12.5, orta)?,
+                soz_yakin: bicim(false, n, 11.0, orta)?,
+                soz_uzak: bicim(false, n, 10.0, orta)?,
             })
         }
     }
@@ -799,6 +839,11 @@ impl Ada {
                 muzik_uyg_liste: Vec::new(),
                 oyunda: false,
                 oyun_basladi: None,
+                sozler: Vec::new(),
+                soz_anahtar: (String::new(), String::new()),
+                soz_son_idx: None,
+                soz_gecis: None,
+                donustur: donustur::Durum::default(),
                 sekme: Sekme::Muzik,
                 gorunen_sekmeler: Vec::new(),
                 gorunus: Gorunus {
@@ -820,12 +865,19 @@ impl Ada {
                 raf_ustunde: false,
                 notlar: crate::notes::Notlar::ac(),
                 not_yaz: None,
+                not_yeni_renk: 0,
+                not_kaydir: 0,
                 sekme_gecis: None,
                 buyutulmus: false,
                 pano_ara: None,
                 pano_filtre: 0,
                 pano_surukle: None,
                 pano_sil_onay: None,
+                uyku_onay: None,
+                sistem_gorevler: false,
+                gorevler: Vec::new(),
+                gorev_kaydir: 0,
+                gorev_zorla: None,
                 parlak: Vec::new(),
                 parlak_hepsi: None,
                 mavi_surukle: None,
@@ -837,7 +889,7 @@ impl Ada {
                 tasima: None,
                 birakilan_ekran: None,
                 birakilan_yer: None,
-                hedef_renk: 1,
+                hedef_renk: 0,
                 takvim: None,
                 duzen: None,
                 kayan_bas: Instant::now(),
@@ -846,6 +898,7 @@ impl Ada {
                 hover_imza: Vec::new(),
                 kapak_firca: None,
                 pano_bmp: Default::default(),
+                pano_buyuk_bmp: None,
                 olc_onb: Default::default(),
                 ekran_ust_onb: None,
                 gecis_onb: Default::default(),
@@ -854,6 +907,8 @@ impl Ada {
                 ton: 0.0,
                 pano: Pano::ac(),
                 pano_kaydir: 0,
+                pano_gorunum: 0,
+                raf_sag: false,
                 zaman: Zamanlayici::default(),
                 krono: Kronometre::default(),
                 ses: Ses::yeni(),
@@ -921,7 +976,7 @@ impl Ada {
             zemin_renk: ayar.zemin_renk,
             zemin_saydam: ayar.saydamlik.clamp(30, 100),
             yazi_renk: ayar.yazi_renk,
-            yazi_saydam: ayar.yazi_saydamlik.clamp(40, 100),
+            yazi_saydam: 100,
             vurgu: ayar.vurgu,
             acik_kalsin: ayar.acik_kalsin,
             boyut: ayar.ada_boyut.clamp(75, 150),
@@ -929,10 +984,9 @@ impl Ada {
         self.tema_acik = ayar.tema_izle && crate::settings::windows_acik_tema();
         self.anim_acik = sistem_anim_acik();
         if self.tema_acik {
-            // Windows acik temadayken: acik zemin, koyu yazi (kayitli renkler degismez)
+            // Windows acik temadayken: acik zemin, koyu yazi (kayitli renkler ve genel saydamlik korunur)
             self.gorunus.zemin_renk = 0xf2f2f5;
             self.gorunus.yazi_renk = 0x1c1c20;
-            self.gorunus.zemin_saydam = 96;
             self.gorunus.yazi_saydam = 100;
         }
         self.gorunen_sekmeler = Sekme::HEPSI

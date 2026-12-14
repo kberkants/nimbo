@@ -33,6 +33,7 @@ pub struct Kapak {
 pub struct Sarki {
     pub baslik: String,
     pub sanatci: String,
+    pub album: String,
     pub kaynak: String,
     pub caliyor: bool,
     /// Sarki suresi (ms); 0 ise bilinmiyor.
@@ -459,6 +460,7 @@ fn oku(o: &Oturum, p: &windows::Media::Control::GlobalSystemMediaTransportContro
         .unwrap_or(false);
     let baslik = p.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
     let sanatci = p.Artist().map(|s| s.to_string_lossy()).unwrap_or_default();
+    let album = p.AlbumTitle().map(|s| s.to_string_lossy()).unwrap_or_default();
     if baslik.is_empty() && sanatci.is_empty() {
         return None;
     }
@@ -488,6 +490,7 @@ fn oku(o: &Oturum, p: &windows::Media::Control::GlobalSystemMediaTransportContro
     Some(Sarki {
         baslik,
         sanatci,
+        album,
         kaynak,
         caliyor,
         sure_ms,

@@ -18,6 +18,7 @@ impl Ada {
             // pil dakikada bir okundugu icin gec geliyordu; kullanici istemedi
             OlayTur::SarjBasladi => return,
             OlayTur::Doldu => Bildirim::yeni(S_PIL_DOLU, self.vurgu(), crate::i18n::f("{ad} doldu", &[("ad", ad)]), crate::i18n::yuzde(100)),
+            OlayTur::Seviye => Bildirim::yeni(cihaz_simgesi(o.cihaz_tur), self.vurgu(), ad.to_string(), crate::i18n::yuzde(o.seviye)),
             OlayTur::Azaldi => {
                 Bildirim::yeni(S_PIL_BOS, KIRMIZI, crate::i18n::f("{ad} pili azaldı", &[("ad", ad)]), crate::i18n::yuzde(o.seviye))
             }
@@ -36,6 +37,7 @@ impl Ada {
                 OlayTur::Baglandi => Some(Ses::Baglandi),
                 OlayTur::SarjBasladi => None,
                 OlayTur::Doldu => Some(Ses::Doldu),
+                OlayTur::Seviye => None,
                 OlayTur::Azaldi => Some(Ses::Azaldi),
                 OlayTur::Kritik => Some(Ses::Kritik),
             };
@@ -113,6 +115,28 @@ impl Ada {
     pub fn gizlilik_degisti(&mut self, ayar: &Ayarlar) {
         self.gizlilik = battery::kilit(&crate::privacy::DURUM).clone();
         self.guncelle(ayar);
+    }
+
+    pub fn renk_secildi(&mut self, ayar: &Ayarlar) {
+        let c = crate::eyedropper::SON_RENK.swap(u32::MAX, std::sync::atomic::Ordering::AcqRel);
+        if c != u32::MAX {
+            self.bildirim_ekle(Bildirim::yeni('\u{EF3C}', c, format!("#{c:06X}"), crate::i18n::m("Kopyalandı").to_string()));
+            self.guncelle(ayar);
+        }
+    }
+
+    pub fn sozler_guncellendi(&mut self) {
+        let d = crate::battery::kilit(&crate::lyrics::SOZLER).clone();
+        if self.soz_anahtar != d.anahtar {
+            self.soz_anahtar = d.anahtar;
+            self.soz_son_idx = None;
+            self.soz_gecis = None;
+        }
+        self.sozler = d.satirlar;
+        self.canli_ayarla();
+        if !self.anim {
+            self.ciz();
+        }
     }
 
     pub fn sarki_degisti(&mut self, ayar: &Ayarlar) {
@@ -260,15 +284,29 @@ impl Ada {
         self.duzen_bitir();
         if self.sekme == Sekme::Parlaklik {
             crate::brightness::tara();
-            crate::radio::yenile(crate::telsiz_haber);
+        }
+        if self.sekme != Sekme::Pano {
+            self.pano_buyuk_bmp = None;
         }
         if self.sekme != Sekme::Saat {
             self.takvim = None;
         }
         match self.sekme {
-            Sekme::Ses => self.ses_durum = self.ses.durum(),
-            Sekme::Sistem => self.sistem.olc(),
-            Sekme::Raf => {
+            Sekme::Muzik | Sekme::Ses => self.ses_durum = self.ses.durum(),
+            Sekme::Hizli => {
+                crate::radio::yenile(crate::telsiz_haber);
+                crate::radio::dnd_yenile(crate::telsiz_haber);
+                self.ses_durum = self.ses.durum();
+                self.uyku_onay = None;
+            }
+            Sekme::Sistem => {
+                if self.sistem_gorevler {
+                    self.gorevler = crate::system::gorevler_listele();
+                } else {
+                    self.sistem.olc();
+                }
+            }
+            Sekme::Pano => {
                 self.raf_boyut.clear();
                 self.raf.olmayanlari_at()
             }
@@ -359,7 +397,13 @@ impl Ada {
         if self.gorunum == Gorunum::Acik {
             match self.sekme {
                 Sekme::Ses => self.ses_durum = self.ses.durum(),
-                Sekme::Sistem => self.sistem.olc(),
+                Sekme::Sistem => {
+                    if self.sistem_gorevler {
+                        self.gorevler = crate::system::gorevler_listele();
+                    } else {
+                        self.sistem.olc();
+                    }
+                }
                 _ => {}
             }
         }
@@ -613,8 +657,19 @@ impl Ada {
             use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
             GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0
         };
-        // dosya surukleyip getirirken seridin her yeri sayilir
-        let ustunde = serit && (!ustte || p.y <= ekran_ust + 2 || (basili_simdi && !self.gecis_onceki.0 && self.gecis_onceki.1));
+        // dosya surukleyip getirirken ince seritte bile genis yakalama alani
+        let surukle_alani = if basili_simdi {
+            let (w, h) = self.boy;
+            let o = self.olcek;
+            let gw = w.max(240.0);
+            (p.x as f32) >= r.left as f32 + (PEN_G - gw) / 2.0 * o - 12.0
+                && (p.x as f32) < r.left as f32 + (PEN_G + gw) / 2.0 * o + 12.0
+                && p.y >= r.top
+                && (p.y as f32) < r.top as f32 + (h * o).max(44.0)
+        } else {
+            false
+        };
+        let ustunde = (serit && (!ustte || p.y <= ekran_ust + 2)) || (basili_simdi && surukle_alani);
         let bekle_ms = if ustte { 120 } else { 600 };
         let basili = unsafe { [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|v| GetAsyncKeyState(v.0 as i32) as u16 & 0x8000 != 0) };
         let (onceki_ust, onceki_bas) = self.gecis_onceki;
@@ -663,6 +718,9 @@ impl Ada {
         self.ayar_kopya = Some(ayar.clone());
         self.pano.resim_siniri = if ayar.pano_resim { 5 } else { 0 };
         self.sarki = battery::kilit(&media::SARKI).clone();
+        if self.gorunum == Gorunum::Acik && self.sekme == Sekme::Muzik && self.sarki.is_some() && self.ses_durum.uygulamalar.is_empty() {
+            self.ses_durum = self.ses.durum();
+        }
         self.kaynaklar = battery::kilit(&media::KAYNAKLAR).clone();
         let baslik = self.sarki.as_ref().map(|s| s.baslik.as_str()).unwrap_or("");
         if baslik != self.kayan_metin {
@@ -805,6 +863,9 @@ impl Ada {
         if self.sekme_gecis.is_some_and(|(t, _)| t.elapsed() >= Duration::from_millis(140)) {
             self.sekme_gecis = None;
             self.canli_ayarla();
+        }
+        if self.soz_gecis.is_some_and(|(t, _)| t.elapsed() >= Duration::from_millis(220)) {
+            self.soz_gecis = None;
         }
         if self.zaman.calisiyor() && self.zaman.kalan().is_zero() {
             self.zaman_kontrol(ayar);

@@ -174,29 +174,88 @@ impl Ada {
         unsafe {
             // kapak + yazi + dugmeler bir blok olarak ortalanir
             let alt_yazi = if s.sanatci.is_empty() { "—".to_string() } else { s.sanatci.clone() };
-            // kapak solda; yazi ve dugmeler sekmenin tam ortasinda
+            let soz_var = self.ayar_kopya.as_ref().is_none_or(|x| x.sarki_sozleri) && !self.sozler.is_empty();
+            // kapak solda; soz varsa baslik ve dugmeler orta-solda, sozler sagda; yoksa ortada
             let kr = dikdortgen(cx + 6.0, y0 + 4.0, 104.0, 104.0);
             self.bolgeler.push((kr, Eylem::KaynakAc));
             if !self.kapak_ciz(rt, kr, 14.0, a) {
                 self.kutu(rt, f, kr, 14.0, vurgu, 0.15 * a);
                 self.simge(rt, f, S_MUZIK, &self.b.simge_buyuk, kr, vurgu, a);
             }
-            let mx = cx + cg / 2.0;
-            let tg = cg - 2.0 * 130.0;
+            let (mx, tg) = if soz_var { (cx + 216.0, 196.0) } else { (cx + cg / 2.0, cg - 2.0 * 130.0) };
             self.kayan_yazi(rt, f, &s.baslik, &self.b.buyuk_orta, dikdortgen(mx - tg / 2.0, y0 + 4.0, tg, 26.0), BEYAZ, a);
             self.yazi(rt, f, &alt_yazi, &self.b.orta_merkez, dikdortgen(mx - tg / 2.0, y0 + 30.0, tg, 20.0), IKINCIL, a);
+            let (uyg_ses, uyg_sessiz) = self
+                .muzik_uyg_bul()
+                .and_then(|i| self.ses_durum.uygulamalar.get(i))
+                .map(|u| (u.seviye, u.sessiz))
+                .unwrap_or((self.ses_durum.seviye, self.ses_durum.sessiz));
             // dugmeler
-            let dy = y0 + 62.0;
-            self.dugme(rt, f, dikdortgen(mx - 70.0, dy + 4.0, 36.0, 36.0), S_ONCEKI, BEYAZ, a, Eylem::Muzik(Komut::Onceki));
-            let or = dikdortgen(mx - 22.0, dy, 44.0, 44.0);
-            let ust = self.ustunde(&or);
-            self.kutu(rt, f, or, 22.0, vurgu, if ust { 1.0 } else { 0.85 } * a);
-            self.simge(rt, f, if s.caliyor { S_DURAKLAT } else { S_OYNAT }, &self.b.simge, or, ZEMIN, a);
-            self.bolgeler.push((or, Eylem::Muzik(Komut::OynatDuraklat)));
-            self.dugme(rt, f, dikdortgen(mx + 34.0, dy + 4.0, 36.0, 36.0), S_SONRAKI, BEYAZ, a, Eylem::Muzik(Komut::Sonraki));
-            // sesi kapat / ac
-            let sessiz = self.ses_durum.sessiz;
-            self.dugme(rt, f, dikdortgen(mx + 90.0, dy + 4.0, 36.0, 36.0), if sessiz { S_SESSIZ } else { S_SES }, if sessiz { KIRMIZI } else { IKINCIL }, a, Eylem::Sessiz);
+            if soz_var {
+                let dy = y0 + 54.0;
+                self.dugme(rt, f, dikdortgen(mx - 58.0, dy + 4.0, 32.0, 32.0), S_ONCEKI, BEYAZ, a, Eylem::Muzik(Komut::Onceki));
+                let or = dikdortgen(mx - 20.0, dy, 40.0, 40.0);
+                let ust = self.ustunde(&or);
+                self.kutu(rt, f, or, 20.0, vurgu, if ust { 1.0 } else { 0.85 } * a);
+                self.simge(rt, f, if s.caliyor { S_DURAKLAT } else { S_OYNAT }, &self.b.simge, or, ZEMIN, a);
+                self.bolgeler.push((or, Eylem::Muzik(Komut::OynatDuraklat)));
+                self.dugme(rt, f, dikdortgen(mx + 26.0, dy + 4.0, 32.0, 32.0), S_SONRAKI, BEYAZ, a, Eylem::Muzik(Komut::Sonraki));
+                // calan programin ses kontrolu (sozler varken dugmelerin altinda)
+                let (vx, vy) = (cx + 122.0, y0 + 96.0);
+                let sr = dikdortgen(vx, vy, 20.0, 20.0);
+                self.simge(rt, f, if uyg_sessiz { S_SESSIZ } else { S_SES }, &self.b.simge_kucuk, sr, if uyg_sessiz { KIRMIZI } else { IKINCIL }, a);
+                self.bolgeler.push((en_az_hedef(sr, 24.0), Eylem::MuzikSessiz));
+                let mr = dikdortgen(vx + 22.0, vy, 20.0, 20.0);
+                let m_ust = self.ustunde(&mr);
+                if m_ust {
+                    self.kutu(rt, f, mr, 6.0, BEYAZ, 0.14 * a);
+                }
+                self.yazi(rt, f, "−", &self.b.merkez, mr, if m_ust { BEYAZ } else { IKINCIL }, a);
+                self.bolgeler.push((mr, Eylem::MuzikSesAdim(-5)));
+                let (cx0, cw) = (vx + 45.0, 86.0);
+                let oran_ses = if uyg_sessiz { 0.0 } else { uyg_ses };
+                self.cubuk(rt, f, cx0, vy + 8.0, cw, 4.0, oran_ses, if uyg_sessiz { IKINCIL } else { vurgu }, a);
+                self.bolgeler.push((dikdortgen(cx0, vy, cw, 20.0), Eylem::MuzikSesCubugu));
+                let pr = dikdortgen(cx0 + cw + 3.0, vy, 20.0, 20.0);
+                let p_ust = self.ustunde(&pr);
+                if p_ust {
+                    self.kutu(rt, f, pr, 6.0, BEYAZ, 0.14 * a);
+                }
+                self.yazi(rt, f, "+", &self.b.merkez, pr, if p_ust { BEYAZ } else { IKINCIL }, a);
+                self.bolgeler.push((pr, Eylem::MuzikSesAdim(5)));
+                self.yazi(rt, f, &crate::i18n::yuzde((oran_ses * 100.0).round()), &self.b.minik_sag, dikdortgen(pr.right + 2.0, vy, 32.0, 20.0), IKINCIL, a);
+                self.sozleri_ciz(rt, f, cx + 324.0, y0 + 2.0, cg - 324.0, 110.0, s.simdiki_konum(), a);
+            } else {
+                let dy = y0 + 62.0;
+                self.dugme(rt, f, dikdortgen(mx - 70.0, dy + 4.0, 36.0, 36.0), S_ONCEKI, BEYAZ, a, Eylem::Muzik(Komut::Onceki));
+                let or = dikdortgen(mx - 22.0, dy, 44.0, 44.0);
+                let ust = self.ustunde(&or);
+                self.kutu(rt, f, or, 22.0, vurgu, if ust { 1.0 } else { 0.85 } * a);
+                self.simge(rt, f, if s.caliyor { S_DURAKLAT } else { S_OYNAT }, &self.b.simge, or, ZEMIN, a);
+                self.bolgeler.push((or, Eylem::Muzik(Komut::OynatDuraklat)));
+                self.dugme(rt, f, dikdortgen(mx + 34.0, dy + 4.0, 36.0, 36.0), S_SONRAKI, BEYAZ, a, Eylem::Muzik(Komut::Sonraki));
+                // calan programin sesi (- / +)
+                self.dugme(rt, f, dikdortgen(mx + 82.0, dy + 4.0, 36.0, 36.0), if uyg_sessiz { S_SESSIZ } else { S_SES }, if uyg_sessiz { KIRMIZI } else { IKINCIL }, a, Eylem::MuzikSessiz);
+                let (vx, vy) = (mx + 124.0, dy + 11.0);
+                let mr = dikdortgen(vx, vy, 22.0, 22.0);
+                let m_ust = self.ustunde(&mr);
+                if m_ust {
+                    self.kutu(rt, f, mr, 6.0, BEYAZ, 0.14 * a);
+                }
+                self.yazi(rt, f, "−", &self.b.merkez, mr, if m_ust { BEYAZ } else { IKINCIL }, a);
+                self.bolgeler.push((mr, Eylem::MuzikSesAdim(-5)));
+                let (cx0, cw) = (vx + 25.0, 74.0);
+                let oran_ses = if uyg_sessiz { 0.0 } else { uyg_ses };
+                self.cubuk(rt, f, cx0, vy + 9.0, cw, 4.0, oran_ses, if uyg_sessiz { IKINCIL } else { vurgu }, a);
+                self.bolgeler.push((dikdortgen(cx0, vy, cw, 22.0), Eylem::MuzikSesCubugu));
+                let pr = dikdortgen(cx0 + cw + 3.0, vy, 22.0, 22.0);
+                let p_ust = self.ustunde(&pr);
+                if p_ust {
+                    self.kutu(rt, f, pr, 6.0, BEYAZ, 0.14 * a);
+                }
+                self.yazi(rt, f, "+", &self.b.merkez, pr, if p_ust { BEYAZ } else { IKINCIL }, a);
+                self.bolgeler.push((pr, Eylem::MuzikSesAdim(5)));
+            }
             // ilerleme
             // ilerleme: sesle hareket eden dalga; calinan kisim vurgu renginde
             let by = alt - 28.0;
@@ -223,6 +282,67 @@ impl Ada {
                 self.yazi(rt, f, &dk_sn(konum), &self.b.minik, dikdortgen(cx, by + 9.0, 80.0, 16.0), IKINCIL, a);
                 self.yazi(rt, f, &dk_sn(s.sure_ms), &self.b.minik_sag, dikdortgen(cx + cg - 80.0, by + 9.0, 80.0, 16.0), IKINCIL, a);
             }
+        }
+    }
+
+    /// Sag tarafta 5 satirlik senkronize sarki sozleri: ortada anlik, ust/alta dogru bulaniklasip soluklasir.
+    unsafe fn sozleri_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, lx: f32, ly: f32, lg: f32, lh: f32, konum_ms: u64, a: f32) {
+        let satir_h = 22.0;
+        let aktif = crate::lyrics::aktif_satir(&self.sozler, konum_ms);
+        if aktif != self.soz_son_idx {
+            let yon = match (self.soz_son_idx, aktif) {
+                (Some(eski), Some(yeni)) if yeni < eski => -1.0,
+                _ => 1.0,
+            };
+            self.soz_son_idx = aktif;
+            self.soz_gecis = Some((Instant::now(), yon * satir_h));
+        }
+        let kayma = self
+            .soz_gecis
+            .map(|(t, bas)| {
+                let p = (t.elapsed().as_secs_f32() / 0.22).min(1.0);
+                let ease = 1.0 - (1.0 - p).powi(3);
+                bas * (1.0 - ease)
+            })
+            .unwrap_or(0.0);
+        // Ilk satir henuz baslamadiysa merkez = -1 (ilk satirlar altta gelecek olanlarda gorunsun)
+        let merkez: isize = aktif.map(|i| i as isize).unwrap_or(-1);
+        let clip = dikdortgen(lx, ly, lg, lh);
+        unsafe {
+            rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            for d in -2isize..=2isize {
+                let idx = merkez + d;
+                if idx < 0 || idx >= self.sozler.len() as isize {
+                    continue;
+                }
+                let ham = self.sozler[idx as usize].metin.trim();
+                let metin = if ham.is_empty() { "♪" } else { ham };
+                let ry = ly + (d + 2) as f32 * satir_h + kayma;
+                let rect = dikdortgen(lx, ry, lg, satir_h);
+                if d == 0 {
+                    if self.olc(metin, &self.b.soz_aktif) > lg {
+                        self.kayan_yazi(rt, f, metin, &self.b.soz_aktif, rect, BEYAZ, a);
+                    } else {
+                        self.yazi(rt, f, metin, &self.b.soz_aktif, rect, BEYAZ, a);
+                    }
+                } else if d.abs() == 1 {
+                    let bicim = &self.b.soz_yakin;
+                    for (ox, oy) in [(-0.9, -0.6), (0.9, -0.6), (-0.9, 0.6), (0.9, 0.6)] {
+                        self.yazi(rt, f, metin, bicim, dikdortgen(lx + ox, ry + oy, lg, satir_h), BEYAZ, 0.10 * a);
+                    }
+                    self.yazi(rt, f, metin, bicim, rect, BEYAZ, 0.36 * a);
+                } else {
+                    let bicim = &self.b.soz_uzak;
+                    for (ox, oy) in [(-1.6, -1.0), (1.6, -1.0), (-1.6, 1.0), (1.6, 1.0)] {
+                        self.yazi(rt, f, metin, bicim, dikdortgen(lx + ox, ry + oy, lg, satir_h), BEYAZ, 0.05 * a);
+                    }
+                    for (ox, oy) in [(-0.8, 0.0), (0.8, 0.0)] {
+                        self.yazi(rt, f, metin, bicim, dikdortgen(lx + ox, ry + oy, lg, satir_h), BEYAZ, 0.05 * a);
+                    }
+                    self.yazi(rt, f, metin, bicim, rect, BEYAZ, 0.15 * a);
+                }
+            }
+            rt.PopAxisAlignedClip();
         }
     }
 }

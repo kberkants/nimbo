@@ -6,7 +6,7 @@ impl Ada {
     /// Bu sekmenin ayarlari: (menu komutu, yazi). "sinir" ozel: sinir secici.
     pub(super) fn sekme_secenekleri(&self) -> Vec<(&'static str, &'static str)> {
         match self.sekme {
-            Sekme::Muzik => vec![("muzik", "Müzik"), ("sarki", "Şarkı değişince göster")],
+            Sekme::Muzik => vec![("muzik", "Müzik"), ("sarki", "Şarkı değişince göster"), ("sarki_sozleri", "Senkronize şarkı sözleri")],
             Sekme::Ses => vec![("ses_gosterge", "Ses değişince göster")],
             Sekme::Pano => {
                 let mut l = vec![("pano_resim", "Panoda resimler"), ("pano_sure_ac", "Geçmişi kendiliğinden sil")];
@@ -34,8 +34,8 @@ impl Ada {
         let liste = self.sekme_secenekleri();
         match self.sekme {
             Sekme::Muzik => unsafe {
-                self.secenek_ciz(rt, f, cx, cg, y0 + 4.0, 34.0, liste, a);
-                self.muzik_disla_ciz(rt, f, cx, cg, y0 + 78.0, a);
+                self.secenek_ciz(rt, f, cx, cg, y0 + 4.0, 29.0, liste, a);
+                self.muzik_disla_ciz(rt, f, cx, cg, y0 + 96.0, a);
             },
             Sekme::Saat => unsafe {
                 let sol = cg / 2.0 - 8.0;
@@ -179,14 +179,13 @@ impl Ada {
         let sag_liste = vec![
             ("buyutulmus_ince", "Büyütülmüş pencerede ince şerit"),
             ("baslangic", "Başlangıçta çalış"),
-            ("rahatsiz", "Rahatsız etme"),
             ("tema_izle", "Windows temasını izle"),
         ];
         unsafe {
             self.secenek_ciz(rt, f, cx, sol, y0 - 2.0, 30.0, sol_liste, a);
             let rx = cx + sol + 16.0;
             let rg = cg - sol - 16.0;
-            self.secenek_ciz(rt, f, rx, rg, y0 - 2.0, 26.0, sag_liste, a);
+            self.secenek_ciz(rt, f, rx, rg, y0 - 2.0, 30.0, sag_liste, a);
             self.yazi(rt, f, &format!("Nimbo v{}", env!("CARGO_PKG_VERSION")), &self.b.minik, dikdortgen(rx + 4.0, y0 + 104.0, rg - 8.0, 14.0), IKINCIL, a);
             let yeni = crate::battery::kilit(&crate::updater::YENI).clone();
             let guncelle_durum = crate::updater::DURUM.load(std::sync::atomic::Ordering::Relaxed);
@@ -288,6 +287,7 @@ impl Ada {
                 let acik = match k {
                     "muzik" => ay.muzik,
                     "sarki" => ay.sarki_degisince,
+                    "sarki_sozleri" => ay.sarki_sozleri,
                     "bildirim" => ay.pil_bildirim,
                     "hatirlat" => ay.sarj_hatirlat,
                     "zaman_oyun" => ay.zaman_oyunda,
@@ -425,7 +425,7 @@ impl Ada {
             // --- sol: hangi renk ---
             let hedefler = [
                 (crate::i18n::m("Zemin"), g.zemin_renk, Some(g.zemin_saydam)),
-                (crate::i18n::m("Yazı"), g.yazi_renk, Some(g.yazi_saydam)),
+                (crate::i18n::m("Yazı"), g.yazi_renk, None),
                 (if g.vurgu.is_none() { crate::i18n::m("Vurgu (kapaktan)") } else { crate::i18n::m("Vurgu") }, self.vurgu(), None),
             ];
             for (i, (ad, c, yuzde)) in hedefler.into_iter().enumerate() {
@@ -444,7 +444,7 @@ impl Ada {
                     r,
                     match i {
                         0 => "Ada arka plan rengini ve saydamlığını ayarla",
-                        1 => "Ada yazı rengini ve saydamlığını ayarla",
+                        1 => "Ada yazı rengini ayarla",
                         _ => "Etkin düğme ve vurgu rengini ayarla",
                     },
                 );
@@ -471,6 +471,7 @@ impl Ada {
             rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: dikdortgen(mx - 6.0, my - 6.0, 12.0, 12.0), radiusX: 6.0, radiusY: 6.0 }, f, 2.0, None::<&ID2D1StrokeStyle>);
             if !kilitli_tema {
                 self.bolgeler.push((sv, Eylem::Sv));
+                self.ipucu_ekle(sv, "Doygunluk ve parlaklık seç");
             }
 
             let tr = dikdortgen(px + 174.0, y0 + 2.0, 16.0, 114.0);
@@ -480,7 +481,9 @@ impl Ada {
             f.SetColor(&renk(0xffffff, pa));
             rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: dikdortgen(tr.left - 2.0, ty - 3.0, 20.0, 6.0), radiusX: 3.0, radiusY: 3.0 }, f, 2.0, None::<&ID2D1StrokeStyle>);
             if !kilitli_tema {
-                self.bolgeler.push((dikdortgen(tr.left - 4.0, tr.top, 24.0, tr.bottom - tr.top), Eylem::Ton));
+                let tr_hit = dikdortgen(tr.left - 4.0, tr.top, 24.0, tr.bottom - tr.top);
+                self.bolgeler.push((tr_hit, Eylem::Ton));
+                self.ipucu_ekle(tr_hit, "Renk tonunu seç");
             }
 
             // --- sag: kod, hazir renkler, saydamlik ---
@@ -503,19 +506,15 @@ impl Ada {
                     self.bolgeler.push((en_az_hedef(r, 24.0), Eylem::HizliRenk(c)));
                 }
             }
+            if !kilitli_tema {
+                self.ipucu_ekle(dikdortgen(ix, y0 + 32.0, 6.0 * 26.0, 24.0), "Hazır renk seç");
+            }
             match self.hedef_renk {
                 0 | 1 => {
-                    self.yazi(rt, f, crate::i18n::m("Saydamlık"), &self.b.minik, dikdortgen(ix, y0 + 64.0, iw, 18.0), IKINCIL, pa);
-                    let (yuzde, oran, e) = if self.hedef_renk == 0 {
-                        (g.zemin_saydam, (g.zemin_saydam as f32 - 30.0) / 70.0, Eylem::ZeminSaydam)
-                    } else {
-                        (g.yazi_saydam, (g.yazi_saydam as f32 - 40.0) / 60.0, Eylem::YaziSaydam)
-                    };
-                    if kilitli_tema {
-                        self.cubuk(rt, f, ix + 6.0, y0 + 93.0, iw - 58.0, 6.0, oran.clamp(0.0, 1.0), self.vurgu(), pa);
-                    } else {
-                        self.kaydirici_ciz(rt, f, ix + 6.0, y0 + 84.0, iw - 58.0, oran, yuzde, a, e);
-                    }
+                    self.yazi(rt, f, crate::i18n::m("Saydamlık"), &self.b.minik, dikdortgen(ix, y0 + 64.0, iw, 18.0), IKINCIL, a);
+                    let oran = (g.zemin_saydam as f32 - 30.0) / 70.0;
+                    self.kaydirici_ciz(rt, f, ix + 6.0, y0 + 84.0, iw - 58.0, oran, g.zemin_saydam, a, Eylem::ZeminSaydam);
+                    self.ipucu_ekle(dikdortgen(ix, y0 + 64.0, iw, 46.0), "Tüm adanın genel saydamlığını ayarla");
                 }
                 _ => {
                     let kr = dikdortgen(ix, y0 + 70.0, 110.0, 28.0);
@@ -549,6 +548,7 @@ fn secenek_ipucu(k: &str) -> Option<&'static str> {
     Some(match k {
         "muzik" => "Çalan müziği adada göster ve kontrol et",
         "sarki" => "Şarkı değişince kısa bildirim göster",
+        "sarki_sozleri" => "Müzik sekmesinde anlık şarkı sözlerini göster",
         "ses_gosterge" => "Ses değişince adada kısa çubuk göster",
         "pano_resim" => "Kopyalanan görselleri de pano geçmişine ekle",
         "pano_sure_ac" => "Sabitlenmemiş pano öğelerini süre dolunca sil",
@@ -567,6 +567,7 @@ fn secenek_ipucu(k: &str) -> Option<&'static str> {
         "kamera_isigi" => "Kamera kullanılırken adada yeşil ışık yak",
         "mik_isigi" => "Mikrofondan ses gelince turuncu ışık yak",
         "oyun" => "Tam ekran uygulama veya oyunda adayı gizle",
+        "buyutulmus_ince" => "Bir pencere tam ekran büyütüldüğünde adayı ince şeride küçült",
         "huzme" => "Ada kapalıyken üstte müzikle dalgalanan ince ışık çizgisi",
         "baslangic" => "Bilgisayar açılınca Nimbo kendiliğinden başlasın",
         "rahatsiz" => "Tüm bildirim ve ışıkları geçici olarak sustur",

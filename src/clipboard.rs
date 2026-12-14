@@ -39,6 +39,11 @@ impl Resim {
     pub fn hash(&self) -> u64 {
         self.hash
     }
+
+    pub fn buyuk_onizleme(&self, max_g: u32, max_y: u32) -> Option<(u32, u32, Vec<u8>)> {
+        let d = std::fs::read(&self.dosya).ok()?;
+        dib_olcekle(&d, max_g, max_y)
+    }
 }
 
 impl Drop for Resim {
@@ -429,6 +434,51 @@ fn dib_piksel_basi(d: &[u8]) -> Option<usize> {
     boyut.checked_add(ek)?.checked_add(renkler.checked_mul(4)?)
 }
 
+/// 24 ve 32 bit DIB'ten en-boy oranini koruyarak `max_g x max_y` icine sigan BGRA onizleme uretir.
+pub fn dib_olcekle(d: &[u8], max_g: u32, max_y: u32) -> Option<(u32, u32, Vec<u8>)> {
+    let bas = dib_piksel_basi(d)?;
+    let u = |o: usize| u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
+    let (g, y) = (u(4) as i32, u(8) as i32);
+    let bit = u16::from_le_bytes([d[14], d[15]]) as usize;
+    let sikistirma = u(16);
+    if g <= 0 || y == 0 || !(bit == 24 || bit == 32) || !(sikistirma == 0 || sikistirma == 3) || max_g == 0 || max_y == 0 {
+        return None;
+    }
+    let (g, ust_alt, yuk) = (g as usize, y < 0, y.unsigned_abs() as usize);
+    let adim = g.checked_mul(bit)?.div_ceil(32).checked_mul(4)?;
+    if bas.checked_add(adim.checked_mul(yuk)?)? > d.len() {
+        return None;
+    }
+    let olcek = (max_g as f32 / g as f32).min(max_y as f32 / yuk as f32).min(1.0);
+    let og = ((g as f32 * olcek).round() as u32).max(1);
+    let oy = ((yuk as f32 * olcek).round() as u32).max(1);
+    let bayt = bit / 8;
+    let mut cikti = vec![255u8; (og * oy * 4) as usize];
+    for ty in 0..oy {
+        for tx in 0..og {
+            let (mut t, mut n) = ([0u32; 3], 0u32);
+            for sy_i in 0..3 {
+                for sx_i in 0..3 {
+                    let sx = ((tx as f32 + (sx_i as f32 + 0.5) / 3.0) * g as f32 / og as f32) as usize;
+                    let sy = ((ty as f32 + (sy_i as f32 + 0.5) / 3.0) * yuk as f32 / oy as f32) as usize;
+                    let (sx, sy) = (sx.min(g - 1), sy.min(yuk - 1));
+                    let satir = if ust_alt { sy } else { yuk - 1 - sy };
+                    let p = bas + satir * adim + sx * bayt;
+                    t[0] += d[p] as u32;
+                    t[1] += d[p + 1] as u32;
+                    t[2] += d[p + 2] as u32;
+                    n += 1;
+                }
+            }
+            let o = ((ty * og + tx) * 4) as usize;
+            cikti[o] = (t[0] / n) as u8;
+            cikti[o + 1] = (t[1] / n) as u8;
+            cikti[o + 2] = (t[2] / n) as u8;
+        }
+    }
+    Some((og, oy, cikti))
+}
+
 /// 24 ve 32 bit DIB'ten (en, boy, KUCUK_G x KUCUK_Y BGRA onizleme): ortadan kirpilarak sigdirilir.
 fn dib_kucult(d: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     let bas = dib_piksel_basi(d)?;
@@ -515,5 +565,25 @@ fn resim_yaz(hwnd: HWND, dib: &[u8]) -> bool {
         }
         let _ = CloseClipboard();
         tamam
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dib_olcekle_en_boy_orani() {
+        // 200x100 32-bit DIB -> max 100x100 icinde 100x50 olmali
+        let mut d = vec![0u8; 40 + 200 * 100 * 4];
+        d[0..4].copy_from_slice(&40u32.to_le_bytes());
+        d[4..8].copy_from_slice(&200i32.to_le_bytes());
+        d[8..12].copy_from_slice(&100i32.to_le_bytes());
+        d[12..14].copy_from_slice(&1u16.to_le_bytes());
+        d[14..16].copy_from_slice(&32u16.to_le_bytes());
+        let (og, oy, px) = dib_olcekle(&d, 100, 100).unwrap();
+        assert_eq!((og, oy), (100, 50));
+        assert_eq!(px.len(), 100 * 50 * 4);
+        assert!(dib_olcekle(&d[..20], 100, 100).is_none());
     }
 }

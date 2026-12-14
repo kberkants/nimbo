@@ -22,6 +22,10 @@ mod sounds;
 mod weather;
 mod blue_light;
 mod media;
+mod lyrics;
+mod convert;
+mod eyedropper;
+mod screenshot;
 mod fullscreen;
 mod clipboard;
 mod shelf;
@@ -117,6 +121,9 @@ const WM_AG: u32 = WM_APP + 9;
 const WM_PARLAKLIK: u32 = WM_APP + 10;
 const WM_GUNCELLEME: u32 = WM_APP + 11;
 const WM_TELSIZ: u32 = WM_APP + 14;
+const WM_SOZ: u32 = WM_APP + 15;
+const WM_DONUSTUR: u32 = WM_APP + 16;
+const WM_RENK: u32 = WM_APP + 17;
 const WM_KALDIR: u32 = WM_APP + 30;
 const WM_INPUT: u32 = 0x00FF;
 #[cfg(feature = "deneme")]
@@ -150,6 +157,18 @@ fn haber(mesaj: u32) {
 
 pub fn telsiz_haber() {
     haber(WM_TELSIZ);
+}
+
+pub fn soz_haber() {
+    haber(WM_SOZ);
+}
+
+pub fn donustur_haber() {
+    haber(WM_DONUSTUR);
+}
+
+pub fn renk_haber() {
+    haber(WM_RENK);
 }
 
 struct Uygulama {
@@ -403,6 +422,7 @@ impl Uygulama {
             "saat_saniye" => a.saat_saniye = !a.saat_saniye,
             "rahatsiz" => {
                 a.rahatsiz = !a.rahatsiz;
+                radio::dnd_ayarla(a.rahatsiz, telsiz_haber);
                 // acik bildirimler hemen kalksin
                 self.ada.bildirimleri_temizle();
             }
@@ -411,7 +431,6 @@ impl Uygulama {
                 if a.mavi_oto != 0 {
                     // ekran listesi bos olabilir (sekme hic acilmadiysa): tara, liste gelince filtre uygulanir
                     brightness::tara();
-        radio::yenile(telsiz_haber);
                 }
             }
             // saat araligi: her tikta 30 dakika ileri (gece yarisini asinca basa doner)
@@ -436,6 +455,15 @@ impl Uygulama {
             "mik_isigi" => a.mik_isigi = !a.mik_isigi,
             "pano_resim" => a.pano_resim = !a.pano_resim,
             "buyutulmus_ince" => a.buyutulmus_ince = !a.buyutulmus_ince,
+            "sarki_sozleri" => {
+                a.sarki_sozleri = !a.sarki_sozleri;
+                if !a.sarki_sozleri {
+                    lyrics::temizle();
+                    self.ada.sozler_guncellendi();
+                } else if let Some(s) = battery::kilit(&media::SARKI).clone() {
+                    lyrics::iste(s.baslik, s.sanatci, s.album, s.sure_ms, soz_haber);
+                }
+            }
             "zaman_ses" => {
                 a.zaman_ses = !a.zaman_ses;
                 if a.zaman_ses {
@@ -447,7 +475,6 @@ impl Uygulama {
                     a.mavi_oto = s.min(2);
                     if a.mavi_oto != 0 {
                         brightness::tara();
-        radio::yenile(telsiz_haber);
                     }
                 } else if let Some(s) = id.strip_prefix("pano_sure:").and_then(|s| s.parse::<u32>().ok()) {
                     a.pano_sure_dk = s.min(1440);
@@ -619,6 +646,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                 let yollar = shelf::GELEN.with(|g| std::mem::take(&mut *g.borrow_mut()));
                 u.ada.raf_birakildi(yollar, &u.ayar);
             }
+            4 => u.ada.raf_hareket(),
             _ => u.ada.raf_birakildi(Vec::new(), &u.ayar),
         }),
         WM_MOUSELEAVE => ile(|u| u.ada.fare_cikti()),
@@ -763,17 +791,30 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             u.ada.guncelle(&u.ayar);
         }),
         WM_MUZIK => ile(|u| {
+            if u.ayar.sarki_sozleri {
+                if let Some(s) = battery::kilit(&media::SARKI).clone() {
+                    lyrics::iste(s.baslik, s.sanatci, s.album, s.sure_ms, soz_haber);
+                } else {
+                    lyrics::temizle();
+                    u.ada.sozler_guncellendi();
+                }
+            }
             if media::DEGISTI.swap(false, Ordering::Relaxed) {
                 u.ada.sarki_degisti(&u.ayar);
             }
             u.ada.guncelle(&u.ayar);
         }),
-        WM_TELSIZ => ile(|u| u.ada.guncelle(&u.ayar)),
+        WM_SOZ => ile(|u| u.ada.sozler_guncellendi()),
+        WM_DONUSTUR => ile(|u| u.ada.donustur_olay_isle(&u.ayar)),
+        WM_RENK => ile(|u| u.ada.renk_secildi(&u.ayar)),
+        WM_TELSIZ => ile(|u| {
+            u.ayar.rahatsiz = radio::DND_ACIK.load(Ordering::Acquire);
+            u.ada.guncelle(&u.ayar);
+        }),
         WM_DISPLAYCHANGE | WM_DPICHANGED => ile(|u| {
             let liste = island::ekranlar();
             if u.ayar.mavi_oto != 0 {
                 brightness::tara();
-        radio::yenile(telsiz_haber);
             }
             u.mavi_uygula(true);
             u.tepsi.ekranlari_kur(&u.ayar, &liste);
@@ -841,6 +882,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             None
         }
         WM_DESTROY => {
+            convert::end();
             blue_light::sifirla();
             unsafe { PostQuitMessage(0) };
             None
@@ -882,6 +924,7 @@ fn main() {
 
         gunluk("Nimbo basladi");
         let mut ayar = Ayarlar::ac();
+        ayar.rahatsiz = radio::dnd_oku();
         i18n::ayarla(&ayar.dil);
         // eski surumun sabit listeden secilen sehri -> konum
         if ayar.hava_konum.is_none() {

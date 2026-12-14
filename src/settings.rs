@@ -121,6 +121,8 @@ pub struct Ayarlar {
     pub muzik_dislanan: Vec<String>,
     /// On plandaki pencere buyutulmus (maximized) iken ince isik cubuguna kucul
     pub buyutulmus_ince: bool,
+    /// Muzik sekmesinde LRCLIB uzerinden senkronize sarki sozleri
+    pub sarki_sozleri: bool,
 }
 
 impl Default for Ayarlar {
@@ -189,6 +191,7 @@ impl Default for Ayarlar {
                 .collect(),
             muzik_dislanan: Vec::new(),
             buyutulmus_ince: false,
+            sarki_sozleri: true,
         }
     }
 }

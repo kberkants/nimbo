@@ -17,8 +17,10 @@ use windows::core::{BOOL, HRESULT, PCWSTR, Ref, Result, implement};
 
 pub const EN_FAZLA: usize = 5;
 
-/// Pencereye giden haber: wParam 1 = dosya adanin ustunde, 2 = birakildi, 3 = vazgecildi
+/// Pencereye giden haber: wParam 1 = dosya adanin ustunde, 2 = birakildi, 3 = vazgecildi, 4 = surukleniyor
 pub const WM_RAF: u32 = 0x8000 + 12;
+/// Suruklenen dosyanin ekrandaki X koordinati (fiziksel piksel)
+pub static SURUKLE_X: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 pub struct Raf {
     pub dosyalar: Vec<PathBuf>,
@@ -106,6 +108,7 @@ thread_local! {
 struct Hedef {
     pencere: isize,
     kabul: std::sync::atomic::AtomicBool,
+    son_x: std::sync::atomic::AtomicI32,
 }
 
 impl Hedef {
@@ -176,7 +179,7 @@ fn yollari_kabuktan(veri: &IDataObject) -> Vec<PathBuf> {
 }
 
 impl IDropTarget_Impl for Hedef_Impl {
-    fn DragEnter(&self, veri: Ref<'_, IDataObject>, _tus: MODIFIERKEYS_FLAGS, _nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
+    fn DragEnter(&self, veri: Ref<'_, IDataObject>, _tus: MODIFIERKEYS_FLAGS, nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
         // gercekten dosya yolu var mi: sadece bicim adina bakmak tarayici/uygulama metinlerinde yanilir
         let var = veri.as_ref().is_some_and(|v| dosya_var_mi(v) && (!yollari_oku(v).is_empty() || !yollari_kabuktan(v).is_empty()));
         self.kabul.store(var, std::sync::atomic::Ordering::Relaxed);
@@ -184,19 +187,30 @@ impl IDropTarget_Impl for Hedef_Impl {
             unsafe { *etki = if var { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
         }
         if var {
+            SURUKLE_X.store(nokta.x, std::sync::atomic::Ordering::Relaxed);
+            self.son_x.store(nokta.x, std::sync::atomic::Ordering::Relaxed);
             self.haber(1);
         }
         Ok(())
     }
 
-    fn DragOver(&self, _tus: MODIFIERKEYS_FLAGS, _nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
+    fn DragOver(&self, _tus: MODIFIERKEYS_FLAGS, nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
+        let kabul = self.kabul.load(std::sync::atomic::Ordering::Relaxed);
         if !etki.is_null() {
             unsafe {
-                *etki = if self.kabul.load(std::sync::atomic::Ordering::Relaxed) && (*etki & DROPEFFECT_COPY) != DROPEFFECT_NONE {
+                *etki = if kabul && (*etki & DROPEFFECT_COPY) != DROPEFFECT_NONE {
                     DROPEFFECT_COPY
                 } else {
                     DROPEFFECT_NONE
                 };
+            }
+        }
+        if kabul {
+            SURUKLE_X.store(nokta.x, std::sync::atomic::Ordering::Relaxed);
+            let once = self.son_x.load(std::sync::atomic::Ordering::Relaxed);
+            if (nokta.x - once).abs() >= 4 {
+                self.son_x.store(nokta.x, std::sync::atomic::Ordering::Relaxed);
+                self.haber(4);
             }
         }
         Ok(())
@@ -208,8 +222,9 @@ impl IDropTarget_Impl for Hedef_Impl {
         Ok(())
     }
 
-    fn Drop(&self, veri: Ref<'_, IDataObject>, _tus: MODIFIERKEYS_FLAGS, _nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
+    fn Drop(&self, veri: Ref<'_, IDataObject>, _tus: MODIFIERKEYS_FLAGS, nokta: &POINTL, etki: *mut DROPEFFECT) -> Result<()> {
         self.kabul.store(false, std::sync::atomic::Ordering::Relaxed);
+        SURUKLE_X.store(nokta.x, std::sync::atomic::Ordering::Relaxed);
         let mut yollar = veri.as_ref().map(yollari_oku).unwrap_or_default();
         if yollar.is_empty() {
             yollar = veri.as_ref().map(yollari_kabuktan).unwrap_or_default();
@@ -231,7 +246,12 @@ impl IDropTarget_Impl for Hedef_Impl {
 pub fn hedef_kur(hwnd: HWND) {
     unsafe {
         let _ = OleInitialize(None);
-        let hedef: IDropTarget = Hedef { pencere: hwnd.0 as isize, kabul: std::sync::atomic::AtomicBool::new(false) }.into();
+        let hedef: IDropTarget = Hedef {
+            pencere: hwnd.0 as isize,
+            kabul: std::sync::atomic::AtomicBool::new(false),
+            son_x: std::sync::atomic::AtomicI32::new(0),
+        }
+        .into();
         if let Err(e) = RegisterDragDrop(hwnd, &hedef) {
             gunluk(&format!("dosya rafi birakma hedefi kurulamadi: {e}"));
         }

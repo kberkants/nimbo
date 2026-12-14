@@ -60,10 +60,15 @@ impl Ada {
             return;
         }
         self.hover_imza = self.hover_alanlar.borrow().iter().map(|r| icinde(r, self.fare.0, self.fare.1)).collect();
+        let saydam = if self.gorunum == Gorunum::Huzme {
+            255
+        } else {
+            (self.gorunus.zemin_saydam as f32 * 2.55).round().clamp(76.0, 255.0) as u8
+        };
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
-            SourceConstantAlpha: 255,
+            SourceConstantAlpha: saydam,
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
         unsafe {
@@ -214,6 +219,7 @@ impl Ada {
     pub(super) fn onbellek_temizle(&mut self) {
         self.kapak_firca = None;
         self.pano_bmp.clear();
+        self.pano_buyuk_bmp = None;
         self.gecis_onb.borrow_mut().clear();
     }
 
@@ -349,7 +355,7 @@ impl Ada {
             let r = if h > 60.0 { 26.0 } else { (h / 2.0).min(22.0) };
             let bos_mu = self.gorunum == Gorunum::Bos && h < 10.0;
             // Bostaki ince cizgi koyu ve acik ekranda da secilsin diye gri; diger hallerde siyah
-            f.SetColor(&if bos_mu { renk(CIZGI, 0.9) } else { renk(self.gorunus.zemin_renk, self.gorunus.zemin_saydam as f32 / 100.0) });
+            f.SetColor(&if bos_mu { renk(CIZGI, 0.9) } else { renk(self.gorunus.zemin_renk, 0.96) });
             let serit = D2D1_ROUNDED_RECT {
                 rect: D2D_RECT_F { left: x0, top: -r - 2.0, right: x0 + w, bottom: h },
                 radiusX: r,
@@ -473,7 +479,7 @@ impl Ada {
         unsafe {
             // --- ust cubuk: sekmeler, saat, sag bilgi ---
             let n = self.gorunen_sekmeler.len() as f32;
-            let sg = 32.0;
+            let sg = if n >= 10.0 { 29.0 } else { 32.0 };
             let cubuk = dikdortgen(x0 + 14.0, 9.0, n * (sg + 2.0) + 4.0, 30.0);
             self.kutu(rt, f, cubuk, 9.0, BEYAZ, 0.06 * a);
             for (i, s) in self.gorunen_sekmeler.clone().into_iter().enumerate() {
@@ -621,12 +627,12 @@ impl Ada {
                     Sekme::Ses => self.ses_ciz(rt, f, cx, cg, y0, sa),
                     Sekme::Pil => self.pil_ciz(rt, f, cx, cg, y0, sa),
                     Sekme::Pano => self.pano_ciz(rt, f, cx, cg, y0, alt, sa),
-                    Sekme::Raf => self.raf_ciz(rt, f, cx, cg, y0, sa),
                     Sekme::Notlar => self.notlar_ciz(rt, f, cx, cg, y0, sa),
                     Sekme::Saat => self.saat_ciz(rt, f, cx, cg, y0, alt, sa),
                     Sekme::Hava => self.hava_ciz(rt, f, cx, cg, y0, alt, sa),
                     Sekme::Sistem => self.sistem_ciz(rt, f, cx, cg, y0, alt, sa),
                     Sekme::Parlaklik => self.parlaklik_ciz(rt, f, cx, cg, y0, sa),
+                    Sekme::Hizli => self.hizli_ciz(rt, f, cx, cg, y0, alt, sa),
                 }
                 if donusum_var {
                     rt.SetTransform(&eski_t);

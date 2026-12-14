@@ -117,31 +117,7 @@ impl Ada {
             self.kutu(rt, f, r, 13.0, 0xffa040, if ust { 0.3 } else { 0.18 } * a);
             self.yazi(rt, f, yazi, &self.b.merkez, r, BEYAZ, a);
             self.bolgeler.push((r, Eylem::MaviSayfa));
-            // hizli sistem anahtarlari (Wi-Fi, Bluetooth, Sessiz, Mikrofon)
-            if !mavi_mod {
-                let mut hx = r.right + 14.0;
-                let wifi_ok = crate::radio::WIFI_ACIK.load(std::sync::atomic::Ordering::Acquire);
-                let bt_ok = crate::radio::BT_ACIK.load(std::sync::atomic::Ordering::Acquire);
-                let sessiz = self.ses_durum.sessiz;
-                let mik_sus = self.ses_durum.mik_sessiz.unwrap_or(false);
-                for (sim, ipucu, aktif, renk_aktif, eylem) in [
-                    ('\u{E701}', "Wi-Fi", wifi_ok, YESIL, Eylem::HizliWifi),
-                    ('\u{E702}', "Bluetooth", bt_ok, MAVI, Eylem::HizliBluetooth),
-                    (if sessiz { S_SESSIZ } else { S_SES }, "Ses", sessiz, KIRMIZI, Eylem::Sessiz),
-                    ('\u{E720}', "Mikrofon", mik_sus, KIRMIZI, Eylem::Mik),
-                ] {
-                    if hx + 32.0 > cx + cg {
-                        break;
-                    }
-                    let hr = dikdortgen(hx, y, 32.0, 26.0);
-                    let hust = self.ustunde(&hr);
-                    self.kutu(rt, f, hr, 13.0, if aktif { renk_aktif } else { BEYAZ }, if aktif { 0.28 } else if hust { 0.16 } else { 0.08 } * a);
-                    self.simge(rt, f, sim, &self.b.dugme, hr, if aktif { renk_aktif } else { BEYAZ }, a);
-                    self.bolgeler.push((hr, eylem));
-                    self.ipucu_ekle(hr, ipucu);
-                    hx += 38.0;
-                }
-            }
+            self.ipucu_ekle(r, if self.mavi_sayfa { "Ekran parlaklıklarına dön" } else { "Ekranların mavi ışık filtresini ayarla" });
             // mavi isik otomatigi: tiklayinca Kapali -> Gun batimi -> Saat araligi
             if mavi_mod {
                 let oto = self.ayar_kopya.as_ref().map(|k| k.mavi_oto).unwrap_or(0);
@@ -160,6 +136,7 @@ impl Ada {
                 }
                 self.yazi(rt, f, yz, &self.b.merkez, r2, BEYAZ, a);
                 self.bolgeler.push((r2, Eylem::Secenek("mavi_oto_dongu")));
+                self.ipucu_ekle(r2, "Mavi ışığı gün batımına veya saat aralığına göre otomatik aç");
                 // saat araligi: baslangic ve bitis saati (her tikta 30 dk ileri)
                 if oto == 2 {
                     let (bas, bit) = self.ayar_kopya.as_ref().map(|k| (k.mavi_bas, k.mavi_bit)).unwrap_or((0, 0));
@@ -190,21 +167,73 @@ impl Ada {
     pub(super) unsafe fn sistem_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, alt: f32, a: f32) {
         let o = self.sistem.son;
         unsafe {
+            // ustte Ozet / Gorevler gecisi
+            let mut px = cx;
+            for (ad, gorev) in [(crate::i18n::m("Özet"), false), (crate::i18n::m("Görevler"), true)] {
+                let gw = (self.olc(ad, &self.b.minik) + 22.0).max(58.0);
+                let pr = dikdortgen(px, y0 - 2.0, gw, 22.0);
+                let sec = self.sistem_gorevler == gorev;
+                let ust = self.ustunde(&pr);
+                self.kutu(rt, f, pr, 7.0, if sec { self.vurgu() } else { BEYAZ }, if sec { 0.35 } else if ust { 0.14 } else { 0.06 } * a);
+                self.yazi(rt, f, ad, &self.b.minik_merkez, pr, if sec || ust { BEYAZ } else { IKINCIL }, a);
+                self.bolgeler.push((pr, Eylem::SistemGorunum(gorev)));
+                px += gw + 6.0;
+            }
+
+            if self.sistem_gorevler {
+                let ly = y0 + 26.0;
+                let n = self.gorevler.len();
+                if n == 0 {
+                    self.ortada_yazi(rt, f, S_ISLEMCI, crate::i18n::m("Açık uygulama yok"), cx, cg, ly, a);
+                    return;
+                }
+                self.gorev_kaydir = self.gorev_kaydir.min(n.saturating_sub(4));
+                let bas = self.gorev_kaydir;
+                let zorla_aktif = self.gorev_zorla.filter(|(_, t)| t.elapsed() < Duration::from_secs(3)).map(|(p, _)| p);
+                for (j, idx) in (bas..(bas + 4).min(n)).enumerate() {
+                    let g = self.gorevler[idx].clone();
+                    let y = ly + j as f32 * 30.0;
+                    let sr = dikdortgen(cx, y, cg - if n > 4 { 10.0 } else { 0.0 }, 26.0);
+                    self.kutu(rt, f, sr, 7.0, BEYAZ, if self.ustunde(&sr) { 0.10 } else { 0.05 } * a);
+                    self.yazi(rt, f, &g.ad, &self.b.kucuk, dikdortgen(sr.left + 10.0, y, sr.right - sr.left - 116.0, 26.0), BEYAZ, a);
+                    self.yazi(rt, f, &format!("{:.0} MB", g.ram_mb), &self.b.minik_sag, dikdortgen(sr.right - 104.0, y, 68.0, 26.0), IKINCIL, a);
+                    let xr = dikdortgen(sr.right - 28.0, y + 1.0, 24.0, 24.0);
+                    let x_ust = self.ustunde(&xr);
+                    let zorla = zorla_aktif == Some(g.pid);
+                    if zorla {
+                        self.kutu(rt, f, xr, 6.0, KIRMIZI, 0.85 * a);
+                    } else if x_ust {
+                        self.kutu(rt, f, xr, 6.0, KIRMIZI, 0.28 * a);
+                    }
+                    self.simge(rt, f, '\u{E711}', &self.b.simge_kucuk, xr, if zorla || x_ust { BEYAZ } else { IKINCIL }, a);
+                    self.bolgeler.push((xr, Eylem::GorevKapat(idx)));
+                    self.ipucu_ekle(xr, if zorla { "Zorla kapat" } else { "Uygulamayı kapat" });
+                }
+                if n > 4 {
+                    let toplam = 4.0 * 30.0 - 4.0;
+                    let boy = (toplam * 4.0 / n as f32).max(14.0);
+                    let ust = (toplam - boy) * bas as f32 / (n - 4) as f32;
+                    self.kutu(rt, f, dikdortgen(cx + cg - 4.0, ly + ust, 3.0, boy), 1.5, BEYAZ, 0.35 * a);
+                }
+                return;
+            }
+
+            let yk = y0 + 24.0;
             let kg = (cg - 48.0) / 5.0;
-            let ky = alt - y0 - 4.0;
+            let ky = alt - yk - 2.0;
             // islemci
-            let k1 = dikdortgen(cx, y0 + 2.0, kg, ky);
+            let k1 = dikdortgen(cx, yk, kg, ky);
             self.kart(rt, f, k1, crate::i18n::m("İşlemci"), a);
-            self.yazi(rt, f, &crate::i18n::yuzde(o.islemci.round()), &self.b.dev, dikdortgen(k1.left, k1.top + 26.0, kg, 40.0), BEYAZ, a);
-            self.cubuk(rt, f, k1.left + 14.0, k1.top + 76.0, kg - 28.0, 6.0, o.islemci / 100.0, renk_yuk(o.islemci), a);
+            self.yazi(rt, f, &crate::i18n::yuzde(o.islemci.round()), &self.b.dev, dikdortgen(k1.left, k1.top + 22.0, kg, 34.0), BEYAZ, a);
+            self.cubuk(rt, f, k1.left + 14.0, k1.top + 60.0, kg - 28.0, 5.0, o.islemci / 100.0, renk_yuk(o.islemci), a);
             if let Some(t) = o.islemci_sicaklik {
                 let tr = if t >= 85.0 { KIRMIZI } else if t >= 75.0 { SARI } else { BEYAZ };
-                self.yazi(rt, f, &format!("{}°C", t.round()), &self.b.merkez_kalin, dikdortgen(k1.left, k1.top + 88.0, kg, 22.0), tr, a);
+                self.yazi(rt, f, &format!("{}°C", t.round()), &self.b.merkez_kalin, dikdortgen(k1.left, k1.top + 70.0, kg, 20.0), tr, a);
             }
             // son 60 sn cizgisi
             let gecmis = self.sistem.gecmis.clone();
             if gecmis.len() > 1 {
-                let (gx, gy, gg, gk) = (k1.left + 14.0, k1.top + 112.0, kg - 28.0, ky - 118.0);
+                let (gx, gy, gg, gk) = (k1.left + 14.0, k1.top + 92.0, kg - 28.0, (ky - 98.0).max(16.0));
                 let adim = gg / 59.0;
                 let bas = gx + gg - adim * (gecmis.len() - 1) as f32;
                 f.SetColor(&renk(self.vurgu(), 0.8 * a));
@@ -215,34 +244,34 @@ impl Ada {
                 }
             }
             // ekran karti
-            let k2 = dikdortgen(cx + kg + 12.0, y0 + 2.0, kg, ky);
+            let k2 = dikdortgen(cx + kg + 12.0, yk, kg, ky);
             self.kart(rt, f, k2, crate::i18n::m("Ekran kartı"), a);
             let kart = o.kart.map(|k| crate::i18n::yuzde(k.round())).unwrap_or_else(|| "—".into());
-            self.yazi(rt, f, &kart, &self.b.dev, dikdortgen(k2.left, k2.top + 26.0, kg, 40.0), BEYAZ, a);
-            self.cubuk(rt, f, k2.left + 14.0, k2.top + 76.0, kg - 28.0, 6.0, o.kart.unwrap_or(0.0) / 100.0, renk_yuk(o.kart.unwrap_or(0.0)), a);
+            self.yazi(rt, f, &kart, &self.b.dev, dikdortgen(k2.left, k2.top + 22.0, kg, 34.0), BEYAZ, a);
+            self.cubuk(rt, f, k2.left + 14.0, k2.top + 60.0, kg - 28.0, 5.0, o.kart.unwrap_or(0.0) / 100.0, renk_yuk(o.kart.unwrap_or(0.0)), a);
             if let Some(t) = o.kart_sicaklik {
                 let tr = if t >= 85.0 { KIRMIZI } else if t >= 75.0 { SARI } else { BEYAZ };
-                self.yazi(rt, f, &format!("{}°C", t.round()), &self.b.merkez_kalin, dikdortgen(k2.left, k2.top + 88.0, kg, 22.0), tr, a);
+                self.yazi(rt, f, &format!("{}°C", t.round()), &self.b.merkez_kalin, dikdortgen(k2.left, k2.top + 70.0, kg, 20.0), tr, a);
             }
             // bellek
-            let k3 = dikdortgen(cx + 2.0 * (kg + 12.0), y0 + 2.0, kg, ky);
+            let k3 = dikdortgen(cx + 2.0 * (kg + 12.0), yk, kg, ky);
             self.kart(rt, f, k3, crate::i18n::m("Bellek"), a);
             let oran = if o.bellek_toplam > 0.0 { o.bellek_kullanilan / o.bellek_toplam } else { 0.0 };
-            self.yazi(rt, f, &crate::i18n::yuzde((oran * 100.0).round()), &self.b.dev, dikdortgen(k3.left, k3.top + 26.0, kg, 40.0), BEYAZ, a);
-            self.cubuk(rt, f, k3.left + 14.0, k3.top + 76.0, kg - 28.0, 6.0, oran, renk_yuk(oran * 100.0), a);
+            self.yazi(rt, f, &crate::i18n::yuzde((oran * 100.0).round()), &self.b.dev, dikdortgen(k3.left, k3.top + 22.0, kg, 34.0), BEYAZ, a);
+            self.cubuk(rt, f, k3.left + 14.0, k3.top + 60.0, kg - 28.0, 5.0, oran, renk_yuk(oran * 100.0), a);
             let gb = crate::i18n::ondalik(format!("{:.1} / {:.0} GB", o.bellek_kullanilan, o.bellek_toplam));
-            self.yazi(rt, f, &gb, &self.b.merkez_kalin, dikdortgen(k3.left, k3.top + 88.0, kg, 22.0), BEYAZ, a);
+            self.yazi(rt, f, &gb, &self.b.merkez_kalin, dikdortgen(k3.left, k3.top + 70.0, kg, 20.0), BEYAZ, a);
             // ag
-            let k4 = dikdortgen(cx + 3.0 * (kg + 12.0), y0 + 2.0, kg, ky);
+            let k4 = dikdortgen(cx + 3.0 * (kg + 12.0), yk, kg, ky);
             self.kart(rt, f, k4, crate::i18n::m("Ağ"), a);
             let ag = battery::kilit(&crate::network::AG).clone();
             if !ag.cevrimici {
-                self.yazi(rt, f, crate::i18n::m("Bağlantı yok"), &self.b.merkez_kalin, dikdortgen(k4.left, k4.top + 40.0, kg, 28.0), KIRMIZI, a);
+                self.yazi(rt, f, crate::i18n::m("Bağlantı yok"), &self.b.merkez_kalin, dikdortgen(k4.left, k4.top + 34.0, kg, 24.0), KIRMIZI, a);
             } else {
-                self.yazi(rt, f, &format!("↓ {}", crate::network::hiz_yazi(ag.indirme)), &self.b.merkez_kalin, dikdortgen(k4.left, k4.top + 28.0, kg, 24.0), self.vurgu(), a);
-                self.yazi(rt, f, &format!("↑ {}", crate::network::hiz_yazi(ag.yukleme)), &self.b.merkez_kalin, dikdortgen(k4.left, k4.top + 54.0, kg, 24.0), BEYAZ, a);
+                self.yazi(rt, f, &format!("↓ {}", crate::network::hiz_yazi(ag.indirme)), &self.b.merkez_kalin, dikdortgen(k4.left, k4.top + 24.0, kg, 22.0), self.vurgu(), a);
+                self.yazi(rt, f, &format!("↑ {}", crate::network::hiz_yazi(ag.yukleme)), &self.b.merkez_kalin, dikdortgen(k4.left, k4.top + 48.0, kg, 22.0), BEYAZ, a);
                 if ag.gecmis.len() > 1 {
-                    let (gx, gy, gg, gk) = (k4.left + 14.0, k4.top + 90.0, kg - 28.0, ky - 98.0);
+                    let (gx, gy, gg, gk) = (k4.left + 14.0, k4.top + 76.0, kg - 28.0, (ky - 82.0).max(16.0));
                     let tepe = ag.gecmis.iter().map(|g| g.0.max(g.1)).fold(100_000.0f64, f64::max) as f32;
                     let adim = gg / 59.0;
                     let bas = gx + gg - adim * (ag.gecmis.len() - 1) as f32;
@@ -258,11 +287,57 @@ impl Ada {
                 }
             }
             // Nimbo'nun kendi kaynak kullanimi
-            let k5 = dikdortgen(cx + 4.0 * (kg + 12.0), y0 + 2.0, kg, ky);
+            let k5 = dikdortgen(cx + 4.0 * (kg + 12.0), yk, kg, ky);
             self.kart(rt, f, k5, "Nimbo", a);
-            self.yazi(rt, f, &crate::i18n::ondalik(format!("{:.0} MB", o.nimbo_bellek)), &self.b.dev, dikdortgen(k5.left, k5.top + 26.0, kg, 40.0), BEYAZ, a);
-            self.cubuk(rt, f, k5.left + 14.0, k5.top + 76.0, kg - 28.0, 6.0, (o.nimbo_bellek / 200.0).clamp(0.0, 1.0), self.vurgu(), a);
-            self.yazi(rt, f, &format!("{} {}", crate::i18n::yuzde(o.nimbo_islemci.max(0.0).round()), crate::i18n::m("işlemci")), &self.b.merkez_kalin, dikdortgen(k5.left, k5.top + 88.0, kg, 22.0), BEYAZ, a);
+            self.yazi(rt, f, &crate::i18n::ondalik(format!("{:.0} MB", o.nimbo_bellek)), &self.b.dev, dikdortgen(k5.left, k5.top + 22.0, kg, 34.0), BEYAZ, a);
+            self.cubuk(rt, f, k5.left + 14.0, k5.top + 60.0, kg - 28.0, 5.0, (o.nimbo_bellek / 200.0).clamp(0.0, 1.0), self.vurgu(), a);
+            self.yazi(rt, f, &format!("{} {}", crate::i18n::yuzde(o.nimbo_islemci.max(0.0).round()), crate::i18n::m("işlemci")), &self.b.merkez_kalin, dikdortgen(k5.left, k5.top + 70.0, kg, 20.0), BEYAZ, a);
+        }
+    }
+
+    pub(super) unsafe fn hizli_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, alt: f32, a: f32) {
+        let wifi_ok = crate::radio::WIFI_ACIK.load(std::sync::atomic::Ordering::Acquire);
+        let bt_ok = crate::radio::BT_ACIK.load(std::sync::atomic::Ordering::Acquire);
+        let rahatsiz = self.ayar_kopya.as_ref().is_some_and(|k| k.rahatsiz);
+        let sessiz = self.ses_durum.sessiz;
+        let mik_sus = self.ses_durum.mik_sessiz.unwrap_or(false);
+        let uyku_onay = self.uyku_onay.is_some_and(|t| t.elapsed() < Duration::from_secs(3));
+        let vurgu = self.vurgu();
+        let (gx, gy) = (10.0, 8.0);
+        let tw = (cg - 2.0 * gx) / 3.0;
+        let th = ((alt - y0 - 4.0) - 2.0 * gy) / 3.0;
+
+        let ogeler: [(char, &'static str, &'static str, bool, u32, Eylem, &'static str); 9] = [
+            ('\u{E701}', "Wi-Fi", if wifi_ok { "Açık#hizli" } else { "Kapalı" }, wifi_ok, YESIL, Eylem::HizliWifi, "Wi-Fi"),
+            ('\u{E702}', "Bluetooth", if bt_ok { "Açık#hizli" } else { "Kapalı" }, bt_ok, MAVI, Eylem::HizliBluetooth, "Bluetooth"),
+            ('\u{E7ED}', "Rahatsız etme", if rahatsiz { "Açık#hizli" } else { "Kapalı" }, rahatsiz, vurgu, Eylem::Secenek("rahatsiz"), "Rahatsız etme (bildirimleri sustur)"),
+            (if sessiz { S_SESSIZ } else { S_SES }, "Ses", if sessiz { "Sessiz" } else { "Açık#hizli" }, sessiz, KIRMIZI, Eylem::Sessiz, "Ses"),
+            (if mik_sus { S_MIK_KAPALI } else { S_MIK }, "Mikrofon", if mik_sus { "Kapalı" } else { "Açık#hizli" }, mik_sus, KIRMIZI, Eylem::Mik, "Mikrofon"),
+            (S_KAMERA, "Ekran görüntüsü", "", false, vurgu, Eylem::EkranGoruntusu, "Ekran görüntüsü"),
+            ('\u{EF3C}', "Renk seçici", "", false, vurgu, Eylem::RenkSecici, "Renk seçici"),
+            ('\u{E72E}', "Ekranı kilitle", "", false, SARI, Eylem::EkranKilitle, "Ekranı kilitle"),
+            (S_AY, if uyku_onay { "Emin misin?" } else { "Uyku modu" }, "", uyku_onay, KIRMIZI, Eylem::UykuModu, "Uyku modu"),
+        ];
+
+        unsafe {
+            for (i, (sim, ad, durum, aktif, rk, eylem, ipucu)) in ogeler.into_iter().enumerate() {
+                let (sat, sut) = (i / 3, i % 3);
+                let x = cx + sut as f32 * (tw + gx);
+                let y = y0 + 2.0 + sat as f32 * (th + gy);
+                let r = dikdortgen(x, y, tw, th);
+                let ust = self.ustunde(&r);
+                let bg_c = if aktif { rk } else { BEYAZ };
+                let bg_a = if aktif { if ust { 0.30 } else { 0.24 } } else if ust { 0.13 } else { 0.06 };
+                self.kutu(rt, f, r, 11.0, bg_c, bg_a * a);
+                self.simge(rt, f, sim, &self.b.dugme, dikdortgen(x + 8.0, y, 28.0, th), if aktif { rk } else { BEYAZ }, a);
+                let durum_g = if durum.is_empty() { 0.0 } else { 44.0 };
+                self.yazi(rt, f, crate::i18n::m(ad), &self.b.kucuk, dikdortgen(x + 38.0, y, tw - 46.0 - durum_g, th), BEYAZ, a);
+                if !durum.is_empty() {
+                    self.yazi(rt, f, crate::i18n::m(durum), &self.b.minik_sag, dikdortgen(x + tw - 52.0, y, 42.0, th), if aktif { rk } else { IKINCIL }, a);
+                }
+                self.bolgeler.push((r, eylem));
+                self.ipucu_ekle(r, ipucu);
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const EN_FAZLA: usize = 30;
+pub const NOT_RENKLERI: [u32; 6] = [0xf5b342, 0x8a8ff0, 0x2fd6a0, 0x5aa0ff, 0xff6b9d, 0xff8a4c];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Not {
@@ -12,6 +13,8 @@ pub struct Not {
     pub hatirlat_epok: Option<u64>,
     #[serde(default)]
     pub bildirildi: bool,
+    #[serde(default)]
+    pub renk: u8,
 }
 
 pub struct Notlar {
@@ -94,16 +97,23 @@ impl Notlar {
         }
     }
 
-    pub fn ekle(&mut self, girdi: &str) {
+    pub fn ekle(&mut self, girdi: &str, renk: u8) {
         let t = girdi.trim();
         if t.is_empty() {
             return;
         }
         let z = crate::clock::simdi();
         let (metin, hatirlat_epok) = hatirlatma_ayristir(t, simdi_epok(), (z.saat, z.dakika));
-        self.ogeler.insert(0, Not { metin, hatirlat_epok, bildirildi: false });
+        self.ogeler.insert(0, Not { metin, hatirlat_epok, bildirildi: false, renk: renk % NOT_RENKLERI.len() as u8 });
         self.ogeler.truncate(EN_FAZLA);
         self.kaydet();
+    }
+
+    pub fn renk_degistir(&mut self, i: usize) {
+        if let Some(n) = self.ogeler.get_mut(i) {
+            n.renk = (n.renk + 1) % NOT_RENKLERI.len() as u8;
+            self.kaydet();
+        }
     }
 
     pub fn sil(&mut self, i: usize) {

@@ -30,6 +30,7 @@ pub enum OlayTur {
     Baglandi,
     SarjBasladi,
     Doldu,
+    Seviye,
     Azaldi,
     /// %5'in altina indi: oyundayken de gosterilir
     Kritik,
@@ -126,7 +127,61 @@ pub fn baslat(haber: fn()) {
 /// Bir cihaz en son ne zaman listede goruldu. Uykudan uyanan kablosuz cihazlar icin "baglandi" denmesin diye:
 /// sadece uzun suredir (BAGLANDI_ARA) hic gorulmeyen ya da ilk kez gelen cihaz "baglandi" sayilir.
 static SON_GORULME: Mutex<Vec<(&'static str, std::time::Instant)>> = Mutex::new(Vec::new());
+static SON_UYARI: Mutex<Vec<(&'static str, u8)>> = Mutex::new(Vec::new());
+static SON_DOLDU: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 const BAGLANDI_ARA: Duration = Duration::from_secs(30 * 60);
+
+fn uyari_tohumla(id: &'static str, seviye: u8, sarj: bool, sinir: u8) {
+    if sarj {
+        return;
+    }
+    if let Some((esik, _)) = pil_esigi(seviye, sinir) {
+        let mut l = kilit(&SON_UYARI);
+        if !l.iter().any(|x| x.0 == id) {
+            l.push((id, esik));
+        }
+    }
+}
+
+fn uyari_sifirla(id: &'static str, seviye: u8, sarj: bool) {
+    if sarj {
+        kilit(&SON_UYARI).retain(|x| x.0 != id);
+    } else {
+        kilit(&SON_UYARI).retain(|x| x.0 != id || seviye < x.1.saturating_add(5));
+    }
+    if !sarj || seviye <= 95 {
+        kilit(&SON_DOLDU).retain(|&x| x != id);
+    }
+}
+
+fn doldu_izinli(id: &'static str) -> bool {
+    let mut l = kilit(&SON_DOLDU);
+    if l.contains(&id) {
+        false
+    } else {
+        l.push(id);
+        true
+    }
+}
+
+fn uyari_izinli(id: &'static str, seviye: u8, sarj: bool, sinir: u8) -> bool {
+    let Some((esik, _)) = pil_esigi(seviye, sinir) else { return false };
+    if sarj {
+        return false;
+    }
+    let mut l = kilit(&SON_UYARI);
+    match l.iter_mut().find(|x| x.0 == id) {
+        Some(x) if esik < x.1 => {
+            x.1 = esik;
+            true
+        }
+        Some(_) => false,
+        None => {
+            l.push((id, esik));
+            true
+        }
+    }
+}
 
 /// Cihaz uzun suredir yoksa (ya da hic gorulmediyse) true; her cagrida son gorulmeyi tazeler.
 fn uzun_suredir_yoktu(id: &'static str) -> bool {
@@ -169,10 +224,25 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
             // alici takiliyken (uykuda olsa bile) cihaz "burada" sayilir: uykudan uyaninca "baglandi" denmez
             let uzun = uzun_suredir_yoktu(s.id);
             let yeni_gelen = acik && uzun && !matches!(onceki, Some(Hal::Acik { .. }));
-            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk, yeni_gelen) {
-                if let Hal::Acik { seviye, .. } = hal {
-                    olaylar.push(Olay { tur, ad: s.ad, cihaz_tur: s.tur, seviye });
+            if let Hal::Acik { seviye, sarj } = hal {
+                if ilk {
+                    uyari_tohumla(s.id, seviye, sarj, sinir);
                 }
+            }
+            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk, yeni_gelen) {
+                if let Hal::Acik { seviye, sarj } = hal {
+                    let izin = match tur {
+                        OlayTur::Seviye | OlayTur::Azaldi | OlayTur::Kritik => uyari_izinli(s.id, seviye, sarj, sinir),
+                        OlayTur::Doldu => doldu_izinli(s.id),
+                        _ => true,
+                    };
+                    if izin {
+                        olaylar.push(Olay { tur, ad: s.ad, cihaz_tur: s.tur, seviye });
+                    }
+                }
+            }
+            if let Hal::Acik { seviye, sarj } = hal {
+                uyari_sifirla(s.id, seviye, sarj);
             }
             yeni.push(Cihaz { id: s.id, ad: s.ad, tur: s.tur, hal });
         }
@@ -191,9 +261,22 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
             let hal = Hal::Acik { seviye: g.okuma.seviye, sarj: g.okuma.sarj };
             let onceki = eski.iter().find(|c| c.id == g.id).map(|c| c.hal);
             let yeni_gelen = uzun_suredir_yoktu(g.id) && !matches!(onceki, Some(Hal::Acik { .. }));
-            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk, yeni_gelen) {
-                olaylar.push(Olay { tur, ad: g.ad, cihaz_tur: g.tur, seviye: g.okuma.seviye });
+            if ilk {
+                uyari_tohumla(g.id, g.okuma.seviye, g.okuma.sarj, sinir);
             }
+            if let Some(tur) = olay_bul(onceki, hal, sinir, ilk, yeni_gelen) {
+                let izin = match tur {
+                    OlayTur::Seviye | OlayTur::Azaldi | OlayTur::Kritik => {
+                        uyari_izinli(g.id, g.okuma.seviye, g.okuma.sarj, sinir)
+                    }
+                    OlayTur::Doldu => doldu_izinli(g.id),
+                    _ => true,
+                };
+                if izin {
+                    olaylar.push(Olay { tur, ad: g.ad, cihaz_tur: g.tur, seviye: g.okuma.seviye });
+                }
+            }
+            uyari_sifirla(g.id, g.okuma.seviye, g.okuma.sarj);
             yeni.push(Cihaz { id: g.id, ad: g.ad, tur: g.tur, hal });
         }
     }
@@ -216,6 +299,18 @@ fn ayni_cihaz(marka: &Cihaz, genel_id: &str, genel_ad: &str) -> bool {
     b.chars().count() >= 4 && (a.contains(b) || b.contains(a.as_str()))
 }
 
+fn pil_esigi(seviye: u8, sinir: u8) -> Option<(u8, OlayTur)> {
+    if seviye == 0 || seviye > 90 {
+        return None;
+    }
+    if seviye <= KRITIK {
+        return Some((seviye, OlayTur::Kritik));
+    }
+    let esik = if seviye <= 20 { ((seviye + 4) / 5) * 5 } else { ((seviye + 9) / 10) * 10 };
+    let tur = if sinir > 0 && seviye <= sinir { OlayTur::Azaldi } else { OlayTur::Seviye };
+    Some((esik, tur))
+}
+
 /// Pil Paneli'ndeki kurallarin adaya uyarlanmis hali.
 /// `yeni_gelen`: cihaz uzun suredir yoktu (uykudan uyanma degil); sadece o zaman "baglandi" denir.
 fn olay_bul(onceki: Option<Hal>, simdi: Hal, sinir: u8, ilk: bool, yeni_gelen: bool) -> Option<OlayTur> {
@@ -227,11 +322,8 @@ fn olay_bul(onceki: Option<Hal>, simdi: Hal, sinir: u8, ilk: bool, yeni_gelen: b
     };
     if !eski_acik && !ilk && yeni_gelen {
         // pili zaten azsa "baglandi" yerine uyari ver, yoksa uyari bir daha hic gelmez
-        if !sarj && seviye <= KRITIK {
-            return Some(OlayTur::Kritik);
-        }
-        if sinir > 0 && !sarj && seviye <= sinir {
-            return Some(OlayTur::Azaldi);
+        if let Some((_, tur)) = pil_esigi(seviye, sinir).filter(|_| !sarj && sinir > 0 && seviye <= sinir) {
+            return Some(tur);
         }
         return Some(OlayTur::Baglandi);
     }
@@ -241,11 +333,16 @@ fn olay_bul(onceki: Option<Hal>, simdi: Hal, sinir: u8, ilk: bool, yeni_gelen: b
     if sarj && seviye >= 100 && eski_seviye.is_some_and(|e| e < 100) {
         return Some(OlayTur::Doldu);
     }
-    if !sarj && seviye <= KRITIK && eski_seviye.is_none_or(|e| e > KRITIK) {
-        return Some(OlayTur::Kritik);
-    }
-    if sinir > 0 && !sarj && seviye <= sinir && eski_seviye.is_none_or(|e| e > sinir) {
-        return Some(OlayTur::Azaldi);
+    if !sarj {
+        if let Some((esik, tur)) = pil_esigi(seviye, sinir) {
+            if ilk && !matches!(tur, OlayTur::Azaldi | OlayTur::Kritik) {
+                return None;
+            }
+            let eski_esik = eski_seviye.and_then(|e| pil_esigi(e, sinir)).map(|x| x.0);
+            if eski_esik.is_none_or(|e| esik < e) {
+                return Some(tur);
+            }
+        }
     }
     None
 }
@@ -257,6 +354,7 @@ mod testler {
     #[test]
     fn kurallar() {
         let a = |s, c| Hal::Acik { seviye: s, sarj: c };
+        assert_eq!(olay_bul(None, a(85, false), 20, true, true), None);
         assert_eq!(olay_bul(None, a(50, false), 20, true, true), None);
         assert_eq!(olay_bul(None, a(15, false), 20, true, true), Some(OlayTur::Azaldi));
         assert_eq!(olay_bul(Some(Hal::Kapali { son: Some(50) }), a(50, false), 20, false, true), Some(OlayTur::Baglandi));
@@ -264,9 +362,24 @@ mod testler {
         assert_eq!(olay_bul(Some(Hal::Kapali { son: Some(50) }), a(50, false), 20, false, false), None);
         assert_eq!(olay_bul(Some(a(50, false)), a(50, true), 20, false, true), Some(OlayTur::SarjBasladi));
         assert_eq!(olay_bul(Some(a(99, true)), a(100, true), 20, false, true), Some(OlayTur::Doldu));
+        // 100 -> 20 arasi her %10 dususte: 90, 80, ..., 30, 20
+        assert_eq!(olay_bul(Some(a(100, false)), a(99, false), 20, false, true), None);
+        assert_eq!(olay_bul(Some(a(91, false)), a(90, false), 20, false, true), Some(OlayTur::Seviye));
+        assert_eq!(olay_bul(Some(a(90, false)), a(89, false), 20, false, true), None);
+        assert_eq!(olay_bul(Some(a(81, false)), a(80, false), 20, false, true), Some(OlayTur::Seviye));
+        assert_eq!(olay_bul(Some(a(31, false)), a(30, false), 20, false, true), Some(OlayTur::Seviye));
+        // 20, 15, 10, 5, 4, 3, 2, 1 esikleri
         assert_eq!(olay_bul(Some(a(21, false)), a(20, false), 20, false, true), Some(OlayTur::Azaldi));
-        assert_eq!(olay_bul(Some(a(19, false)), a(18, false), 20, false, true), None);
+        assert_eq!(olay_bul(Some(a(20, false)), a(19, false), 20, false, true), None);
+        assert_eq!(olay_bul(Some(a(16, false)), a(15, false), 20, false, true), Some(OlayTur::Azaldi));
+        assert_eq!(olay_bul(Some(a(15, false)), a(14, false), 20, false, true), None);
+        assert_eq!(olay_bul(Some(a(11, false)), a(10, false), 20, false, true), Some(OlayTur::Azaldi));
+        assert_eq!(olay_bul(Some(a(10, false)), a(9, false), 20, false, true), None);
         assert_eq!(olay_bul(Some(a(6, false)), a(5, false), 20, false, true), Some(OlayTur::Kritik));
+        assert_eq!(olay_bul(Some(a(5, false)), a(4, false), 20, false, true), Some(OlayTur::Kritik));
+        assert_eq!(olay_bul(Some(a(4, false)), a(3, false), 20, false, true), Some(OlayTur::Kritik));
+        assert_eq!(olay_bul(Some(a(3, false)), a(2, false), 20, false, true), Some(OlayTur::Kritik));
+        assert_eq!(olay_bul(Some(a(2, false)), a(1, false), 20, false, true), Some(OlayTur::Kritik));
     }
 
     #[test]

@@ -397,3 +397,115 @@ pub fn yardimci_baslat(son: &mut Option<std::time::Instant>) {
         }
     });
 }
+
+#[derive(Clone, Debug)]
+pub struct Gorev {
+    pub pid: u32,
+    pub hwnd: isize,
+    pub ad: String,
+    pub ram_mb: f32,
+}
+
+/// Gorunur penceresi olan acik uygulamalari toplam bellegiyle listeler (en cok RAM ustte).
+pub fn gorevler_listele() -> Vec<Gorev> {
+    use std::collections::HashMap;
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GWL_EXSTYLE, GetWindowLongW, GetWindowTextLengthW, GetWindowThreadProcessId,
+        IsWindowVisible, WS_EX_TOOLWINDOW,
+    };
+
+    unsafe extern "system" fn pencere_say(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() || GetWindowTextLengthW(hwnd) <= 0 {
+                return windows::core::BOOL(1);
+            }
+            if (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) != 0 {
+                return windows::core::BOOL(1);
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid != 0 && pid != GetCurrentProcessId() {
+                let pencereler = &mut *(lp.0 as *mut Vec<(u32, isize)>);
+                if !pencereler.iter().any(|&(p, _)| p == pid) {
+                    pencereler.push((pid, hwnd.0 as isize));
+                }
+            }
+            windows::core::BOOL(1)
+        }
+    }
+
+    let mut pencereler: Vec<(u32, isize)> = Vec::new();
+    let mut pid_exe: HashMap<u32, String> = HashMap::new();
+    let mut exe_ram: HashMap<String, f32> = HashMap::new();
+
+    unsafe {
+        let _ = EnumWindows(Some(pencere_say), LPARAM(&mut pencereler as *mut _ as isize));
+        if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut pe = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            if Process32FirstW(snap, &mut pe).is_ok() {
+                loop {
+                    let n = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
+                    let tam = String::from_utf16_lossy(&pe.szExeFile[..n]);
+                    let ad = tam.strip_suffix(".exe").or_else(|| tam.strip_suffix(".EXE")).unwrap_or(&tam).to_string();
+                    let anahtar = ad.to_lowercase();
+                    let mut mb = 0.0f32;
+                    if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pe.th32ProcessID) {
+                        let mut pmc = PROCESS_MEMORY_COUNTERS::default();
+                        if K32GetProcessMemoryInfo(h, &mut pmc, size_of::<PROCESS_MEMORY_COUNTERS>() as u32).as_bool() {
+                            mb = pmc.WorkingSetSize as f32 / (1024.0 * 1024.0);
+                        }
+                        let _ = CloseHandle(h);
+                    }
+                    *exe_ram.entry(anahtar).or_insert(0.0) += mb;
+                    pid_exe.insert(pe.th32ProcessID, ad);
+                    if Process32NextW(snap, &mut pe).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snap);
+        }
+    }
+
+    let mut goruldu = std::collections::HashSet::new();
+    let mut liste = Vec::new();
+    for (pid, hwnd) in pencereler {
+        let Some(ad) = pid_exe.get(&pid) else { continue };
+        let k = ad.to_lowercase();
+        if matches!(k.as_str(), "explorer" | "textinputhost" | "applicationframehost" | "shellexperiencehost" | "searchhost") {
+            continue;
+        }
+        if !goruldu.insert(k.clone()) {
+            continue;
+        }
+        let ram_mb = exe_ram.get(&k).copied().unwrap_or(0.0);
+        liste.push(Gorev { pid, hwnd, ad: ad.clone(), ram_mb });
+    }
+    liste.sort_by(|a, b| b.ram_mb.partial_cmp(&a.ram_mb).unwrap_or(std::cmp::Ordering::Equal));
+    liste.truncate(25);
+    liste
+}
+
+pub fn gorev_kapat(pid: u32, hwnd: isize, zorla: bool) {
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+    unsafe {
+        if zorla {
+            if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) {
+                let _ = TerminateProcess(h, 1);
+                let _ = CloseHandle(h);
+            }
+        } else {
+            let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
