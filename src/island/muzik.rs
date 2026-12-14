@@ -119,22 +119,39 @@ impl Ada {
                 self.yazi(rt, f, &k.ad, &self.b.buyuk_orta, dikdortgen(kx, y0 + 40.0, 160.0, 30.0), BEYAZ, ka);
             }
             rt.PopAxisAlignedClip();
-            // kaynak hapi (sag ust)
+            // kaynak hapi: her kaynakta kapak altinda sabit konumda durur
             // tiklayinca sabitlenir: baska kaynak calmaya baslasa da ada bunda kalir (igne)
             let k = self.kaynaklar[i.min(n - 1)].clone();
-            let tg = self.olc(&k.ad, &self.b.kucuk).min(80.0);
-            let ig = 18.0;
-            let hr = dikdortgen(cx + cg - tg - 30.0 - ig, y0 + 4.0, tg + 26.0 + ig, 20.0);
+            let tg = self.olc(&k.ad, &self.b.kucuk).min(56.0);
+            let ig = 16.0;
+            let hap_w = (tg + 22.0 + ig).min(98.0);
+            let hr = dikdortgen(cx + 6.0 + (104.0 - hap_w) / 2.0, y0 + 85.0, hap_w, 20.0);
             let ust = self.ustunde(&hr);
-            self.kutu(rt, f, hr, 10.0, if k.sabit { self.vurgu() } else { BEYAZ }, if k.sabit { 0.22 } else if ust { 0.16 } else { 0.09 } * a);
-            if k.caliyor {
-                f.SetColor(&renk(self.vurgu(), a));
-                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x: hr.left + 10.0, y: hr.top + 10.0 }, radiusX: 2.5, radiusY: 2.5 }, f);
+            if k.sabit {
+                self.kutu(rt, f, hr, 10.0, self.vurgu(), if ust { 1.0 } else { 0.95 } * a);
+                if k.caliyor {
+                    f.SetColor(&renk(0x000000, a));
+                    rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x: hr.left + 10.0, y: hr.top + 10.0 }, radiusX: 2.5, radiusY: 2.5 }, f);
+                }
+                self.yazi(rt, f, &k.ad, &self.b.kucuk, dikdortgen(hr.left + 17.0, hr.top, tg + 6.0, 20.0), 0x000000, a);
+                let ir = dikdortgen(hr.right - ig - 6.0, hr.top, ig, 20.0);
+                self.simge(rt, f, '\u{E840}', &self.b.simge_kucuk, ir, 0x000000, a);
+            } else {
+                self.kutu(rt, f, hr, 10.0, ZEMIN, 0.82 * a);
+                self.kutu(rt, f, hr, 10.0, BEYAZ, if ust { 0.18 } else { 0.08 } * a);
+                f.SetColor(&renk(BEYAZ, if ust { 0.35 } else { 0.14 } * a));
+                rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: hr, radiusX: 10.0, radiusY: 10.0 }, f, 1.0, None::<&ID2D1StrokeStyle>);
+                if k.caliyor {
+                    f.SetColor(&renk(self.vurgu(), a));
+                    rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x: hr.left + 10.0, y: hr.top + 10.0 }, radiusX: 2.5, radiusY: 2.5 }, f);
+                }
+                self.yazi(rt, f, &k.ad, &self.b.kucuk, dikdortgen(hr.left + 17.0, hr.top, tg + 6.0, 20.0), BEYAZ, a);
+                let ir = dikdortgen(hr.right - ig - 6.0, hr.top, ig, 20.0);
+                self.simge(rt, f, S_IGNE, &self.b.simge_kucuk, ir, IKINCIL, if ust { a } else { 0.55 * a });
             }
-            self.yazi(rt, f, &k.ad, &self.b.kucuk, dikdortgen(hr.left + 17.0, hr.top, tg + 6.0, 20.0), BEYAZ, a);
-            let ir = dikdortgen(hr.right - ig - 6.0, hr.top, ig, 20.0);
-            self.simge(rt, f, S_IGNE, &self.b.simge_kucuk, ir, if k.sabit { BEYAZ } else { IKINCIL }, if k.sabit || ust { a } else { 0.45 * a });
-            self.bolgeler.push((hr, Eylem::KaynakSabit));
+            // Kaynak hapi kapagin uzerinde oldugu icin KaynakAc'tan once eslesmeli
+            self.bolgeler.insert(0, (hr, Eylem::KaynakSabit));
+            self.ipucu_ekle(hr, if k.sabit { "Bu kaynak sabitlendi (kaldırmak için tıkla)" } else { "Bu medya kaynağını sabitle" });
             // kenar oklari
             for (yon, s, x) in [(-1, '\u{E76B}', cx - 17.0), (1, '\u{E76C}', cx + cg + 1.0)] {
                 let var = if yon < 0 { i > 0 } else { i + 1 < n };

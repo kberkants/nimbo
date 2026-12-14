@@ -5,11 +5,6 @@ use crate::settings::{self, Ayarlar};
 use crate::battery::Cihaz;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_DWORD, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW,
-    RegSetValueExW,
-};
-use windows::core::{HSTRING, PWSTR};
 
 pub const SINIRLAR: [u8; 4] = [10, 15, 20, 30];
 
@@ -83,16 +78,16 @@ impl Tepsi {
         let menu = Menu::new();
         let ekran_alt = Submenu::new(crate::i18n::m("Ekran"), true);
         let kutu = |id: &str, ad: &'static str, acik: bool| CheckMenuItem::with_id(id, crate::i18n::m(ad), true, acik, None);
-        let m_cizgi = kutu("cizgi", "Boştayken simge", ayar.ince_cizgi);
+        let m_cizgi = kutu("cizgi", "Boşta ada simgesini göster", ayar.ince_cizgi);
         let m_oyun = kutu("oyun", "Oyunda gizle", ayar.oyunda_gizle);
-        let m_gecir = kutu("gecir", "Tıklama alttaki programa geçsin", ayar.tikla_gecir);
+        let m_gecir = kutu("gecir", "Kapalıyken tıklamayı alta geçir", ayar.tikla_gecir);
         let m_huzme = kutu("huzme", "İnce ışık modu", ayar.huzme);
         let m_ortala = MenuItem::with_id("ortala", crate::i18n::m("Adayı üst ortaya al"), true, None);
         let m_baslangic = kutu("baslangic", "Başlangıçta çalış", ayar.baslangicta);
         let m_kaldir = MenuItem::with_id("kaldir", crate::i18n::m("Nimbo'yu kaldır…"), true, None);
         let sekme_alt = Submenu::new(crate::i18n::m("Sekmeler"), true);
         let mut sekme_ogeler = Vec::new();
-        for s in crate::island::Sekme::HEPSI {
+        for s in crate::island::Sekme::ANA {
             let o = CheckMenuItem::with_id(
                 format!("sekme:{}", s.kimlik()),
                 s.ad(),
@@ -118,9 +113,9 @@ impl Tepsi {
             let _ = mavi_alt.append(&o);
             mavi_oto_ogeler.push((v, o));
         }
-        let m_hid = MenuItem::with_id("hid_tani", crate::i18n::m("Pil desteği iste (bilgi dosyası)"), true, None);
+        let m_hid = MenuItem::with_id("hid_tani", crate::i18n::m("Cihaz pil tanılama dosyası oluştur"), true, None);
         let goster = MenuItem::with_id("goster", crate::i18n::m("Adayı göster"), true, None);
-        let oku = MenuItem::with_id("oku", crate::i18n::m("Pilleri şimdi oku"), true, None);
+        let oku = MenuItem::with_id("oku", crate::i18n::m("Pilleri yenile"), true, None);
         let cik = MenuItem::with_id("cik", crate::i18n::m("Çıkış"), true, None);
         let ayrac = PredefinedMenuItem::separator();
         let ayrac2 = PredefinedMenuItem::separator();
@@ -249,39 +244,3 @@ impl Tepsi {
     }
 }
 
-/// Windows yeni simgeleri ^ okunun icine saklar. Bu exe'nin henuz karar verilmemis
-/// (IsPromoted degeri olmayan) simgelerini disari cikarir; kullanicinin sonradan sakladiklarina dokunmaz.
-pub fn simgeleri_one_al() {
-    let exe = settings::exe_yolu().to_string_lossy().to_lowercase();
-    unsafe {
-        let mut kok = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(r"Control Panel\NotifyIconSettings"), None, KEY_READ, &mut kok)
-            .is_err()
-        {
-            return;
-        }
-        let mut i = 0u32;
-        loop {
-            let mut ad = [0u16; 256];
-            let mut boy = ad.len() as u32;
-            if RegEnumKeyExW(kok, i, Some(PWSTR(ad.as_mut_ptr())), &mut boy, None, None, None, None).is_err() {
-                break;
-            }
-            i += 1;
-            let alt = String::from_utf16_lossy(&ad[..boy as usize]);
-            let yol = format!(r"Control Panel\NotifyIconSettings\{alt}");
-            let mut k = HKEY::default();
-            if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(&yol), None, KEY_READ | KEY_SET_VALUE, &mut k).is_err() {
-                continue;
-            }
-            let bizim = settings::kayit_yazi_oku(k, "ExecutablePath").is_some_and(|p| p.to_lowercase() == exe);
-            if bizim && settings::kayit_dword_oku(k, "IsPromoted").is_none() {
-                let bir = 1u32.to_le_bytes();
-                let _ = RegSetValueExW(k, &HSTRING::from("IsPromoted"), None, REG_DWORD, Some(&bir));
-                settings::gunluk(&format!("simge one alindi: {alt}"));
-            }
-            let _ = RegCloseKey(k);
-        }
-        let _ = RegCloseKey(kok);
-    }
-}

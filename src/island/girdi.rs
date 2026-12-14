@@ -30,6 +30,24 @@ impl Ada {
             }
             return;
         }
+        if self.cark.acik {
+            let (mx, my) = self.cark.merkez;
+            self.cark.secili = cark::yon_sec(self.fare.0 - mx, self.fare.1 - my);
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
+        if let Some((bx, by)) = self.cip_tut {
+            if (self.fare.0 - bx).abs() > 6.0 || (self.fare.1 - by).abs() > 6.0 {
+                self.raf_cikar = self.cip.as_ref().map(|c| c.yol.clone());
+                self.cip_tut = None;
+                unsafe {
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+                }
+            }
+            return;
+        }
         if let Some((i, bx, by)) = self.raf_tut {
             if (self.fare.0 - bx).abs() > 6.0 || (self.fare.1 - by).abs() > 6.0 {
                 self.raf_cikar = self.raf.dosyalar.get(i).cloned();
@@ -153,7 +171,7 @@ impl Ada {
         unsafe {
             let _ = KillTimer(Some(self.hwnd), ZAMAN_KAPAT);
         }
-        if self.surukle.is_some() || self.pano_surukle.is_some() || self.kaynak_kay.is_some() || self.raf_tut.is_some() {
+        if self.surukle.is_some() || self.pano_surukle.is_some() || self.kaynak_kay.is_some() || self.raf_tut.is_some() || self.cip_tut.is_some() {
             // surukleme suruyor: fare adanin disina ciksa da kapanma
             unsafe {
                 SetTimer(Some(self.hwnd), ZAMAN_KAPAT, 400, None);
@@ -537,7 +555,14 @@ impl Ada {
             }
             return;
         }
-        if self.gorunum != Gorunum::Acik {
+        if !matches!(self.gorunum, Gorunum::Acik | Gorunum::Cip) {
+            return;
+        }
+        if let Some(&(_, Eylem::CipSurukle)) = self.bolgeler.iter().find(|(r, _)| icinde(r, x, y)) {
+            self.cip_tut = Some((x, y));
+            unsafe {
+                windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(self.hwnd);
+            }
             return;
         }
         // raftaki dosya: basili tutup disari surukle, kipirdamazsa tiklama (ac)
@@ -636,6 +661,12 @@ impl Ada {
             }
             return dx.abs() > 4.0;
         }
+        if self.cip_tut.take().is_some() {
+            unsafe {
+                let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+            }
+            return false;
+        }
         if self.raf_tut.take().is_some() {
             unsafe {
                 let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
@@ -724,7 +755,7 @@ impl Ada {
             }
         }
         let (x, y) = (px as f32 / self.olcek, py as f32 / self.olcek);
-        if self.gorunum != Gorunum::Acik {
+        if !matches!(self.gorunum, Gorunum::Acik | Gorunum::Cip) {
             return;
         }
         let Some(&(r, e)) = self.bolgeler.iter().find(|(r, _)| icinde(r, x, y)) else {
@@ -962,6 +993,17 @@ impl Ada {
                 }
             }
             Eylem::Sv | Eylem::Ton => {}
+            Eylem::CipSurukle => {}
+            Eylem::CipDuzenle => {
+                self.cip = None;
+                crate::screenshot::duzenleyiciyi_ac_son();
+                self.guncelle(ayar);
+                return;
+            }
+            Eylem::CarkSlot(i) => {
+                self.istek = Some(format!("cark:{i}"));
+                return;
+            }
             Eylem::HizliRenk(c) => {
                 self.renk_koy(c);
                 let (t, sa, _) = rgb_hsv(c);
@@ -1118,7 +1160,7 @@ impl Ada {
     /// Fare yakalamasi baska pencereye gecti (Alt+Tab vb.): suruklemeler bitmis sayilir, yoksa ada hic kapanmaz.
     pub fn yakalama_gitti(&mut self, ayar: &Ayarlar) {
         let mavi_vardi = self.mavi_surukle.take().is_some();
-        let vardi = mavi_vardi || self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some();
+        let vardi = mavi_vardi || self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some() || self.cip_tut.is_some() || self.cark.acik;
         if !vardi {
             return;
         }
@@ -1127,6 +1169,8 @@ impl Ada {
         self.kaynak_kay = None;
         self.pano_surukle = None;
         self.raf_tut = None;
+        self.cip_tut = None;
+        self.cark.acik = false;
         if mavi_vardi {
             if ayar.mavi_oto == 0 {
                 crate::blue_light::uygula(&ayar.mavi);
@@ -1193,6 +1237,82 @@ impl Ada {
     pub fn raf_cikarildi(&mut self, ayar: &Ayarlar) {
         self.raf.olmayanlari_at();
         self.goster(3, ayar);
+    }
+
+    pub fn cip_al(&mut self, ayar: &Ayarlar) {
+        if let Ok(mut g) = refleks::BEKLEYEN_CIP.lock() {
+            if let Some((yol, gecici, duzenlenebilir)) = g.take() {
+                self.cip = Some(refleks::CipDurum::yeni_duzen(yol, gecici, duzenlenebilir));
+                self.guncelle(ayar);
+            }
+        }
+    }
+
+    pub fn cark_bas(&mut self, px: i32, py: i32, ayar: &Ayarlar) {
+        let (x, y) = (px as f32 / self.olcek, py as f32 / self.olcek);
+        self.cark = cark::CarkDurum {
+            acik: true,
+            merkez: (x.clamp(PEN_G / 2.0 - 90.0, PEN_G / 2.0 + 90.0), y.clamp(72.0, 120.0)),
+            secili: None,
+        };
+        unsafe {
+            windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(self.hwnd);
+        }
+        self.guncelle(ayar);
+    }
+
+    pub fn cark_birak(&mut self, px: i32, py: i32, ayar: &Ayarlar) {
+        if !self.cark.acik {
+            return;
+        }
+        unsafe {
+            let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+        }
+        let (x, y) = (px as f32 / self.olcek, py as f32 / self.olcek);
+        let (mx, my) = self.cark.merkez;
+        let sec = cark::yon_sec(x - mx, y - my).or(self.cark.secili);
+        self.cark = Default::default();
+        if let Some(yon) = sec {
+            let eylem = self
+                .ayar_kopya
+                .as_ref()
+                .map(|a| a.cark_eylemler[yon.indeks()].clone())
+                .unwrap_or_else(|| match yon {
+                    cark::CarkYon::Yukari => "renk".into(),
+                    cark::CarkYon::Sag => "ekran".into(),
+                    cark::CarkYon::Asagi => "mik".into(),
+                    cark::CarkYon::Sol => "pano".into(),
+                });
+            match eylem.as_str() {
+                "renk" => crate::eyedropper::baslat(self.hwnd.0 as isize, crate::renk_haber),
+                "ekran" => crate::screenshot::baslat(self.hwnd.0 as isize),
+                "mik" => {
+                    self.ses.mik_degistir();
+                    self.ses_durum = self.ses.durum();
+                }
+                "ses" => {
+                    self.ses.sessiz_degistir();
+                    self.ses_durum = self.ses.durum();
+                }
+                "pano" => {
+                    self.sekme = Sekme::Pano;
+                    self.zorla_bitis = Some(Instant::now() + Duration::from_secs(4));
+                    self.sekme_acildi();
+                }
+                "notlar" => {
+                    self.sekme = Sekme::Notlar;
+                    self.zorla_bitis = Some(Instant::now() + Duration::from_secs(4));
+                    self.sekme_acildi();
+                }
+                "muzik" => crate::media::komut(crate::media::Komut::OynatDuraklat),
+                "dnd" => self.istek = Some("rahatsiz".into()),
+                "kilit" => unsafe {
+                    let _ = windows::Win32::System::Shutdown::LockWorkStation();
+                },
+                _ => {}
+            }
+        }
+        self.guncelle(ayar);
     }
 
     pub fn pano_degisti(&mut self) {

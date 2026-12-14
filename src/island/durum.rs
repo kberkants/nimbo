@@ -386,6 +386,10 @@ impl Ada {
             degisti = true;
         }
         self.zaman_kontrol(ayar);
+        if self.cip.as_ref().is_some_and(|c| !c.gecerli_mi()) {
+            self.cip = None;
+            degisti = true;
+        }
         if self.bildirim_bitis.is_some_and(|b| b <= simdi) {
             self.bildirimler.pop_front();
             self.bildirim_bitis = self.bildirimler.front().map(|b| simdi + b.sure);
@@ -478,8 +482,19 @@ impl Ada {
             }
             return (Gorunum::Gizli, 0.0, 0.0);
         }
+        if self.cark.acik {
+            let g = if self.gorunum == Gorunum::Gizli { Gorunum::Bos } else { self.gorunum };
+            return (g, 240.0, 160.0);
+        }
         if self.fare_ustunde || self.zorla_bitis.is_some() || self.gorunus.acik_kalsin || self.duzen.is_some() || self.sehir_ara.is_some() || self.pano_ara.is_some() || self.not_yaz.is_some() {
             return (Gorunum::Acik, ACIK_G, ACIK_Y);
+        }
+        if let Some(cip) = &self.cip {
+            if cip.gecerli_mi() {
+                let ek = if cip.duzenlenebilir { 66.0 } else { 0.0 };
+                let g = self.olc(&cip.ad, &self.b.kucuk) + 115.0 + ek;
+                return (Gorunum::Cip, g.clamp(190.0, 390.0), 32.0);
+            }
         }
         let simdi = Instant::now();
         if self.kilit_bitis.is_some_and(|b| b > simdi) {
@@ -746,10 +761,6 @@ impl Ada {
         let (g, w, h) = self.hedef_bul(ayar);
         if g == Gorunum::Acik && self.gorunum != Gorunum::Acik {
             self.sekme_kilit = false;
-            // acilirken: muzik caliyorsa muzik sekmesi, yoksa en son bakilan
-            if !self.raf_ustunde && self.sarki.as_ref().is_some_and(|s| s.caliyor) && self.gorunen_sekmeler.contains(&Sekme::Muzik) {
-                self.sekme = Sekme::Muzik;
-            }
             self.sekme_acildi();
         }
         if g != Gorunum::Acik && self.gorunum == Gorunum::Acik {

@@ -453,6 +453,27 @@ impl Ada {
                         self.yazi(rt, f, &b.ek, &self.b.kucuk, dikdortgen(x0 + w - 16.0 - ek_g, 0.0, ek_g, h), IKINCIL, a);
                     }
                 }
+                Gorunum::Cip => {
+                    if let Some(cip) = &self.cip {
+                        let duzen_ek = if cip.duzenlenebilir { 64.0 } else { 0.0 };
+                        let br = dikdortgen(x0 + 6.0, 4.0, w - 12.0 - duzen_ek, h - 8.0);
+                        let ust = self.ustunde(&br);
+                        if ust {
+                            self.kutu(rt, f, br, 8.0, BEYAZ, 0.10 * a);
+                        }
+                        self.simge(rt, f, S_DOSYA, &self.b.dugme, dikdortgen(x0 + 10.0, 0.0, 22.0, h), self.vurgu(), a);
+                        self.yazi(rt, f, &cip.ad, &self.b.kucuk, dikdortgen(x0 + 36.0, 0.0, w - 104.0 - duzen_ek, h), BEYAZ, a);
+                        self.yazi(rt, f, crate::i18n::m("Sürükle"), &self.b.sag, dikdortgen(x0 + w - 66.0 - duzen_ek, 0.0, 54.0, h), IKINCIL, a);
+                        self.bolgeler.push((br, Eylem::CipSurukle));
+                        if cip.duzenlenebilir {
+                            let dr = dikdortgen(x0 + w - 66.0, 4.0, 58.0, h - 8.0);
+                            let d_ust = self.ustunde(&dr);
+                            self.kutu(rt, f, dr, 7.0, self.vurgu(), if d_ust { 0.34 } else { 0.22 } * a);
+                            self.yazi(rt, f, crate::i18n::m("Düzenle"), &self.b.minik_merkez, dr, BEYAZ, a);
+                            self.bolgeler.push((dr, Eylem::CipDuzenle));
+                        }
+                    }
+                }
                 Gorunum::Acik => self.acik_ciz(rt, f, x0, w, h, a),
                 _ => {}
             }
@@ -472,6 +493,9 @@ impl Ada {
                 rt.FillEllipse(&D2D1_ELLIPSE { point: p, radiusX: 4.0, radiusY: 4.0 }, f);
             }
             rt.PopAxisAlignedClip();
+            if self.cark.acik {
+                self.cark_ciz(rt, f, 1.0);
+            }
         }
     }
 
@@ -526,9 +550,40 @@ impl Ada {
                     self.ipucu_ekle(r, if genel { "Genel ayarlar, sürüm ve güncellemeler" } else { "Renkler, saydamlık ve ada boyutu" });
                 }
             } else {
+                // Sag ust cift-alanli bilgi cipi: 03:42 (Saat) · 18° (Hava)
                 let saat = clock::saat_yazi(&z, self.ayar_kopya.as_ref().is_some_and(|x| x.saat_12), false);
-                saat_sag = saat_x + self.olc(&saat, &self.b.merkez_kalin) / 2.0;
-                self.yazi(rt, f, &saat, &self.b.merkez_kalin, dikdortgen(saat_x - 40.0, 9.0, 80.0, 30.0), BEYAZ, a);
+                let fahr = self.ayar_kopya.as_ref().is_some_and(|x| x.hava_f);
+                let derece = self
+                    .hava
+                    .as_ref()
+                    .map(|hv| {
+                        let d = if fahr { hv.sicaklik * 1.8 + 32.0 } else { hv.sicaklik };
+                        format!("{}°", d.round() as i32)
+                    })
+                    .unwrap_or_else(|| "--°".to_string());
+                let sag_sinir = x0 + w - if sekme_ayarli { 118.0 } else { 82.0 } - 10.0;
+                let sg_saat = self.olc(&saat, &self.b.merkez_kalin).max(36.0) + 12.0;
+                let sg_hava = self.olc(&derece, &self.b.merkez_kalin).max(28.0) + 12.0;
+                let toplam = sg_saat + sg_hava + 8.0;
+                let cx_cip = (sag_sinir - toplam).max(cubuk.right + 8.0);
+                let cip_r = dikdortgen(cx_cip, 12.0, toplam, 24.0);
+                self.kutu(rt, f, cip_r, 8.0, BEYAZ, 0.06 * a);
+                let r_saat = dikdortgen(cx_cip, 12.0, sg_saat, 24.0);
+                let r_hava = dikdortgen(cx_cip + sg_saat + 8.0, 12.0, sg_hava, 24.0);
+                if self.sekme == Sekme::Saat || self.ustunde(&r_saat) {
+                    self.kutu(rt, f, r_saat, 7.0, BEYAZ, if self.sekme == Sekme::Saat { 0.16 } else { 0.09 } * a);
+                }
+                if self.sekme == Sekme::Hava || self.ustunde(&r_hava) {
+                    self.kutu(rt, f, r_hava, 7.0, BEYAZ, if self.sekme == Sekme::Hava { 0.16 } else { 0.09 } * a);
+                }
+                self.yazi(rt, f, &saat, &self.b.merkez_kalin, r_saat, if self.sekme == Sekme::Saat { self.vurgu() } else { BEYAZ }, a);
+                self.yazi(rt, f, "·", &self.b.merkez, dikdortgen(cx_cip + sg_saat, 12.0, 8.0, 24.0), IKINCIL, a);
+                self.yazi(rt, f, &derece, &self.b.merkez_kalin, r_hava, if self.sekme == Sekme::Hava { self.vurgu() } else { BEYAZ }, a);
+                self.sekme_kutulari.push((r_saat, Sekme::Saat));
+                self.sekme_kutulari.push((r_hava, Sekme::Hava));
+                self.ipucu_ekle(r_saat, "Saat ve zamanlayıcı");
+                self.ipucu_ekle(r_hava, "Hava durumu");
+                saat_sag = cip_r.right;
             }
             // sag ust: acik kalsin igne ve gorunus ayarlari
             let ir = dikdortgen(x0 + w - 82.0, 10.0, 30.0, 28.0);
@@ -551,7 +606,17 @@ impl Ada {
                 self.simge(rt, f, s, &self.b.simge, r, c, a);
                 self.bolgeler.push((r, e));
                 let ipucu = match e {
-                    Eylem::SekmeAyar => Some("Bu sekmenin ayarları"),
+                    Eylem::SekmeAyar => Some(match self.sekme {
+                        Sekme::Muzik => "Müzik ayarları",
+                        Sekme::Ses => "Ses ayarları",
+                        Sekme::Pil => "Pil ayarları",
+                        Sekme::Pano => "Pano ayarları",
+                        Sekme::Saat => "Saat ayarları",
+                        Sekme::Hava => "Hava ayarları",
+                        Sekme::Sistem => "Sistem ayarları",
+                        Sekme::Hizli => "Hızlı çark ayarları",
+                        _ => "Bu sekmenin ayarları",
+                    }),
                     Eylem::AcikKalsin => Some("Adayı açık tut (sabitle)"),
                     Eylem::AyarAc => Some("Ayarlar ve görünüm"),
                     _ => None,

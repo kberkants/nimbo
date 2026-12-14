@@ -6,10 +6,10 @@ impl Ada {
     /// Bu sekmenin ayarlari: (menu komutu, yazi). "sinir" ozel: sinir secici.
     pub(super) fn sekme_secenekleri(&self) -> Vec<(&'static str, &'static str)> {
         match self.sekme {
-            Sekme::Muzik => vec![("muzik", "Müzik"), ("sarki", "Şarkı değişince göster"), ("sarki_sozleri", "Senkronize şarkı sözleri")],
-            Sekme::Ses => vec![("ses_gosterge", "Ses değişince göster")],
+            Sekme::Muzik => vec![("muzik", "Müzik kontrolü"), ("sarki", "Şarkı değişince bildir"), ("sarki_sozleri", "Senkronize şarkı sözleri")],
+            Sekme::Ses => vec![("ses_gosterge", "Ses değişince gösterge aç")],
             Sekme::Pano => {
-                let mut l = vec![("pano_resim", "Panoda resimler"), ("pano_sure_ac", "Geçmişi kendiliğinden sil")];
+                let mut l = vec![("pano_resim", "Kopyalanan resimleri kaydet"), ("pano_sure_ac", "Geçmişi otomatik temizle")];
                 // sure ayari sadece ozellik aciksa gorunur
                 if self.ayar_kopya.as_ref().is_some_and(|a| a.pano_sure_acik) {
                     l.push(("pano_sure_zaman", "Silme süresi"));
@@ -19,10 +19,11 @@ impl Ada {
             Sekme::Pil => vec![
                 ("bildirim", "Pil bildirimleri"),
                 ("sinir", "Düşük pil sınırı"),
-                ("hatirlat", "Maç bitince şarj hatırlat"),
+                ("hatirlat", "Oyun bitince düşük pili hatırlat"),
                 ("pil_ses", "Pil uyarılarında ses çal"),
             ],
-            Sekme::Sistem => vec![("ag_bildirim", "İnternet kopunca / gelince haber ver"), ("guncelleme_bildirim", "Nimbo'nun yeni sürümünü haber ver")],
+            Sekme::Sistem => vec![("ag_bildirim", "İnternet kesintilerini bildir")],
+            Sekme::Hizli => vec![("cark_ayar", "Çark")],
             Sekme::Hava => vec![("hava_f", "Sıcaklık"), ("hava_mph", "Rüzgâr hızı")],
             Sekme::Saat => vec![("saat_12", "12 saatlik gösterim (AM/PM)"), ("saat_saniye", "Saniyeyi göster"), ("zaman_oyun", "Süre dolunca oyunda da göster"), ("zaman_ses", "Süre dolunca ses çal")],
             _ => Vec::new(),
@@ -43,7 +44,27 @@ impl Ada {
                 self.pomo_ayar_ciz(rt, f, cx + sol + 16.0, cg - sol - 16.0, y0 + 4.0, a);
             },
             Sekme::Hava => unsafe { self.hava_ayar_ciz(rt, f, cx, cg, y0 + 4.0, a) },
+            Sekme::Hizli => unsafe { self.cark_ayar_ciz(rt, f, cx, cg, y0 + 4.0, a) },
             _ => unsafe { self.secenek_ciz(rt, f, cx, cg, y0 + 4.0, 34.0, liste, a) },
+        }
+    }
+
+    unsafe fn cark_ayar_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
+        let Some(ay) = self.ayar_kopya.clone() else { return };
+        let basliklar = ["Yukarı (↑)", "Sağ (→)", "Aşağı (↓)", "Sol (←)"];
+        unsafe {
+            for (i, etiket) in basliklar.into_iter().enumerate() {
+                let y = y0 + i as f32 * 34.0;
+                let r = dikdortgen(cx, y, cg, 30.0);
+                let ust = self.ustunde(&r);
+                self.kutu(rt, f, r, 8.0, BEYAZ, if ust { 0.12 } else { 0.05 } * a);
+                let (simge, ad) = super::cark::eylem_bilgi(&ay.cark_eylemler[i]);
+                self.yazi(rt, f, crate::i18n::m(etiket), &self.b.orta, dikdortgen(cx + 12.0, y, 160.0, 30.0), BEYAZ, a);
+                self.simge(rt, f, simge, &self.b.dugme, dikdortgen(cx + cg - 132.0, y, 24.0, 30.0), self.vurgu(), a);
+                self.yazi(rt, f, crate::i18n::m(ad), &self.b.sag, dikdortgen(cx + cg - 104.0, y, 92.0, 30.0), if ust { BEYAZ } else { IKINCIL }, a);
+                self.bolgeler.push((r, Eylem::CarkSlot(i)));
+                self.ipucu_ekle(r, "Bu yöne atanacak eylemi değiştirmek için tıkla");
+            }
         }
     }
 
@@ -170,22 +191,23 @@ impl Ada {
     pub(super) unsafe fn genel_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
         let sol = cg / 2.0 - 8.0;
         let sol_liste = vec![
-            ("kilit_gosterge", "Caps / Num Lock göster"),
+            ("kilit_gosterge", "Caps / Num Lock göstergesi"),
             ("kamera_isigi", "Kamera ışığı"),
             ("mik_isigi", "Mikrofon ışığı"),
-            ("oyun", "Oyunda gizle"),
+            ("oyun", "Tam ekranda gizle"),
             ("huzme", "İnce ışık modu"),
         ];
         let sag_liste = vec![
-            ("buyutulmus_ince", "Büyütülmüş pencerede ince şerit"),
+            ("buyutulmus_ince", "Tam pencerede ince şerit"),
             ("baslangic", "Başlangıçta çalış"),
             ("tema_izle", "Windows temasını izle"),
+            ("guncelleme_bildirim", "Yeni sürüm bildirimleri"),
         ];
         unsafe {
             self.secenek_ciz(rt, f, cx, sol, y0 - 2.0, 30.0, sol_liste, a);
             let rx = cx + sol + 16.0;
             let rg = cg - sol - 16.0;
-            self.secenek_ciz(rt, f, rx, rg, y0 - 2.0, 30.0, sag_liste, a);
+            self.secenek_ciz(rt, f, rx, rg, y0 - 2.0, 26.0, sag_liste, a);
             self.yazi(rt, f, &format!("Nimbo v{}", env!("CARGO_PKG_VERSION")), &self.b.minik, dikdortgen(rx + 4.0, y0 + 104.0, rg - 8.0, 14.0), IKINCIL, a);
             let yeni = crate::battery::kilit(&crate::updater::YENI).clone();
             let guncelle_durum = crate::updater::DURUM.load(std::sync::atomic::Ordering::Relaxed);

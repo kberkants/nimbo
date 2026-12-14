@@ -282,6 +282,9 @@ impl Ada {
                 convert::Olay::Bitti { is, sonuc } => {
                     if let Is::Calisiyor { job, .. } = &self.donustur.is {
                         if *job == is {
+                            if let Some(yol) = sonuc.made.first() {
+                                self.cip = Some(refleks::CipDurum::yeni(std::path::PathBuf::from(yol), false));
+                            }
                             self.donustur.is = Is::Bitti(sonuc);
                             self.sekme = Sekme::Pano;
                             self.pano_gorunum = 2;

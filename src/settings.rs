@@ -123,6 +123,8 @@ pub struct Ayarlar {
     pub buyutulmus_ince: bool,
     /// Muzik sekmesinde LRCLIB uzerinden senkronize sarki sozleri
     pub sarki_sozleri: bool,
+    /// 4 yonlu hizli cark eylemleri: [Yukari, Sag, Asagi, Sol]
+    pub cark_eylemler: [String; 4],
 }
 
 impl Default for Ayarlar {
@@ -192,6 +194,7 @@ impl Default for Ayarlar {
             muzik_dislanan: Vec::new(),
             buyutulmus_ince: false,
             sarki_sozleri: true,
+            cark_eylemler: ["renk".into(), "ekran".into(), "mik".into(), "pano".into()],
         }
     }
 }

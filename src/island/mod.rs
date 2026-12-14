@@ -6,6 +6,7 @@
 
 mod anim;
 mod ayar;
+pub mod cark;
 mod cihaz;
 mod ciz;
 mod donanim;
@@ -15,6 +16,7 @@ mod girdi;
 mod hava;
 mod muzik;
 mod pano;
+pub mod refleks;
 mod renk;
 mod saat;
 
@@ -187,6 +189,16 @@ pub enum Sekme {
 }
 
 impl Sekme {
+    pub const ANA: [Sekme; 8] = [
+        Sekme::Muzik,
+        Sekme::Ses,
+        Sekme::Parlaklik,
+        Sekme::Pil,
+        Sekme::Pano,
+        Sekme::Notlar,
+        Sekme::Sistem,
+        Sekme::Hizli,
+    ];
     pub const HEPSI: [Sekme; 10] = [
         Sekme::Muzik,
         Sekme::Ses,
@@ -224,7 +236,7 @@ impl Sekme {
             Sekme::Hava => "Hava durumu",
             Sekme::Sistem => "Sistem",
             Sekme::Parlaklik => "Parlaklık",
-            Sekme::Hizli => "Hızlı",
+            Sekme::Hizli => "Hızlı araçlar",
         }
     }
     pub fn ad(self) -> &'static str {
@@ -265,6 +277,8 @@ pub enum Gorunum {
     Isik,
     /// Ince isik modu: ustte ince isik cizgisi
     Huzme,
+    /// 15 sn suruklenebilir cikti cipi
+    Cip,
 }
 
 #[derive(Clone, Debug)]
@@ -347,6 +361,12 @@ enum Eylem {
     SekmeAyar,
     /// Parlaklik kaydiricisi: monitor sirasi (usize::MAX: hepsi)
     Parlaklik(usize),
+    /// 15 sn cikti cipi surukleme
+    CipSurukle,
+    /// 15 sn cikti cipinden duzenleyiciyi ac
+    CipDuzenle,
+    /// Hizli sekmesi ayarlarinda cark yonunu degistir (0..3)
+    CarkSlot(usize),
     /// Bir ayari degistir (menu komutu)
     Secenek(&'static str),
     /// Dusuk pil siniri sec
@@ -570,6 +590,9 @@ pub struct Ada {
     pub raf: Raf,
     /// Raftan tutulan dosya: (sira, x, y)
     raf_tut: Option<(usize, f32, f32)>,
+    cip_tut: Option<(f32, f32)>,
+    cip: Option<refleks::CipDurum>,
+    cark: cark::CarkDurum,
     /// Surukleme baslasin: ana dongu bunu alip disari surukler
     pub raf_cikar: Option<std::path::PathBuf>,
     /// Bir dosya adanin ustunde (birakilmayi bekliyor)
@@ -861,6 +884,9 @@ impl Ada {
                 pano_kopyalanan: None,
                 raf: Raf::ac(),
                 raf_tut: None,
+                cip_tut: None,
+                cip: None,
+                cark: Default::default(),
                 raf_cikar: None,
                 raf_ustunde: false,
                 notlar: crate::notes::Notlar::ac(),
@@ -989,7 +1015,7 @@ impl Ada {
             self.gorunus.yazi_renk = 0x1c1c20;
             self.gorunus.yazi_saydam = 100;
         }
-        self.gorunen_sekmeler = Sekme::HEPSI
+        self.gorunen_sekmeler = Sekme::ANA
             .into_iter()
             .filter(|s| !ayar.gizli_sekmeler.iter().any(|g| g == s.kimlik()))
             .collect();

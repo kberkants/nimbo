@@ -3,7 +3,7 @@
 <h1 align="center">Nimbo</h1>
 
 <p align="center">A small, native "dynamic island" for Windows, written in Rust.<br>
-Music, volume, brightness, wireless device batteries (Logitech, Razer, SteelSeries, Corsair, Bluetooth...), clipboard, file shelf, timer, weather and system stats in one strip at the top of your screen.</p>
+Music with synced lyrics, per-app volume, monitor brightness, wireless device batteries, clipboard &amp; local file converter, sticky notes, quick tools, screenshot editor, clock, weather and mini task manager in one strip at the top of your screen.</p>
 
 <p align="center">
   <a href="https://github.com/kberkants/nimbo/releases/latest"><img src="https://img.shields.io/github/v/release/kberkants/nimbo?style=flat-square" alt="Latest release"></a>
@@ -14,17 +14,17 @@ Music, volume, brightness, wireless device batteries (Logitech, Razer, SteelSeri
 
 <p align="center"><a href="#install"><b>Install</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
 
-<p align="center"><b>~20 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.6 MB</b> main exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
+<p align="center"><b>~50 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.9 MB</b> main exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
 
-<p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, file shelf, clock, weather and system tabs"></p>
+<p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, file shelf, quick tools, clock, weather and system tabs"></p>
 
 ---
 
 ## What it is
 
-Nimbo lives as a tiny strip at the top center of your screen. Hover it and it smoothly opens into a panel with tabs; move the mouse away and it folds back. While music plays the strip turns into a mini player, and short alerts (low battery, timer done, song changed) pop out of it.
+Nimbo lives as a tiny strip at the top center of your screen. Hover it and it smoothly opens into a panel with 8 action tabs plus a compact `HH:MM · Temp°` Clock &amp; Weather chip in the top-right corner, remembering your last opened tab. Hold right-click or middle-click on the island and flick to trigger a customizable 4-way Quick Wheel. While music plays the strip turns into a mini player, and short alerts (low battery, timer done, song changed) pop out of it.
 
-<sub>Memory: about 20 MB RAM with the island open and music playing. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Download: about 1 MB zipped. Measured on Windows 11.</sub>
+<sub>Memory: about 50 MB RAM with the island open, music playing and synced lyrics loaded. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Main exe: 1.9 MB. Measured on Windows 11.</sub>
 
 ## Install
 
@@ -59,11 +59,12 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ### Music
 - Shows what is playing in any app that reports to Windows: Spotify, YouTube in a browser, desktop players and so on.
-- Album art, play / pause / next / previous, drag the progress bar to seek, mute button.
+- Album art, play / pause / next / previous, drag the progress bar to seek, plus per-app volume control (`−` / slider / `+` / mute / mouse wheel) right in the Music tab.
+- Synchronized lyrics via LRCLIB on the right side of the Music tab with a 5-line depth/blur effect and smooth 220 ms scrolling (can be toggled in Music settings).
 - A live waveform under the song. It listens only to the app that plays the music, so Discord calls and notification sounds don't move it.
 - Long titles scroll.
 - One theme color for the whole island: it follows the album cover while music plays, or stays a calm blue-violet. You can pick your own color under Settings > Look.
-- Click the album art to bring the playing app to the front; switch between multiple playing sources or pin one.
+- Click the album art to bring the playing app to the front; switch between multiple playing sources or pin one from the badge at the bottom of the cover.
 - Per-app media ignore list (`muzik_dislanan` in Music settings): exclude specific apps from triggering the island or waveform.
 
 ### Sound
@@ -75,8 +76,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 ### Brightness
 - Change the brightness of external monitors right from the island over DDC/CI, the same way the monitor's own buttons do.
 - One slider per monitor, shown with the monitor's real name, plus an "All" slider.
-- Blue light filter per monitor (night mode).
-- Quick toggles at the bottom for Wi-Fi, Bluetooth, Mute and Microphone Mute.
+- Blue light filter per monitor (night mode, manual or automatic by sunset / schedule).
 
 ### Batteries
 - Any Bluetooth device that reports its battery to Windows (headphones, mice, keyboards, controllers).
@@ -90,58 +90,39 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
   - SteelSeries: Arctis Nova / Arctis headsets, Aerox, Prime and Rival wireless mice.
   - Corsair: Void / HS70 headsets and Bragi devices (HS80, Virtuoso, Slipstream mice and keyboards).
   - Lenovo Legion M410.
-- Most of these were written from public protocol notes without the hardware at hand; if yours is missing or wrong, use "Request battery support" below.
-- Alerts when a device connects, is full, gets low or critical. Optional reminder to charge low devices when you finish a game.
+- Most of these were written from public protocol notes without the hardware at hand; if yours is missing or wrong, use "Generate battery diagnostic file" in the tray menu.
+- Calm notifications at every 10% step (`90% → 20%`), low/critical alerts (`15, 10, 5, 4, 3, 2, 1%`), plus connect/full alerts and an optional post-game charging reminder.
 
-### Clipboard
-- The last 50 texts you copied, plus the last 5 images (images can be turned off in the clipboard settings). Click one to copy it again; it stays in place.
-- Search, filter by category (**All / Text / Images / Links**), pin important items, drag pinned items to reorder, delete one or clear all. Hover a long or multi-line item to see its full text.
-- Optional: unpinned items clear themselves after a time you set (5 minutes up to 24 hours, in the clipboard settings).
+### Clipboard, File Shelf & Local Converter
+- Unified top bar: **All / Text / Images / Links · Shelf · Convert**.
+- The last 50 texts you copied, plus the last 5 images (images can be turned off in Clipboard settings). Click one to copy it again; search, pin, drag pinned items to reorder, delete one or clear all, and auto-clear unpinned items after a set duration.
+- Explorer-style hover preview card on every item, with aspect-ratio-preserving enlarged preview for images.
 - Copies made in password managers (KeePass, KeePassXC, 1Password, Bitwarden, LastPass, Dashlane, Enpass) are not recorded; the program list is `pano_dislanan` in `data\settings.json`.
-- Text history stays in memory; only pinned items are saved. Copied images are kept as temporary files (see Privacy).
-
-### Clock
-- Timer: type the time, use the arrows or the mouse wheel. Can alert you even in full-screen games.
-- Stopwatch.
-- Pomodoro mode: focus, break and long break lengths are adjustable.
-- Clock with date; click it for a month calendar.
-- 24-hour or 12-hour (AM/PM) display, optional seconds.
-
-### File shelf
-- Drop a file on the island, then drag it out anywhere (a folder, a chat window, an email).
-- Click a file to open it. Programs, scripts and shortcuts (exe, bat, ps1, lnk…) are never run from the shelf: clicking them shows the file in Explorer instead.
+- **Drag-to-split:** dragging a file over the Clipboard tab splits the panel into **Shelf** (left) and **Convert** (right).
+- **File shelf:** drop files to hold them temporarily, then drag them out anywhere (a folder, a chat window, an email). Programs, scripts and shortcuts (`exe`, `bat`, `ps1`, `lnk`…) are opened in Explorer instead of being executed.
+- **Local Windows converter:** convert images (WIC + PDF), audio/video (WinRT `MediaTranscoder`), and documents (`PdfDocument` + Office COM / LibreOffice) completely offline, with a 15-second draggable output chip on the island when finished.
 
 ### Notes
-- Local quick notes and one-line natural-language reminders (for example `18:30 call` or `20m break`), saved locally in `data\notes.json`.
-- Click a note to copy it; reminders notify on the island with an optional sound when due.
+- 6-color square sticky note cards in a 4-card scrollable layout; change any card's color directly from the card.
+- One-line natural-language reminders (for example `18:30 call` or `20m break`), saved locally in `data\notes.json`, with optional sound when due.
+- Click a note to copy it.
 
-### Weather
-- Current weather and the next hours for any city in the world (built-in city search).
-- Feels-like temperature, humidity and wind.
-- Optional Fahrenheit and mph.
-- Built-in "Find my location" and manual refresh buttons.
+### Quick Tools & Customizable 4-Way Wheel
+- 3×3 quick action grid: **Wi-Fi**, **Bluetooth**, **Do Not Disturb** (two-way synced with Windows 11 via COM), **Volume**, **Microphone**, **Screenshot**, **Color Picker**, **Lock Screen**, and **Sleep** (3-second double-click confirmation).
+- **4-Way Quick Wheel:** hold right-click or middle-click on the island and flick in any direction (`↑`, `→`, `↓`, `←`) to run an action instantly; customize all 4 directions in **Quick wheel settings**.
+
+### Screenshot & Color Picker
+- **Screenshot:** select a region to copy it straight to the clipboard and show a 15-second draggable chip on the island with an optional **Edit** button (Pen, Highlighter, Arrow, Box, Text, Undo, Clear, Copy, Save).
+- **Color Picker:** 7×7 magnifier loupe that copies `#RRGGBB` to the clipboard.
+
+### Clock & Weather
+- Open either view anytime from the top-right `HH:MM · Temp°` dual-zone chip.
+- **Clock:** digital clock, stopwatch, countdown timer, Pomodoro presets and clickable calendar.
+- **Weather:** current weather, hourly / 4-hour / daily forecast for any city (built-in search + "Find my location"), feels-like temperature, humidity, wind and optional °F / mph.
 
 ### System
-- CPU, GPU and memory usage with a 60-second CPU graph.
-- GPU temperature, and CPU temperature with the [optional helper](#cpu-temperature-optional) (AMD Ryzen and Intel).
-- Live download and upload network speed with a 60-second graph, plus Nimbo's own RAM and CPU usage.
-
-### Everything else
-- Put the island on any monitor, or just drag it to another screen.
-- Hides in full-screen games (optional), but still shows critical alerts.
-- Short pop-ups for song changes, volume changes, Caps Lock / Num Lock, internet drops and returns, plus optional camera and microphone in-use lights.
-- Pin button keeps the island open.
-- Do not disturb (tray menu or Settings > General): silences pop-ups, song/volume/lock indicators and camera/microphone lights until you turn it off. Critical battery alerts still show. Resets when Nimbo restarts.
-- Optional blue light schedule (Brightness tab > Blue light filter > Auto button, or tray menu): switches the filter on between sunset and sunrise at the weather location you chose (falls back to 21:00-07:00 without one), at the night strength you set with the blue light sliders while Auto is on. The Auto button cycles Off / by location / time range; in time-range mode the start and end times appear next to it (use the left/right arrows to move each by 30 minutes).
-- "Request battery support (info file)" (tray menu) writes `data\nimbo-destek.txt` and opens its folder. It lists the batteries Nimbo reads, each connected HID device's VID/PID, name and usage pages, and your Bluetooth device names (no serial numbers or device ids; edit out any name you'd rather not share). Attach it to a [battery support request](https://github.com/kberkants/nimbo/issues/new?template=battery-support.yml) for a device Nimbo does not read yet.
-- Change background, text and accent colors and the transparency (Settings > Look).
-- Island size slider (75–150%, Settings > Look) on top of the automatic per-screen size.
-- Optional "Follow Windows theme" (Settings > General): light island when Windows apps use the light theme. Your own colors are kept and come back when it is off.
-- Optional thin light bar mode (Settings > General): replaces the folded strip with a minimal glowing edge bar that pulses with music.
-- Every tab can be hidden, every feature can be turned off; settings that belong to a tab live inside that tab.
-- 8 languages: English, Türkçe, 中文, हिन्दी, Español, العربية, Français, বাংলা. Follows the Windows language by default.
-- Starts with Windows if you want (Settings > General).
-- Tells you when a new version is out; it is only installed when you click it.
+- **Overview / Tasks** toggle: CPU, GPU, memory and network speed with 60-second graphs, GPU temperature, and CPU temperature with the [optional helper](#cpu-temperature-optional).
+- **Mini task manager:** open apps sorted by RAM; first `×` sends `WM_CLOSE`, second `×` within 3 seconds force-closes.
 
 ## Screenshots
 
@@ -167,9 +148,10 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - No account, no telemetry, no analytics.
 - Network requests, and nothing else:
   - [Open-Meteo](https://open-meteo.com) for weather and city search (only the chosen city's coordinates).
-  - api.bigdatacloud.net, only when you press "Find my location", to turn your coordinates into a city name.
-  - GitHub, to check for a new Nimbo release. This can be turned off in the System tab settings; an update is only installed when you click it, and its SHA-256 checksum is verified first.
-- Clipboard text history is kept in memory; only pinned items are written to disk. Copied images are saved as temporary files in `data\clipboard-images` (up to 5; turn this off in the clipboard settings).
+  - `api.bigdatacloud.net`, only when you press "Find my location", to turn your coordinates into a city name.
+  - [LRCLIB](https://lrclib.net), only when synchronized lyrics are enabled in Music settings, to fetch lyrics for the currently playing track.
+  - GitHub, to check for a new Nimbo release. This can be turned off in **Settings > General**; an update is only installed when you click it, and its SHA-256 checksum is verified first.
+- Clipboard text history is kept in memory; only pinned items are written to disk. Copied images are saved as temporary files in `data\clipboard-images` (up to 5; turn this off in Clipboard settings).
 - All app data is stored next to the program in `data\`.
 
 ## Build from source
@@ -190,6 +172,7 @@ The source code comments and the file names under `src/island/` are in Turkish; 
 
 - CPU temperature method based on [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor); modules from [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) (LGPL-2.1+)
 - Weather data: [Open-Meteo](https://open-meteo.com)
+- Synced lyrics: [LRCLIB](https://lrclib.net)
 
 ## License
 

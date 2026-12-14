@@ -129,7 +129,6 @@ const WM_INPUT: u32 = 0x00FF;
 #[cfg(feature = "deneme")]
 static DENEME: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 const WM_MOUSELEAVE: u32 = 0x02A3;
-const ZAMAN_ONE_AL: usize = 4;
 const ZAMAN_KILIT: usize = 7;
 #[cfg(feature = "deneme")]
 const WM_COPYDATA: u32 = 0x004A;
@@ -331,11 +330,7 @@ impl Uygulama {
 
     fn simgeleri_guncelle(&mut self) {
         let cihazlar = battery::kilit(&battery::CIHAZLAR).clone();
-        if self.tepsi.guncelle(&self.ayar, &cihazlar) {
-            unsafe {
-                SetTimer(Some(self.ada.hwnd), ZAMAN_ONE_AL, 3000, None);
-            }
-        }
+        self.tepsi.guncelle(&self.ayar, &cihazlar);
     }
 
     fn menu_secildi(&mut self, id: &str) {
@@ -455,6 +450,13 @@ impl Uygulama {
             "mik_isigi" => a.mik_isigi = !a.mik_isigi,
             "pano_resim" => a.pano_resim = !a.pano_resim,
             "buyutulmus_ince" => a.buyutulmus_ince = !a.buyutulmus_ince,
+            s if s.starts_with("cark:") => {
+                if let Ok(idx) = s[5..].parse::<usize>() {
+                    if idx < 4 {
+                        a.cark_eylemler[idx] = island::cark::sonraki_eylem(&a.cark_eylemler[idx]).to_string();
+                    }
+                }
+            }
             "sarki_sozleri" => {
                 a.sarki_sozleri = !a.sarki_sozleri;
                 if !a.sarki_sozleri {
@@ -675,6 +677,14 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             }
             u.gorunus_kaydet();
         }),
+        0x0204 /* WM_RBUTTONDOWN */ | 0x0207 /* WM_MBUTTONDOWN */ => ile(|u| u.ada.cark_bas(x, y, &u.ayar)),
+        0x0205 /* WM_RBUTTONUP */ | 0x0208 /* WM_MBUTTONUP */ => ile(|u| {
+            u.ada.cark_birak(x, y, &u.ayar);
+            if let Some(i) = u.ada.istek.take() {
+                u.menu_secildi(&i);
+                u.ada.ciz();
+            }
+        }),
         WM_MOUSEWHEEL => ile(|u| u.ada.tekerlek(((wp.0 >> 16) & 0xffff) as u16 as i16)),
         WM_CLIPBOARDUPDATE => ile(|u| u.ada.pano_degisti()),
         0x0102 /* WM_CHAR */ => ile(|u| {
@@ -739,6 +749,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_GIZLILIK => ile(|u| {
             u.ada.gizlilik_degisti(&u.ayar);
         }),
+        island::refleks::WM_CIP => ile(|u| u.ada.cip_al(&u.ayar)),
         WM_INPUT => {
             if KILIT_IZLE.with(|c| c.get().0) && klavye_girdisi(lp) {
                 // tus islendikten sonra gercek durumu oku (bizim saymamiz kayabilir)
@@ -774,12 +785,6 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
             island::ZAMAN_OSD => u.ada.osd_bitti(&u.ayar),
             island::ZAMAN_GECIS => u.ada.gecis_yokla(&u.ayar),
             island::ZAMAN_IPUCU => u.ada.ipucu_zamani(),
-            ZAMAN_ONE_AL => {
-                unsafe {
-                    let _ = KillTimer(Some(hwnd), ZAMAN_ONE_AL);
-                }
-                tray::simgeleri_one_al();
-            }
             _ => {}
         }),
         WM_PIL => ile(|u| {

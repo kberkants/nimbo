@@ -174,11 +174,70 @@ pub fn ok_ucu(bas: (f32, f32), son: (f32, f32), kalinlik: f32) -> ((f32, f32), (
     (p1, p2)
 }
 
+static ADA_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static SON_YAKALAMA: std::sync::Mutex<Option<(u32, u32, Vec<u8>)>> = std::sync::Mutex::new(None);
+
+fn bgra_panoya_kopyala(w: u32, h: u32, px: &[u8]) -> bool {
+    unsafe {
+        let hdr_sz = size_of::<BITMAPINFOHEADER>();
+        let satir = w as usize * 4;
+        let toplam = hdr_sz + satir * h as usize;
+        let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, toplam) else { return false };
+        let ptr = GlobalLock(hmem) as *mut u8;
+        if ptr.is_null() {
+            return false;
+        }
+        let hdr = BITMAPINFOHEADER {
+            biSize: hdr_sz as u32,
+            biWidth: w as i32,
+            biHeight: h as i32,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            biSizeImage: (satir * h as usize) as u32,
+            ..Default::default()
+        };
+        std::ptr::copy_nonoverlapping(&hdr as *const _ as *const u8, ptr, hdr_sz);
+        let dst = std::slice::from_raw_parts_mut(ptr.add(hdr_sz), satir * h as usize);
+        for y in 0..h as usize {
+            let src_y = h as usize - 1 - y;
+            dst[y * satir..(y + 1) * satir].copy_from_slice(&px[src_y * satir..(src_y + 1) * satir]);
+        }
+        let _ = GlobalUnlock(hmem);
+        let mut ok = false;
+        if OpenClipboard(None).is_ok() {
+            let _ = EmptyClipboard();
+            ok = SetClipboardData(8 /* CF_DIB */, Some(windows::Win32::Foundation::HANDLE(hmem.0))).is_ok();
+            let _ = CloseClipboard();
+        }
+        ok
+    }
+}
+
+/// Son yakalanan ekran goruntusu icin duzenleyici penceresini acar (15 sn cip uzerinden cagirilir).
+pub fn duzenleyiciyi_ac_son() {
+    let Some((w, h, bgra)) = SON_YAKALAMA.lock().ok().and_then(|g| g.clone()) else { return };
+    if ACIK.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("ekran-duzenle".into()).stack_size(1024 * 1024).spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        duzenleyici_ac(w, h, bgra);
+        ACIK.store(false, Ordering::Relaxed);
+    });
+    if spawned.is_err() {
+        ACIK.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Adayi gecici gizleyip tum ekrani yakalar, sonra alan secimi ve duzenleyiciyi acar.
 pub fn baslat(ada_hwnd: isize) {
     if ACIK.swap(true, Ordering::Relaxed) {
         return;
     }
+    ADA_HWND.store(ada_hwnd, Ordering::Relaxed);
     let spawned = std::thread::Builder::new().name("ekran-goruntusu".into()).stack_size(1024 * 1024).spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -195,7 +254,18 @@ pub fn baslat(ada_hwnd: isize) {
         if let Some(y) = yak {
             if let Some((kw, kh, kbgra)) = secim_penceresi(&y) {
                 drop(y);
-                duzenleyici_ac(kw, kh, kbgra);
+                let _ = bgra_panoya_kopyala(kw, kh, &kbgra);
+                if let Ok(mut g) = SON_YAKALAMA.lock() {
+                    *g = Some((kw, kh, kbgra.clone()));
+                }
+                if let Ok(wic) = crate::convert::picture::factory() {
+                    if let Ok(png) = crate::convert::picture::encode(&wic, kw, kh, &kbgra, crate::convert::picture::Format::Png) {
+                        let yol = crate::island::refleks::gecici_png_yolu("nimbo-chip");
+                        if std::fs::write(&yol, png).is_ok() {
+                            crate::island::refleks::cip_gonder_duzen(ada_hwnd, yol, true, true);
+                        }
+                    }
+                }
             }
         }
         ACIK.store(false, Ordering::Relaxed);
@@ -609,38 +679,15 @@ impl DuzenDurum {
     fn panoya_kopyala(&mut self) {
         self.ekle_veya_bitir_metin();
         let Some(px) = self.birlestir() else { return };
-        unsafe {
-            let hdr_sz = size_of::<BITMAPINFOHEADER>();
-            let satir = self.w as usize * 4;
-            let toplam = hdr_sz + satir * self.h as usize;
-            let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, toplam) else { return };
-            let ptr = GlobalLock(hmem) as *mut u8;
-            if ptr.is_null() {
-                return;
-            }
-            let hdr = BITMAPINFOHEADER {
-                biSize: hdr_sz as u32,
-                biWidth: self.w as i32,
-                biHeight: self.h as i32,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                biSizeImage: (satir * self.h as usize) as u32,
-                ..Default::default()
-            };
-            std::ptr::copy_nonoverlapping(&hdr as *const _ as *const u8, ptr, hdr_sz);
-            let dst = std::slice::from_raw_parts_mut(ptr.add(hdr_sz), satir * self.h as usize);
-            for y in 0..self.h as usize {
-                let src_y = self.h as usize - 1 - y;
-                dst[y * satir..(y + 1) * satir].copy_from_slice(&px[src_y * satir..(src_y + 1) * satir]);
-            }
-            let _ = GlobalUnlock(hmem);
-            if OpenClipboard(None).is_ok() {
-                let _ = EmptyClipboard();
-                if SetClipboardData(8 /* CF_DIB */, Some(windows::Win32::Foundation::HANDLE(hmem.0))).is_ok() {
-                    self.durum = Some((format!("{} ✓", m("Kopyalandı")), Instant::now()));
+        if bgra_panoya_kopyala(self.w, self.h, &px) {
+            self.durum = Some((format!("{} ✓", m("Kopyalandı")), Instant::now()));
+            if let Ok(wic) = crate::convert::picture::factory() {
+                if let Ok(png) = crate::convert::picture::encode(&wic, self.w, self.h, &px, crate::convert::picture::Format::Png) {
+                    let yol = crate::island::refleks::gecici_png_yolu("nimbo-chip");
+                    if std::fs::write(&yol, png).is_ok() {
+                        crate::island::refleks::cip_gonder(ADA_HWND.load(Ordering::Relaxed), yol, true);
+                    }
                 }
-                let _ = CloseClipboard();
             }
         }
     }
@@ -657,6 +704,7 @@ impl DuzenDurum {
         let yol = crate::convert::free_name(&klasor, &ad, "png", |p| p.exists());
         if std::fs::write(&yol, png).is_ok() {
             self.durum = Some((format!("{} ✓", m("Kaydedildi")), Instant::now()));
+            crate::island::refleks::cip_gonder(ADA_HWND.load(Ordering::Relaxed), yol, false);
         }
     }
 }
