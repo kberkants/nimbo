@@ -960,6 +960,7 @@ fn main() {
             ayar.baslangicta = s.baslangic;
             ayar.uygulama_listesi = s.baslat;
             ayar.kaydet();
+            uninstall::masaustu_kisayolu(ayar.masaustu_kisayol);
         }
         // Baslangic kaydi elle silinmis ya da exe tasinmis olabilir: ayara uydur
         if ayar.baslangicta != settings::baslangicta_mi() {
@@ -967,8 +968,6 @@ fn main() {
         }
         // Windows uygulama listesi kaydi (yol ve surum guncel kalsin)
         uninstall::liste_kaydi(ayar.uygulama_listesi);
-        // Masaustu kisayolu ayara uysun
-        uninstall::masaustu_kisayolu(ayar.masaustu_kisayol);
 
         let ornek = GetModuleHandleW(None).unwrap_or_default();
         let sinif = WNDCLASSW {
