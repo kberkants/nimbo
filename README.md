@@ -1,4 +1,4 @@
-<p align="center"><img src="icons/nimbo-256.png" width="128" alt="Nimbo"></p>
+﻿<p align="center"><img src="icons/nimbo-256.png" width="128" alt="Nimbo"></p>
 
 <h1 align="center">Nimbo</h1>
 
@@ -14,7 +14,7 @@ Music with synced lyrics, per-app volume, monitor brightness, wireless device ba
 
 <p align="center"><a href="#install"><b>Install</b></a> · <a href="#features">Features</a> · <a href="#screenshots">Screenshots</a> · <a href="#privacy">Privacy</a> · <a href="#build-from-source">Build</a></p>
 
-<p align="center"><b>~50 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.9 MB</b> main exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
+<p align="center"><b>~30 MB RAM</b> &nbsp;·&nbsp; <b>&lt;0.1% CPU</b> &nbsp;·&nbsp; <b>1.9 MB</b> main exe &nbsp;·&nbsp; native Win32 + Direct2D, no Electron, no WebView</p>
 
 <p align="center"><img src="docs/nimbo-demo.gif" width="720" alt="Nimbo: music, sound, brightness, batteries, clipboard, file shelf, quick tools, clock, weather and system tabs"></p>
 
@@ -24,7 +24,7 @@ Music with synced lyrics, per-app volume, monitor brightness, wireless device ba
 
 Nimbo lives as a tiny strip at the top center of your screen. Hover it and it smoothly opens into a panel with 8 action tabs plus a compact `HH:MM · Temp°` Clock &amp; Weather chip in the top-right corner, remembering your last opened tab. Hold right-click or middle-click on the island and flick to trigger a customizable 4-way Quick Wheel. While music plays the strip turns into a mini player, and short alerts (low battery, timer done, song changed) pop out of it.
 
-<sub>Memory: about 50 MB RAM with the island open, music playing and synced lyrics loaded. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Main exe: 1.9 MB. Measured on Windows 11.</sub>
+<sub>Memory: about 25–40 MB RAM (Task Manager / private memory) with the island open, music playing and synced lyrics loaded. CPU: under 0.1% with the mini player and waveform running, close to 0% when idle. Main exe: 1.9 MB. Measured on Windows 11.</sub>
 
 ## Install
 
