@@ -129,13 +129,11 @@ impl Ada {
             let ust = self.ustunde(&hr);
             if k.sabit {
                 self.kutu(rt, f, hr, 10.0, self.vurgu(), if ust { 1.0 } else { 0.95 } * a);
-                if k.caliyor {
-                    f.SetColor(&renk(0x000000, a));
-                    rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x: hr.left + 10.0, y: hr.top + 10.0 }, radiusX: 2.5, radiusY: 2.5 }, f);
-                }
-                self.yazi(rt, f, &k.ad, &self.b.kucuk, dikdortgen(hr.left + 17.0, hr.top, tg + 6.0, 20.0), 0x000000, a);
-                let ir = dikdortgen(hr.right - ig - 6.0, hr.top, ig, 20.0);
-                self.simge(rt, f, '\u{E840}', &self.b.simge_kucuk, ir, 0x000000, a);
+                let pir = dikdortgen(hr.left + 4.0, hr.top, 14.0, 20.0);
+                self.simge(rt, f, '\u{E840}', &self.b.simge_kucuk, pir, 0x000000, a);
+                self.yazi(rt, f, &k.ad, &self.b.kucuk, dikdortgen(hr.left + 19.0, hr.top, tg + 4.0, 20.0), 0x000000, a);
+                let xr = dikdortgen(hr.right - ig - 4.0, hr.top, ig, 20.0);
+                self.simge(rt, f, '\u{E711}', &self.b.simge_kucuk, xr, 0x000000, a);
             } else {
                 self.kutu(rt, f, hr, 10.0, ZEMIN, 0.82 * a);
                 self.kutu(rt, f, hr, 10.0, BEYAZ, if ust { 0.18 } else { 0.08 } * a);
