@@ -698,6 +698,10 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_CLIPBOARDUPDATE => ile(|u| u.ada.pano_degisti()),
         0x0102 /* WM_CHAR */ => ile(|u| {
             u.ada.tus(wp.0 as u32, &u.ayar);
+            if let Some(i) = u.ada.istek.take() {
+                u.menu_secildi(&i);
+                u.ada.ciz();
+            }
             u.konum_kaydet();
         }),
         0x0008 /* WM_KILLFOCUS */ => ile(|u| {
