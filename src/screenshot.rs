@@ -6,12 +6,14 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
+    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
+    D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_BITMAP_PROPERTIES,
-    D2D1_CAP_STYLE_ROUND, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
-    D2D1_FEATURE_LEVEL_DEFAULT, D2D1_LINE_JOIN_ROUND, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_CAP_STYLE_ROUND, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2,
+    D2D1_LINE_JOIN_ROUND, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
     D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
     D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Bitmap,
     ID2D1DCRenderTarget, ID2D1Factory, ID2D1SolidColorBrush, ID2D1StrokeStyle,
@@ -32,7 +34,7 @@ use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenC
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GetClientRect, GetMessageW, GetSystemMetrics, IDC_ARROW, IDC_CROSS, LoadCursorW, MSG, PostQuitMessage,
@@ -51,27 +53,32 @@ use crate::settings::gunluk;
 static ACIK: AtomicBool = AtomicBool::new(false);
 
 const RENKLER: [u32; 6] = [0xFF453A, 0xFFD60A, 0x30D158, 0x0A84FF, 0xFFFFFF, 0x1C1C1E];
+const EK_RENKLER: [u32; 6] = [0xFF9F0A, 0xFF375F, 0xBF5AF2, 0x64D2FF, 0x8E8E93, 0xAC8E68];
 const KALINLIKLAR: [f32; 3] = [2.0, 4.0, 8.0];
-const ARAC_H: f32 = 46.0;
-const DUZEN_MIN_W: i32 = 880;
-const DUZEN_MIN_H: i32 = 380;
+const ARAC_H: f32 = 82.0;
+const DUZEN_MIN_W: i32 = 820;
+const DUZEN_MIN_H: i32 = 420;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Arac {
     Kalem,
     Fosfor,
+    Cizgi,
     Ok,
     Kutu,
+    Elips,
     Metin,
 }
 
 #[derive(Clone)]
 enum Cizim {
-    Kalem { noktalar: Vec<(f32, f32)>, renk: u32, kalinlik: f32 },
-    Fosfor { noktalar: Vec<(f32, f32)>, renk: u32, kalinlik: f32 },
-    Ok { bas: (f32, f32), son: (f32, f32), renk: u32, kalinlik: f32 },
-    Kutu { bas: (f32, f32), son: (f32, f32), renk: u32, kalinlik: f32 },
-    Metin { yer: (f32, f32), yazi: String, renk: u32, boyut: f32 },
+    Kalem { noktalar: Vec<(f32, f32)>, renk: u32, kalinlik: f32, saydam: f32 },
+    Fosfor { noktalar: Vec<(f32, f32)>, renk: u32, kalinlik: f32, saydam: f32 },
+    Cizgi { bas: (f32, f32), son: (f32, f32), renk: u32, kalinlik: f32, saydam: f32 },
+    Ok { bas: (f32, f32), son: (f32, f32), renk: u32, kalinlik: f32, saydam: f32 },
+    Kutu { bas: (f32, f32), son: (f32, f32), renk: u32, kalinlik: f32, saydam: f32 },
+    Elips { bas: (f32, f32), son: (f32, f32), renk: u32, kalinlik: f32, saydam: f32 },
+    Metin { yer: (f32, f32), yazi: String, renk: u32, boyut: f32, saydam: f32 },
 }
 
 struct Yakalanan {
@@ -172,6 +179,23 @@ pub fn ok_ucu(bas: (f32, f32), son: (f32, f32), kalinlik: f32) -> ((f32, f32), (
     let p1 = (son.0 - boy * (aci - kanat).cos(), son.1 - boy * (aci - kanat).sin());
     let p2 = (son.0 - boy * (aci + kanat).cos(), son.1 - boy * (aci + kanat).sin());
     (p1, p2)
+}
+
+/// Shift basiliyken cizgi/ok icin 45° adimlarina, kutu/daire icin kare/daire oranina hizalar.
+pub fn eksen_hizala(bas: (f32, f32), son: (f32, f32), cizgi_mi: bool) -> (f32, f32) {
+    let (dx, dy) = (son.0 - bas.0, son.1 - bas.1);
+    if cizgi_mi {
+        let len = dx.hypot(dy);
+        if len < 0.5 {
+            return son;
+        }
+        let step = std::f32::consts::FRAC_PI_4;
+        let a = (dy.atan2(dx) / step).round() * step;
+        (bas.0 + len * a.cos(), bas.1 + len * a.sin())
+    } else {
+        let m = dx.abs().max(dy.abs());
+        (bas.0 + m * dx.signum(), bas.1 + m * dy.signum())
+    }
 }
 
 static ADA_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -507,11 +531,22 @@ unsafe extern "system" fn secim_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
 enum Buton {
     AracSec(Arac),
     RenkSec(u32),
+    PaletAc,
+    PaletSv,
+    PaletTon,
     KalinlikSec(f32),
+    Saydamlik,
     GeriAl,
     Temizle,
     Kopyala,
     Kaydet,
+}
+
+#[derive(Clone, Copy)]
+enum Surukle {
+    Saydam(D2D_RECT_F),
+    Sv(D2D_RECT_F),
+    Ton(D2D_RECT_F),
 }
 
 struct DuzenDurum {
@@ -527,6 +562,11 @@ struct DuzenDurum {
     kalem_stil: Option<ID2D1StrokeStyle>,
     arac: Arac,
     renk: u32,
+    saydam: f32,
+    ton: f32,
+    palet_acik: bool,
+    palet_kutu: Option<D2D_RECT_F>,
+    surukle: Option<Surukle>,
     kalinlik: f32,
     cizimler: Vec<Cizim>,
     aktif: Option<Cizim>,
@@ -541,7 +581,43 @@ impl DuzenDurum {
     fn ekle_veya_bitir_metin(&mut self) {
         if let Some((yer, yazi)) = self.metin_giris.take() {
             if !yazi.trim().is_empty() {
-                self.cizimler.push(Cizim::Metin { yer, yazi, renk: self.renk, boyut: (self.kalinlik * 4.5 + 10.0).clamp(16.0, 42.0) });
+                self.cizimler.push(Cizim::Metin {
+                    yer,
+                    yazi,
+                    renk: self.renk,
+                    boyut: (self.kalinlik * 4.5 + 10.0).clamp(16.0, 42.0),
+                    saydam: self.saydam,
+                });
+            }
+        }
+    }
+
+    fn renk_sec(&mut self, c: u32) {
+        self.renk = c;
+        let (t, s, _) = crate::island::renk::rgb_hsv(c);
+        if s > 0.02 {
+            self.ton = t;
+        }
+    }
+
+    fn surukle_uygula(&mut self, s: Surukle, x: f32, y: f32) {
+        match s {
+            Surukle::Saydam(r) => {
+                let oran = ((x - r.left) / (r.right - r.left).max(1.0)).clamp(0.0, 1.0);
+                self.saydam = (0.10 + oran * 0.90).clamp(0.10, 1.0);
+            }
+            Surukle::Sv(r) => {
+                let sat = ((x - r.left) / (r.right - r.left).max(1.0)).clamp(0.0, 1.0);
+                let val = 1.0 - ((y - r.top) / (r.bottom - r.top).max(1.0)).clamp(0.0, 1.0);
+                self.renk = crate::island::renk::hsv_rgb(self.ton, sat, val);
+            }
+            Surukle::Ton(r) => {
+                let oran = ((y - r.top) / (r.bottom - r.top).max(1.0)).clamp(0.0, 1.0);
+                self.ton = oran * 360.0;
+                let (_, sat, val) = crate::island::renk::rgb_hsv(self.renk);
+                let sat = if sat < 0.05 { 0.85 } else { sat };
+                let val = if val < 0.05 { 0.90 } else { val };
+                self.renk = crate::island::renk::hsv_rgb(self.ton, sat, val);
             }
         }
     }
@@ -556,34 +632,46 @@ impl DuzenDurum {
         unsafe {
             let p = |pt: (f32, f32)| Vector2 { x: ox + pt.0 * olcek, y: oy + pt.1 * olcek };
             match c {
-                Cizim::Kalem { noktalar, renk, kalinlik } | Cizim::Fosfor { noktalar, renk, kalinlik } => {
+                Cizim::Kalem { noktalar, renk, kalinlik, saydam } | Cizim::Fosfor { noktalar, renk, kalinlik, saydam } => {
                     let fosfor = matches!(c, Cizim::Fosfor { .. });
                     let k = if fosfor { kalinlik * 3.5 } else { *kalinlik } * olcek;
-                    f.SetColor(&renk_f(*renk, if fosfor { 0.35 } else { 1.0 }));
+                    f.SetColor(&renk_f(*renk, if fosfor { 0.35 * *saydam } else { *saydam }));
                     if noktalar.len() == 1 {
                         let pt = p(noktalar[0]);
-                        rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE { point: pt, radiusX: k / 2.0, radiusY: k / 2.0 }, f);
+                        rt.FillEllipse(&D2D1_ELLIPSE { point: pt, radiusX: k / 2.0, radiusY: k / 2.0 }, f);
                     } else {
                         for w in noktalar.windows(2) {
                             rt.DrawLine(p(w[0]), p(w[1]), f, k, self.kalem_stil.as_ref());
                         }
                     }
                 }
-                Cizim::Ok { bas, son, renk, kalinlik } => {
+                Cizim::Cizgi { bas, son, renk, kalinlik, saydam } => {
+                    f.SetColor(&renk_f(*renk, *saydam));
+                    rt.DrawLine(p(*bas), p(*son), f, kalinlik * olcek, self.kalem_stil.as_ref());
+                }
+                Cizim::Ok { bas, son, renk, kalinlik, saydam } => {
                     let k = kalinlik * olcek;
-                    f.SetColor(&renk_f(*renk, 1.0));
+                    f.SetColor(&renk_f(*renk, *saydam));
                     rt.DrawLine(p(*bas), p(*son), f, k, self.kalem_stil.as_ref());
                     let (u1, u2) = ok_ucu(*bas, *son, *kalinlik);
                     rt.DrawLine(p(*son), p(u1), f, k, self.kalem_stil.as_ref());
                     rt.DrawLine(p(*son), p(u2), f, k, self.kalem_stil.as_ref());
                 }
-                Cizim::Kutu { bas, son, renk, kalinlik } => {
+                Cizim::Kutu { bas, son, renk, kalinlik, saydam } => {
                     let (a, b) = (p(*bas), p(*son));
                     let r = D2D_RECT_F { left: a.x.min(b.x), top: a.y.min(b.y), right: a.x.max(b.x), bottom: a.y.max(b.y) };
-                    f.SetColor(&renk_f(*renk, 1.0));
+                    f.SetColor(&renk_f(*renk, *saydam));
                     rt.DrawRectangle(&r, f, kalinlik * olcek, None::<&ID2D1StrokeStyle>);
                 }
-                Cizim::Metin { yer, yazi, renk, boyut } => {
+                Cizim::Elips { bas, son, renk, kalinlik, saydam } => {
+                    let (a, b) = (p(*bas), p(*son));
+                    let rx = ((b.x - a.x).abs() / 2.0).max(0.5);
+                    let ry = ((b.y - a.y).abs() / 2.0).max(0.5);
+                    let merkez = Vector2 { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 };
+                    f.SetColor(&renk_f(*renk, *saydam));
+                    rt.DrawEllipse(&D2D1_ELLIPSE { point: merkez, radiusX: rx, radiusY: ry }, f, kalinlik * olcek, None::<&ID2D1StrokeStyle>);
+                }
+                Cizim::Metin { yer, yazi, renk, boyut, saydam } => {
                     if let Ok(fmt) = self.dw.CreateTextFormat(
                         w!("Segoe UI"),
                         None,
@@ -598,9 +686,9 @@ impl DuzenDurum {
                         let pt = p(*yer);
                         let r = D2D_RECT_F { left: pt.x, top: pt.y, right: pt.x + 2000.0, bottom: pt.y + 400.0 };
                         let u16s: Vec<u16> = yazi.encode_utf16().collect();
-                        f.SetColor(&renk_f(0x000000, 0.45));
+                        f.SetColor(&renk_f(0x000000, 0.45 * *saydam));
                         rt.DrawText(&u16s, &fmt, &D2D_RECT_F { left: r.left + 1.0, top: r.top + 1.0, ..r }, f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                        f.SetColor(&renk_f(*renk, 1.0));
+                        f.SetColor(&renk_f(*renk, *saydam));
                         rt.DrawText(&u16s, &fmt, &r, f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                     }
                 }
@@ -717,6 +805,18 @@ fn kayit_klasoru() -> PathBuf {
     crate::settings::veri_klasoru().join("screenshots")
 }
 
+fn gecis_doldur(rt: &ID2D1DCRenderTarget, r: D2D_RECT_F, yc: f32, bas: Vector2, son: Vector2, duraklar: &[(f32, D2D1_COLOR_F)]) {
+    unsafe {
+        let stops: Vec<D2D1_GRADIENT_STOP> = duraklar.iter().map(|&(position, color)| D2D1_GRADIENT_STOP { position, color }).collect();
+        if let Ok(col) = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: bas, endPoint: son };
+            if let Ok(brush) = rt.CreateLinearGradientBrush(&props, None, &col) {
+                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: yc, radiusY: yc }, &brush);
+            }
+        }
+    }
+}
+
 fn duzenleyici_ac(w: u32, h: u32, bgra: Vec<u8>) {
     unsafe {
         let d2d: ID2D1Factory = match D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) {
@@ -767,6 +867,11 @@ fn duzenleyici_ac(w: u32, h: u32, bgra: Vec<u8>) {
             kalem_stil,
             arac: Arac::Kalem,
             renk: RENKLER[0],
+            saydam: 1.0,
+            ton: crate::island::renk::rgb_hsv(RENKLER[0]).0,
+            palet_acik: false,
+            palet_kutu: None,
+            surukle: None,
             kalinlik: KALINLIKLAR[1],
             cizimler: Vec::new(),
             aktif: None,
@@ -844,14 +949,33 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             WM_LBUTTONDOWN => {
                 let x = (lp.0 & 0xffff) as i16 as f32;
                 let y = ((lp.0 >> 16) & 0xffff) as i16 as f32;
-                if let Some(&(_, b)) = d.bolgeler.iter().find(|(r, _)| icinde(r, x, y)) {
+                if let Some(&(r, b)) = d.bolgeler.iter().rev().find(|(r, _)| icinde(r, x, y)) {
                     match b {
                         Buton::AracSec(a) => {
                             d.ekle_veya_bitir_metin();
                             d.arac = a;
                         }
-                        Buton::RenkSec(c) => d.renk = c,
+                        Buton::RenkSec(c) => d.renk_sec(c),
+                        Buton::PaletAc => d.palet_acik = !d.palet_acik,
+                        Buton::PaletSv => {
+                            let s = Surukle::Sv(r);
+                            d.surukle = Some(s);
+                            d.surukle_uygula(s, x, y);
+                            SetCapture(hwnd);
+                        }
+                        Buton::PaletTon => {
+                            let s = Surukle::Ton(r);
+                            d.surukle = Some(s);
+                            d.surukle_uygula(s, x, y);
+                            SetCapture(hwnd);
+                        }
                         Buton::KalinlikSec(k) => d.kalinlik = k,
+                        Buton::Saydamlik => {
+                            let s = Surukle::Saydam(r);
+                            d.surukle = Some(s);
+                            d.surukle_uygula(s, x, y);
+                            SetCapture(hwnd);
+                        }
                         Buton::GeriAl => {
                             if d.metin_giris.is_some() {
                                 d.metin_giris = None;
@@ -869,6 +993,13 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     let _ = InvalidateRect(Some(hwnd), None, false);
                     return LRESULT(0);
                 }
+                if d.palet_acik {
+                    if !d.palet_kutu.is_some_and(|pr| icinde(&pr, x, y)) {
+                        d.palet_acik = false;
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
+                    return LRESULT(0);
+                }
                 if icinde(&d.tuval, x, y) {
                     let pt = d.pencere_to_resim(x, y);
                     if d.arac == Arac::Metin {
@@ -877,10 +1008,12 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     } else {
                         d.ekle_veya_bitir_metin();
                         d.aktif = Some(match d.arac {
-                            Arac::Kalem => Cizim::Kalem { noktalar: vec![pt], renk: d.renk, kalinlik: d.kalinlik },
-                            Arac::Fosfor => Cizim::Fosfor { noktalar: vec![pt], renk: d.renk, kalinlik: d.kalinlik },
-                            Arac::Ok => Cizim::Ok { bas: pt, son: pt, renk: d.renk, kalinlik: d.kalinlik },
-                            Arac::Kutu => Cizim::Kutu { bas: pt, son: pt, renk: d.renk, kalinlik: d.kalinlik },
+                            Arac::Kalem => Cizim::Kalem { noktalar: vec![pt], renk: d.renk, kalinlik: d.kalinlik, saydam: d.saydam },
+                            Arac::Fosfor => Cizim::Fosfor { noktalar: vec![pt], renk: d.renk, kalinlik: d.kalinlik, saydam: d.saydam },
+                            Arac::Cizgi => Cizim::Cizgi { bas: pt, son: pt, renk: d.renk, kalinlik: d.kalinlik, saydam: d.saydam },
+                            Arac::Ok => Cizim::Ok { bas: pt, son: pt, renk: d.renk, kalinlik: d.kalinlik, saydam: d.saydam },
+                            Arac::Kutu => Cizim::Kutu { bas: pt, son: pt, renk: d.renk, kalinlik: d.kalinlik, saydam: d.saydam },
+                            Arac::Elips => Cizim::Elips { bas: pt, son: pt, renk: d.renk, kalinlik: d.kalinlik, saydam: d.saydam },
                             Arac::Metin => unreachable!(),
                         });
                         SetCapture(hwnd);
@@ -893,8 +1026,12 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 let x = (lp.0 & 0xffff) as i16 as f32;
                 let y = ((lp.0 >> 16) & 0xffff) as i16 as f32;
                 d.fare = (x, y);
-                if d.aktif.is_some() {
+                if let Some(s) = d.surukle {
+                    d.surukle_uygula(s, x, y);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                } else if d.aktif.is_some() {
                     let pt = d.pencere_to_resim(x, y);
+                    let shift = (GetKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
                     if let Some(c) = &mut d.aktif {
                         match c {
                             Cizim::Kalem { noktalar, .. } | Cizim::Fosfor { noktalar, .. } => {
@@ -902,18 +1039,26 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                                     noktalar.push(pt);
                                 }
                             }
-                            Cizim::Ok { son, .. } | Cizim::Kutu { son, .. } => *son = pt,
+                            Cizim::Cizgi { bas, son, .. } | Cizim::Ok { bas, son, .. } => {
+                                *son = if shift { eksen_hizala(*bas, pt, true) } else { pt };
+                            }
+                            Cizim::Kutu { bas, son, .. } | Cizim::Elips { bas, son, .. } => {
+                                *son = if shift { eksen_hizala(*bas, pt, false) } else { pt };
+                            }
                             Cizim::Metin { .. } => {}
                         }
                     }
                     let _ = InvalidateRect(Some(hwnd), None, false);
-                } else if y <= ARAC_H {
+                } else if y <= ARAC_H || d.palet_kutu.is_some_and(|pr| icinde(&pr, x, y)) {
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
-                if let Some(c) = d.aktif.take() {
+                if d.surukle.take().is_some() {
+                    let _ = ReleaseCapture();
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                } else if let Some(c) = d.aktif.take() {
                     let _ = ReleaseCapture();
                     d.cizimler.push(c);
                     let _ = InvalidateRect(Some(hwnd), None, false);
@@ -953,8 +1098,9 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 } else if ctrl && wp.0 == 'S' as usize {
                     d.dosyaya_kaydet();
                     let _ = InvalidateRect(Some(hwnd), None, false);
-                } else if wp.0 == 0x1B && d.metin_giris.is_some() {
+                } else if wp.0 == 0x1B && (d.metin_giris.is_some() || d.palet_acik) {
                     d.metin_giris = None;
+                    d.palet_acik = false;
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
                 LRESULT(0)
@@ -990,20 +1136,27 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     if rt.BindDC(hdc, &rc).is_ok() {
                         rt.BeginDraw();
                         rt.Clear(Some(&renk_f(0x141418, 1.0)));
-                        // ust arac cubugu
+                        // ust arac cubugu (2 satir: araclar + renk/kalinlik/saydamlik)
                         f.SetColor(&renk_f(0x1e1e24, 1.0));
                         rt.FillRectangle(&rect_f(0.0, 0.0, cw, ARAC_H), f);
+                        f.SetColor(&renk_f(0xffffff, 0.06));
+                        rt.FillRectangle(&rect_f(10.0, 40.0, (cw - 20.0).max(1.0), 1.0), f);
                         d.bolgeler.clear();
+                        d.palet_kutu = None;
+
+                        // 1. satir: sol tarafta araclar, sag tarafta eylemler
                         let mut bx = 10.0;
                         for (arac, ad) in [
                             (Arac::Kalem, m("Kalem")),
                             (Arac::Fosfor, m("Fosforlu")),
+                            (Arac::Cizgi, m("Çizgi")),
                             (Arac::Ok, m("Ok")),
                             (Arac::Kutu, m("Kutu")),
+                            (Arac::Elips, m("Daire")),
                             (Arac::Metin, m("Metin")),
                         ] {
                             let bw = (ad.chars().count() as f32 * 7.2 + 16.0).clamp(44.0, 96.0);
-                            let r = rect_f(bx, 8.0, bw, 30.0);
+                            let r = rect_f(bx, 6.0, bw, 30.0);
                             let sec = d.arac == arac;
                             let ust = icinde(&r, d.fare.0, d.fare.1);
                             f.SetColor(&renk_f(if sec { 0x8a8ff0 } else { 0xffffff }, if sec { 0.35 } else if ust { 0.14 } else { 0.07 }));
@@ -1013,28 +1166,6 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                             rt.DrawText(&u16s, &d.yazi_fmt, &r, f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                             d.bolgeler.push((r, Buton::AracSec(arac)));
                             bx += bw + 5.0;
-                        }
-                        bx += 6.0;
-                        for &c in &RENKLER {
-                            let r = rect_f(bx, 13.0, 20.0, 20.0);
-                            let sec = d.renk == c;
-                            f.SetColor(&renk_f(c, 1.0));
-                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: 10.0, radiusY: 10.0 }, f);
-                            f.SetColor(&renk_f(0xffffff, if sec { 1.0 } else { 0.25 }));
-                            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: 10.0, radiusY: 10.0 }, f, if sec { 2.0 } else { 1.0 }, None::<&ID2D1StrokeStyle>);
-                            d.bolgeler.push((rect_f(bx - 2.0, 8.0, 24.0, 30.0), Buton::RenkSec(c)));
-                            bx += 24.0;
-                        }
-                        bx += 6.0;
-                        for (k, nokta) in [(KALINLIKLAR[0], 3.0f32), (KALINLIKLAR[1], 5.0), (KALINLIKLAR[2], 8.0)] {
-                            let r = rect_f(bx, 11.0, 24.0, 24.0);
-                            let sec = (d.kalinlik - k).abs() < 0.1;
-                            f.SetColor(&renk_f(0xffffff, if sec { 0.22 } else { 0.06 }));
-                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: 6.0, radiusY: 6.0 }, f);
-                            f.SetColor(&renk_f(0xffffff, if sec { 1.0 } else { 0.6 }));
-                            rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE { point: Vector2 { x: bx + 12.0, y: 23.0 }, radiusX: nokta / 2.0, radiusY: nokta / 2.0 }, f);
-                            d.bolgeler.push((r, Buton::KalinlikSec(k)));
-                            bx += 27.0;
                         }
                         // sag dugmeler: Geri al, Temizle, Kopyala, Kaydet
                         let mut sx = cw - 10.0;
@@ -1046,7 +1177,7 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                         ] {
                             let bw = (ad.chars().count() as f32 * 7.2 + 18.0).clamp(52.0, 100.0);
                             sx -= bw;
-                            let r = rect_f(sx, 8.0, bw, 30.0);
+                            let r = rect_f(sx, 6.0, bw, 30.0);
                             let ust = icinde(&r, d.fare.0, d.fare.1);
                             f.SetColor(&renk_f(if vurgu_mu { 0x8a8ff0 } else { 0xffffff }, if vurgu_mu { if ust { 1.0 } else { 0.85 } } else if ust { 0.16 } else { 0.08 }));
                             rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: 7.0, radiusY: 7.0 }, f);
@@ -1056,9 +1187,80 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                             d.bolgeler.push((r, btn));
                             sx -= 6.0;
                         }
+
+                        // 2. satir: hizli renkler, palet ac/kapa, kalinliklar, saydamlik kaydirici
+                        let mut rx2 = 10.0;
+                        for &c in &RENKLER {
+                            let r = rect_f(rx2, 49.0, 20.0, 20.0);
+                            let sec = d.renk == c;
+                            f.SetColor(&renk_f(c, 1.0));
+                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: 10.0, radiusY: 10.0 }, f);
+                            f.SetColor(&renk_f(0xffffff, if sec { 1.0 } else { 0.25 }));
+                            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: 10.0, radiusY: 10.0 }, f, if sec { 2.0 } else { 1.0 }, None::<&ID2D1StrokeStyle>);
+                            d.bolgeler.push((rect_f(rx2 - 2.0, 44.0, 24.0, 30.0), Buton::RenkSec(c)));
+                            rx2 += 25.0;
+                        }
+                        let palet_ad = m("Palet");
+                        let palet_w = (palet_ad.chars().count() as f32 * 7.2 + 34.0).clamp(64.0, 108.0);
+                        let palet_r = rect_f(rx2 + 4.0, 45.0, palet_w, 28.0);
+                        let palet_ust = icinde(&palet_r, d.fare.0, d.fare.1);
+                        f.SetColor(&renk_f(if d.palet_acik { 0x8a8ff0 } else { 0xffffff }, if d.palet_acik { 0.30 } else if palet_ust { 0.14 } else { 0.07 }));
+                        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: palet_r, radiusX: 7.0, radiusY: 7.0 }, f);
+                        f.SetColor(&renk_f(d.renk, 1.0));
+                        rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x: palet_r.left + 13.0, y: 59.0 }, radiusX: 6.0, radiusY: 6.0 }, f);
+                        f.SetColor(&renk_f(0xffffff, 0.45));
+                        rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { x: palet_r.left + 13.0, y: 59.0 }, radiusX: 6.0, radiusY: 6.0 }, f, 1.0, None::<&ID2D1StrokeStyle>);
+                        f.SetColor(&renk_f(0xffffff, 0.92));
+                        let u16s: Vec<u16> = palet_ad.encode_utf16().collect();
+                        rt.DrawText(&u16s, &d.yazi_fmt, &rect_f(palet_r.left + 20.0, palet_r.top, palet_w - 22.0, 28.0), f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                        d.bolgeler.push((palet_r, Buton::PaletAc));
+                        let palet_x = palet_r.left;
+                        rx2 = palet_r.right + 12.0;
+
+                        // ayirici
+                        f.SetColor(&renk_f(0xffffff, 0.10));
+                        rt.FillRectangle(&rect_f(rx2 - 6.0, 48.0, 1.0, 22.0), f);
+                        for (k, nokta) in [(KALINLIKLAR[0], 3.0f32), (KALINLIKLAR[1], 5.0), (KALINLIKLAR[2], 8.0)] {
+                            let r = rect_f(rx2, 47.0, 24.0, 24.0);
+                            let sec = (d.kalinlik - k).abs() < 0.1;
+                            f.SetColor(&renk_f(0xffffff, if sec { 0.22 } else { 0.06 }));
+                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: 6.0, radiusY: 6.0 }, f);
+                            f.SetColor(&renk_f(0xffffff, if sec { 1.0 } else { 0.6 }));
+                            rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x: rx2 + 12.0, y: 59.0 }, radiusX: nokta / 2.0, radiusY: nokta / 2.0 }, f);
+                            d.bolgeler.push((r, Buton::KalinlikSec(k)));
+                            rx2 += 27.0;
+                        }
+
+                        // ayirici + saydamlik kaydirici
+                        rx2 += 8.0;
+                        f.SetColor(&renk_f(0xffffff, 0.10));
+                        rt.FillRectangle(&rect_f(rx2 - 4.0, 48.0, 1.0, 22.0), f);
+                        let say_ad = m("Saydamlık");
+                        let say_lw = (say_ad.chars().count() as f32 * 6.8 + 8.0).clamp(54.0, 92.0);
+                        f.SetColor(&renk_f(0xffffff, 0.72));
+                        let u16s: Vec<u16> = say_ad.encode_utf16().collect();
+                        rt.DrawText(&u16s, &d.yazi_fmt, &rect_f(rx2 + 2.0, 45.0, say_lw, 28.0), f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                        rx2 += say_lw + 6.0;
+                        let sl_w = 86.0;
+                        let sl_r = rect_f(rx2, 46.0, sl_w, 26.0);
+                        let oran = ((d.saydam - 0.10) / 0.90).clamp(0.0, 1.0);
+                        f.SetColor(&renk_f(0xffffff, 0.12));
+                        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect_f(rx2, 57.0, sl_w, 4.0), radiusX: 2.0, radiusY: 2.0 }, f);
+                        f.SetColor(&renk_f(d.renk, d.saydam));
+                        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect_f(rx2, 57.0, (sl_w * oran).max(4.0), 4.0), radiusX: 2.0, radiusY: 2.0 }, f);
+                        f.SetColor(&renk_f(0xffffff, 0.95));
+                        rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { x: rx2 + sl_w * oran, y: 59.0 }, radiusX: 5.5, radiusY: 5.5 }, f);
+                        d.bolgeler.push((sl_r, Buton::Saydamlik));
+                        rx2 += sl_w + 6.0;
+                        let yuzde_t = crate::i18n::yuzde((d.saydam * 100.0).round() as u32);
+                        f.SetColor(&renk_f(0xffffff, 0.78));
+                        let u16s: Vec<u16> = yuzde_t.encode_utf16().collect();
+                        rt.DrawText(&u16s, &d.yazi_fmt, &rect_f(rx2, 45.0, 42.0, 28.0), f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                        rx2 += 46.0;
+
                         if let Some((msg_t, t0)) = &d.durum {
-                            if t0.elapsed() < Duration::from_secs(3) && sx > bx + 80.0 {
-                                let sr = rect_f(bx + 8.0, 8.0, sx - bx - 12.0, 30.0);
+                            if t0.elapsed() < Duration::from_secs(3) && cw - 10.0 > rx2 + 60.0 {
+                                let sr = rect_f(rx2 + 4.0, 45.0, cw - 14.0 - rx2, 28.0);
                                 f.SetColor(&renk_f(0x2fd6a0, 1.0));
                                 let u16s: Vec<u16> = msg_t.encode_utf16().collect();
                                 rt.DrawText(&u16s, &d.yazi_fmt, &sr, f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
@@ -1084,10 +1286,69 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                             d.cizim_uygula(rt, f, c, rx, ry, olcek);
                         }
                         if let Some((yer, yazi)) = &d.metin_giris {
-                            let onizleme = Cizim::Metin { yer: *yer, yazi: format!("{yazi}|"), renk: d.renk, boyut: (d.kalinlik * 4.5 + 10.0).clamp(16.0, 42.0) };
+                            let onizleme = Cizim::Metin {
+                                yer: *yer,
+                                yazi: format!("{yazi}|"),
+                                renk: d.renk,
+                                boyut: (d.kalinlik * 4.5 + 10.0).clamp(16.0, 42.0),
+                                saydam: d.saydam,
+                            };
                             d.cizim_uygula(rt, f, &onizleme, rx, ry, olcek);
                         }
                         rt.PopAxisAlignedClip();
+
+                        // acilir tam HSV renk paleti
+                        if d.palet_acik {
+                            let pw = 216.0;
+                            let ph = 192.0;
+                            let px = palet_x.clamp(10.0, (cw - pw - 10.0).max(10.0));
+                            let py = ARAC_H + 6.0;
+                            let pr = rect_f(px, py, pw, ph);
+                            d.palet_kutu = Some(pr);
+                            f.SetColor(&renk_f(0x1b1b20, 0.98));
+                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: pr, radiusX: 10.0, radiusY: 10.0 }, f);
+                            f.SetColor(&renk_f(0xffffff, 0.16));
+                            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: pr, radiusX: 10.0, radiusY: 10.0 }, f, 1.0, None::<&ID2D1StrokeStyle>);
+
+                            let sv = rect_f(px + 12.0, py + 12.0, 166.0, 120.0);
+                            f.SetColor(&renk_f(crate::island::renk::hsv_rgb(d.ton, 1.0, 1.0), 1.0));
+                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: sv, radiusX: 6.0, radiusY: 6.0 }, f);
+                            gecis_doldur(rt, sv, 6.0, Vector2 { x: sv.left, y: 0.0 }, Vector2 { x: sv.right, y: 0.0 }, &[(0.0, renk_f(0xffffff, 1.0)), (1.0, renk_f(0xffffff, 0.0))]);
+                            gecis_doldur(rt, sv, 6.0, Vector2 { x: 0.0, y: sv.top }, Vector2 { x: 0.0, y: sv.bottom }, &[(0.0, renk_f(0x000000, 0.0)), (1.0, renk_f(0x000000, 1.0))]);
+                            let (_, s_now, v_now) = crate::island::renk::rgb_hsv(d.renk);
+                            let mx = sv.left + s_now * (sv.right - sv.left);
+                            let my = sv.top + (1.0 - v_now) * (sv.bottom - sv.top);
+                            f.SetColor(&renk_f(if v_now > 0.6 && s_now < 0.5 { 0x000000 } else { 0xffffff }, 1.0));
+                            rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { x: mx, y: my }, radiusX: 5.5, radiusY: 5.5 }, f, 2.0, None::<&ID2D1StrokeStyle>);
+                            d.bolgeler.push((sv, Buton::PaletSv));
+
+                            let tr = rect_f(px + 186.0, py + 12.0, 18.0, 120.0);
+                            let tonlar: Vec<(f32, D2D1_COLOR_F)> = (0..=6).map(|i| (i as f32 / 6.0, renk_f(crate::island::renk::hsv_rgb(i as f32 * 60.0, 1.0, 1.0), 1.0))).collect();
+                            gecis_doldur(rt, tr, 6.0, Vector2 { x: 0.0, y: tr.top }, Vector2 { x: 0.0, y: tr.bottom }, &tonlar);
+                            let ty = tr.top + (d.ton / 360.0) * (tr.bottom - tr.top);
+                            f.SetColor(&renk_f(0xffffff, 1.0));
+                            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect_f(tr.left - 2.0, ty - 2.5, 22.0, 5.0), radiusX: 2.5, radiusY: 2.5 }, f, 1.8, None::<&ID2D1StrokeStyle>);
+                            d.bolgeler.push((rect_f(tr.left - 3.0, tr.top, 24.0, tr.bottom - tr.top), Buton::PaletTon));
+
+                            for (i, &c) in EK_RENKLER.iter().enumerate() {
+                                let er = rect_f(px + 12.0 + i as f32 * 24.0, py + 142.0, 18.0, 18.0);
+                                let sec = d.renk == c;
+                                f.SetColor(&renk_f(c, 1.0));
+                                rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: er, radiusX: 9.0, radiusY: 9.0 }, f);
+                                f.SetColor(&renk_f(0xffffff, if sec { 1.0 } else { 0.25 }));
+                                rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: er, radiusX: 9.0, radiusY: 9.0 }, f, if sec { 2.0 } else { 1.0 }, None::<&ID2D1StrokeStyle>);
+                                d.bolgeler.push((rect_f(er.left - 2.0, er.top - 2.0, 22.0, 22.0), Buton::RenkSec(c)));
+                            }
+                            let oniz = rect_f(px + 12.0, py + 166.0, 18.0, 18.0);
+                            f.SetColor(&renk_f(d.renk, d.saydam));
+                            rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: oniz, radiusX: 5.0, radiusY: 5.0 }, f);
+                            f.SetColor(&renk_f(0xffffff, 0.35));
+                            rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: oniz, radiusX: 5.0, radiusY: 5.0 }, f, 1.0, None::<&ID2D1StrokeStyle>);
+                            let hex = format!("#{:06X}", d.renk);
+                            f.SetColor(&renk_f(0xffffff, 0.85));
+                            let u16s: Vec<u16> = hex.encode_utf16().collect();
+                            rt.DrawText(&u16s, &d.yazi_fmt, &rect_f(px + 36.0, py + 165.0, 90.0, 20.0), f, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                        }
                         let _ = rt.EndDraw(None, None);
                     }
                 }
@@ -1125,5 +1386,14 @@ mod tests {
         assert!(p1.0 < 100.0 && p2.0 < 100.0);
         assert!((p1.0 - p2.0).abs() < 0.01);
         assert!((p1.1 + p2.1).abs() < 0.01);
+    }
+
+    #[test]
+    fn eksen_hizala_cizgi_ve_kare() {
+        let c = eksen_hizala((10.0, 10.0), (110.0, 22.0), true);
+        assert!((c.1 - 10.0).abs() < 0.01);
+        assert!(c.0 > 100.0);
+        let k = eksen_hizala((10.0, 10.0), (50.0, 30.0), false);
+        assert_eq!(k, (50.0, 50.0));
     }
 }

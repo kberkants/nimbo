@@ -486,15 +486,17 @@ impl Ada {
             let g = if self.gorunum == Gorunum::Gizli { Gorunum::Bos } else { self.gorunum };
             return (g, 240.0, 160.0);
         }
+        if self.duzen.is_none() && self.sehir_ara.is_none() && self.pano_ara.is_none() && self.not_yaz.is_none() {
+            if let Some(cip) = &self.cip {
+                if cip.gecerli_mi() {
+                    let ek = if cip.duzenlenebilir { 66.0 } else { 0.0 };
+                    let g = self.olc(&cip.ad, &self.b.kucuk) + 115.0 + ek;
+                    return (Gorunum::Cip, g.clamp(190.0, 390.0), 32.0);
+                }
+            }
+        }
         if self.fare_ustunde || self.zorla_bitis.is_some() || self.gorunus.acik_kalsin || self.duzen.is_some() || self.sehir_ara.is_some() || self.pano_ara.is_some() || self.not_yaz.is_some() {
             return (Gorunum::Acik, ACIK_G, ACIK_Y);
-        }
-        if let Some(cip) = &self.cip {
-            if cip.gecerli_mi() {
-                let ek = if cip.duzenlenebilir { 66.0 } else { 0.0 };
-                let g = self.olc(&cip.ad, &self.b.kucuk) + 115.0 + ek;
-                return (Gorunum::Cip, g.clamp(190.0, 390.0), 32.0);
-            }
         }
         let simdi = Instant::now();
         if self.kilit_bitis.is_some_and(|b| b > simdi) {
@@ -624,8 +626,8 @@ impl Ada {
     /// fare adanin ustunde biraz bekleyince ada acilir.
     pub(super) fn gecis_esitle(&mut self, ayar: &Ayarlar) {
         use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_TRANSPARENT};
-        let surukleme = self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some();
-        let iste = ayar.tikla_gecir && self.gorunur && !self.fare_ustunde && !surukleme && self.gorunum != Gorunum::Acik;
+        let surukleme = self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some() || self.cip_tut.is_some();
+        let iste = ayar.tikla_gecir && self.gorunur && !self.fare_ustunde && !surukleme && !matches!(self.gorunum, Gorunum::Acik | Gorunum::Cip);
         if iste != self.gecir {
             self.gecir = iste;
             unsafe {

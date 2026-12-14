@@ -996,6 +996,7 @@ impl Ada {
             Eylem::CipSurukle => {}
             Eylem::CipDuzenle => {
                 self.cip = None;
+                self.fare_ustunde = false;
                 crate::screenshot::duzenleyiciyi_ac_son();
                 self.guncelle(ayar);
                 return;

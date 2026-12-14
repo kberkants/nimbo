@@ -102,17 +102,42 @@ unsafe extern "system" {
     ) -> windows::core::HRESULT;
 }
 
-unsafe fn quiet_hours_ac() -> Result<*mut *const QuietHoursVtbl, String> {
+struct QuietHours(std::ptr::NonNull<*const QuietHoursVtbl>);
+
+impl QuietHours {
+    fn vtbl(&self) -> Option<&QuietHoursVtbl> {
+        unsafe { self.0.as_ref().as_ref() }
+    }
+
+    fn as_raw(&self) -> *mut core::ffi::c_void {
+        self.0.as_ptr().cast()
+    }
+}
+
+impl Drop for QuietHours {
+    fn drop(&mut self) {
+        if let Some(vtbl) = self.vtbl() {
+            unsafe {
+                (vtbl.release)(self.as_raw());
+            }
+        }
+    }
+}
+
+unsafe fn quiet_hours_ac() -> Result<QuietHours, String> {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut ptr = std::mem::MaybeUninit::<*mut core::ffi::c_void>::zeroed();
         // CLSCTX_ALL = 0x17
-        let hr = CoCreateInstance(&CLSID_QUIET_HOURS, std::ptr::null_mut(), 0x17, &IID_IQUIET_HOURS_SETTINGS, &mut ptr);
-        if hr.is_err() || ptr.is_null() {
+        let hr = CoCreateInstance(&CLSID_QUIET_HOURS, std::ptr::null_mut(), 0x17, &IID_IQUIET_HOURS_SETTINGS, ptr.as_mut_ptr());
+        if hr.is_err() {
             return Err(format!("QuietHours COM: 0x{:08X}", hr.0 as u32));
         }
-        Ok(ptr as *mut *const QuietHoursVtbl)
+        let raw = ptr.assume_init().cast::<*const QuietHoursVtbl>();
+        std::ptr::NonNull::new(raw)
+            .map(QuietHours)
+            .ok_or_else(|| format!("QuietHours COM: 0x{:08X}", hr.0 as u32))
     }
 }
 
@@ -120,9 +145,10 @@ fn dnd_oku_com() -> Result<bool, String> {
     use windows::Win32::System::Com::CoTaskMemFree;
     unsafe {
         let obj = quiet_hours_ac()?;
+        let vtbl = obj.vtbl().ok_or_else(|| "QuietHours vtbl null".to_string())?;
         let mut p: *mut u16 = std::ptr::null_mut();
-        let hr = ((*(*obj)).get_user_selected_profile)(obj as *mut core::ffi::c_void, &mut p);
-        let res = if hr.is_ok() && !p.is_null() {
+        let hr = (vtbl.get_user_selected_profile)(obj.as_raw(), &mut p);
+        if hr.is_ok() && !p.is_null() {
             let mut n = 0usize;
             while *p.add(n) != 0 {
                 n += 1;
@@ -132,9 +158,7 @@ fn dnd_oku_com() -> Result<bool, String> {
             Ok(!profil.eq_ignore_ascii_case("Microsoft.QuietHoursProfile.Unrestricted"))
         } else {
             Err(format!("get_UserSelectedProfile: 0x{:08X}", hr.0 as u32))
-        };
-        ((*(*obj)).release)(obj as *mut core::ffi::c_void);
-        res
+        }
     }
 }
 
@@ -177,16 +201,17 @@ pub fn dnd_ayarla(acik: bool, haber: fn()) {
             unsafe {
                 match quiet_hours_ac() {
                     Ok(obj) => {
-                        let profil = if acik {
-                            w!("Microsoft.QuietHoursProfile.PriorityOnly")
-                        } else {
-                            w!("Microsoft.QuietHoursProfile.Unrestricted")
-                        };
-                        let hr = ((*(*obj)).put_user_selected_profile)(obj as *mut core::ffi::c_void, profil);
-                        if hr.is_err() {
-                            crate::settings::gunluk(&format!("dnd put_UserSelectedProfile: 0x{:08X}", hr.0 as u32));
+                        if let Some(vtbl) = obj.vtbl() {
+                            let profil = if acik {
+                                w!("Microsoft.QuietHoursProfile.PriorityOnly")
+                            } else {
+                                w!("Microsoft.QuietHoursProfile.Unrestricted")
+                            };
+                            let hr = (vtbl.put_user_selected_profile)(obj.as_raw(), profil);
+                            if hr.is_err() {
+                                crate::settings::gunluk(&format!("dnd put_UserSelectedProfile: 0x{:08X}", hr.0 as u32));
+                            }
                         }
-                        ((*(*obj)).release)(obj as *mut core::ffi::c_void);
                     }
                     Err(e) => crate::settings::gunluk(&e),
                 }

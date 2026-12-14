@@ -3,7 +3,7 @@
 use super::*;
 
 /// 0xRRGGBB -> (ton 0-360, doygunluk 0-1, parlaklik 0-1)
-pub(super) fn rgb_hsv(c: u32) -> (f32, f32, f32) {
+pub(crate) fn rgb_hsv(c: u32) -> (f32, f32, f32) {
     let r = ((c >> 16) & 0xff) as f32 / 255.0;
     let g = ((c >> 8) & 0xff) as f32 / 255.0;
     let b = (c & 0xff) as f32 / 255.0;
@@ -25,7 +25,7 @@ pub(super) fn rgb_hsv(c: u32) -> (f32, f32, f32) {
     (h, if mx == 0.0 { 0.0 } else { d / mx }, mx)
 }
 
-pub(super) fn hsv_rgb(h: f32, s: f32, v: f32) -> u32 {
+pub(crate) fn hsv_rgb(h: f32, s: f32, v: f32) -> u32 {
     let h = h.rem_euclid(360.0);
     let c = v * s;
     let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());

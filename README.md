@@ -112,7 +112,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 - **4-Way Quick Wheel:** hold right-click or middle-click on the island and flick in any direction (`↑`, `→`, `↓`, `←`) to run an action instantly; customize all 4 directions in **Quick wheel settings**.
 
 ### Screenshot & Color Picker
-- **Screenshot:** select a region to copy it straight to the clipboard and show a 15-second draggable chip on the island with an optional **Edit** button (Pen, Highlighter, Arrow, Box, Text, Undo, Clear, Copy, Save).
+- **Screenshot:** select a region to copy it straight to the clipboard and show a 15-second draggable chip on the island with an optional **Edit** button (Pen, Highlighter, Line, Arrow, Box, Circle, Text, full HSV color palette, opacity slider, Shift-snap, Undo, Clear, Copy, Save).
 - **Color Picker:** 7×7 magnifier loupe that copies `#RRGGBB` to the clipboard.
 
 ### Clock & Weather
