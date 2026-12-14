@@ -125,6 +125,8 @@ pub struct Ayarlar {
     pub sarki_sozleri: bool,
     /// 4 yonlu hizli cark eylemleri: [Yukari, Sag, Asagi, Sol]
     pub cark_eylemler: [String; 4],
+    /// Pil sekmesi: kullanicinin verdigi ozel cihaz adlari (cihaz id -> ad)
+    pub pil_adlar: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Ayarlar {
@@ -195,6 +197,7 @@ impl Default for Ayarlar {
             buyutulmus_ince: false,
             sarki_sozleri: true,
             cark_eylemler: ["renk".into(), "ekran".into(), "mik".into(), "pano".into()],
+            pil_adlar: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -414,6 +417,23 @@ pub fn baslangic_ayarla(ac: bool) {
             let _ = RegDeleteValueW(k, &HSTRING::from(RUN_AD));
         }
         let _ = RegCloseKey(k);
+    }
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+
+    #[test]
+    fn pil_adlar_ayar_uyumu() {
+        let eski: Ayarlar = serde_json::from_str("{}").unwrap();
+        assert!(eski.pil_adlar.is_empty());
+
+        let mut a = Ayarlar::default();
+        a.pil_adlar.insert("razer:1".into(), "Kulaklığım".into());
+        let json = serde_json::to_string(&a).unwrap();
+        let okunan: Ayarlar = serde_json::from_str(&json).unwrap();
+        assert_eq!(okunan.pil_adlar.get("razer:1").map(String::as_str), Some("Kulaklığım"));
     }
 }
 

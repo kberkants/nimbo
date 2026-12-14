@@ -405,6 +405,7 @@ enum Eylem {
     DonusturIptal,
     DonusturKlasor,
     DonusturTemizle,
+    PilAdDuzenle(usize),
 }
 
 pub struct Ekran {
@@ -486,6 +487,12 @@ pub fn kisa_ad(ad: &str) -> &str {
         "Razer BlackShark V2 HyperSpeed" => "BlackShark V2",
         "Lenovo Legion M410" => "Legion M410",
         _ => ad,
+    }
+}
+
+impl Ada {
+    pub(super) fn cihaz_adi<'a>(&'a self, id: &str, varsayilan: &'a str) -> &'a str {
+        self.pil_adlar.get(id).map(|s| s.as_str()).filter(|s| !s.is_empty()).unwrap_or_else(|| kisa_ad(varsayilan))
     }
 }
 
@@ -601,6 +608,9 @@ pub struct Ada {
     not_yaz: Option<String>,
     not_yeni_renk: u8,
     not_kaydir: usize,
+    pil_adlar: std::collections::BTreeMap<String, String>,
+    /// Pil sekmesinde ad duzenleme: (cihaz id, yazilan metin)
+    pil_duzen: Option<(String, String)>,
     sekme_gecis: Option<(Instant, i8)>,
     buyutulmus: bool,
     /// Panoda arama: yazilan suzgec
@@ -893,6 +903,8 @@ impl Ada {
                 not_yaz: None,
                 not_yeni_renk: 0,
                 not_kaydir: 0,
+                pil_adlar: ayar.pil_adlar.clone(),
+                pil_duzen: None,
                 sekme_gecis: None,
                 buyutulmus: false,
                 pano_ara: None,
@@ -1026,6 +1038,7 @@ impl Ada {
         }
         self.hava_sehir = ayar.hava_konum.as_ref().map(|k| k.ad.clone());
         self.hava_aralik = ayar.hava_aralik;
+        self.pil_adlar = ayar.pil_adlar.clone();
         self.hedef_sec(self.hedef_renk);
     }
 

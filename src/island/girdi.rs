@@ -298,6 +298,36 @@ impl Ada {
             }
             return;
         }
+        if let Some((id, mut ad)) = self.pil_duzen.take() {
+            match c {
+                27 => return self.guncelle(ayar),
+                13 => {
+                    let temiz = ad.trim().to_string();
+                    if temiz.is_empty() {
+                        self.pil_adlar.remove(&id);
+                    } else {
+                        self.pil_adlar.insert(id.clone(), temiz.clone());
+                    }
+                    self.istek = Some(format!("pil_ad:{id}\t{temiz}"));
+                    return self.guncelle(ayar);
+                }
+                8 => {
+                    ad.pop();
+                }
+                _ => {
+                    if let Some(ch) = char::from_u32(c).filter(|ch| !ch.is_control()) {
+                        if ad.chars().count() < 32 {
+                            ad.push(ch);
+                        }
+                    }
+                }
+            }
+            self.pil_duzen = Some((id, ad));
+            if !self.anim {
+                self.ciz();
+            }
+            return;
+        }
         let Some((dakika, mut yazi)) = self.duzen.take() else { return };
         match c {
             0x30..=0x39 => {
@@ -1044,6 +1074,17 @@ impl Ada {
             Eylem::NotYeniRenk(c) => self.not_yeni_renk = c,
             Eylem::NotRenk(i) => self.notlar.renk_degistir(i),
             Eylem::NotSil(i) => self.notlar.sil(i),
+            Eylem::PilAdDuzenle(i) => {
+                if let Some(c) = self.cihazlar.get(i) {
+                    let mevcut = self.cihaz_adi(c.id, c.ad).to_string();
+                    self.pil_duzen = Some((c.id.to_string(), mevcut));
+                    self.yazma_son = Instant::now();
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(self.hwnd);
+                        let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(self.hwnd));
+                    }
+                }
+            }
             Eylem::SistemGorunum(g) => {
                 self.sistem_gorevler = g;
                 self.gorev_kaydir = 0;
@@ -1156,6 +1197,7 @@ impl Ada {
         self.pano_ara = None;
         self.sehir_ara = None;
         self.not_yaz = None;
+        self.pil_duzen = None;
     }
 
     /// Fare yakalamasi baska pencereye gecti (Alt+Tab vb.): suruklemeler bitmis sayilir, yoksa ada hic kapanmaz.

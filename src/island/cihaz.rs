@@ -126,10 +126,30 @@ impl Ada {
                 let yer = (tk - boy) * pbas as f32 / (pn - 5) as f32;
                 self.kutu(rt, f, dikdortgen(cx + cg + 7.0, ty + yer, 3.0, boy), 1.5, BEYAZ, 0.3 * a);
             }
-            for (i, c) in self.cihazlar.clone().iter().enumerate().skip(pbas).take(5) {
-                let i = i - pbas;
+            for (idx, c) in self.cihazlar.clone().iter().enumerate().skip(pbas).take(5) {
+                let i = idx - pbas;
                 let y = y0 + 26.0 + i as f32 * 27.0;
                 let simge = cihaz_simgesi(c.tur);
+                let acik = matches!(c.hal, Hal::Acik { .. });
+                let yr = if acik { BEYAZ } else { IKINCIL };
+                self.simge(rt, f, simge, &self.b.simge, dikdortgen(cx, y, 28.0, 28.0), yr, a);
+                let nr = dikdortgen(cx + 36.0, y + 1.0, cg - 252.0, 26.0);
+                if let Some((_, metin)) = self.pil_duzen.as_ref().filter(|(id, _)| id == c.id) {
+                    self.kutu(rt, f, nr, 6.0, self.vurgu(), 0.22 * a);
+                    self.yazi(rt, f, &format!("{metin}|"), &self.b.orta, dikdortgen(cx + 42.0, y, cg - 262.0, 28.0), BEYAZ, a);
+                } else {
+                    let ust = self.ustunde(&nr);
+                    if ust {
+                        self.kutu(rt, f, nr, 6.0, BEYAZ, 0.08 * a);
+                    }
+                    let ad = self.cihaz_adi(c.id, c.ad);
+                    let ag = self.olc(ad, &self.b.orta).min(cg - 284.0);
+                    self.yazi(rt, f, ad, &self.b.orta, dikdortgen(cx + 40.0, y, cg - 260.0, 30.0), yr, a);
+                    if ust {
+                        self.simge(rt, f, '\u{E70F}', &self.b.dugme, dikdortgen(cx + 44.0 + ag, y + 1.0, 20.0, 26.0), IKINCIL, a);
+                    }
+                    self.bolgeler.push((nr, Eylem::PilAdDuzenle(idx)));
+                }
                 match c.hal {
                     Hal::Acik { seviye, sarj } => {
                         let rk = if sarj {
@@ -141,8 +161,6 @@ impl Ada {
                         } else {
                             self.vurgu()
                         };
-                        self.simge(rt, f, simge, &self.b.simge, dikdortgen(cx, y, 28.0, 28.0), BEYAZ, a);
-                        self.yazi(rt, f, kisa_ad(c.ad), &self.b.orta, dikdortgen(cx + 40.0, y, cg - 260.0, 30.0), BEYAZ, a);
                         let bx = cx + cg - 196.0;
                         self.cubuk(rt, f, bx, y + 12.0, 130.0, 6.0, seviye as f32 / 100.0, rk, a);
                         if sarj {
@@ -151,8 +169,6 @@ impl Ada {
                         self.yazi(rt, f, &crate::i18n::yuzde(seviye), &self.b.sag, dikdortgen(cx + cg - 50.0, y, 50.0, 30.0), BEYAZ, a);
                     }
                     Hal::Kapali { son } => {
-                        self.simge(rt, f, simge, &self.b.simge, dikdortgen(cx, y, 30.0, 30.0), IKINCIL, a);
-                        self.yazi(rt, f, kisa_ad(c.ad), &self.b.orta, dikdortgen(cx + 40.0, y, cg - 260.0, 30.0), IKINCIL, a);
                         let durum = match son {
                             Some(s) => crate::i18n::f("kapalı (son {s})", &[("s", crate::i18n::yuzde(s).as_str())]),
                             None => crate::i18n::m("kapalı").to_string(),

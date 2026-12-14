@@ -324,12 +324,13 @@ impl Ada {
         // Arama/yazma kutusu acikken ada acik tutulur; ama fare disarida ve 10 sn tus basilmadiysa birak
         if self.fare_ustunde {
             self.yazma_son = simdi;
-        } else if (self.sehir_ara.is_some() || self.pano_ara.is_some() || self.not_yaz.is_some() || self.duzen.is_some())
+        } else if (self.sehir_ara.is_some() || self.pano_ara.is_some() || self.not_yaz.is_some() || self.pil_duzen.is_some() || self.duzen.is_some())
             && simdi.duration_since(self.yazma_son) > Duration::from_secs(10)
         {
             self.sehir_ara = None;
             self.pano_ara = None;
             self.not_yaz = None;
+            self.pil_duzen = None;
             self.duzen_bitir();
             degisti = true;
         }
@@ -431,7 +432,7 @@ impl Ada {
                 Hal::Acik { seviye, sarj: false } if seviye <= sinir => Some(Bildirim::yeni(
                     S_PIL_BOS,
                     SARI,
-                    crate::i18n::f("Maç bitti: {ad} şarja tak", &[("ad", kisa_ad(c.ad))]),
+                    crate::i18n::f("Maç bitti: {ad} şarja tak", &[("ad", self.cihaz_adi(c.id, c.ad))]),
                     crate::i18n::yuzde(seviye),
                 )),
                 _ => None,
@@ -486,7 +487,7 @@ impl Ada {
             let g = if self.gorunum == Gorunum::Gizli { Gorunum::Bos } else { self.gorunum };
             return (g, 240.0, 160.0);
         }
-        if self.duzen.is_none() && self.sehir_ara.is_none() && self.pano_ara.is_none() && self.not_yaz.is_none() {
+        if self.duzen.is_none() && self.sehir_ara.is_none() && self.pano_ara.is_none() && self.not_yaz.is_none() && self.pil_duzen.is_none() {
             if let Some(cip) = &self.cip {
                 if cip.gecerli_mi() {
                     let ek = if cip.duzenlenebilir { 66.0 } else { 0.0 };
@@ -495,7 +496,7 @@ impl Ada {
                 }
             }
         }
-        if self.fare_ustunde || self.zorla_bitis.is_some() || self.gorunus.acik_kalsin || self.duzen.is_some() || self.sehir_ara.is_some() || self.pano_ara.is_some() || self.not_yaz.is_some() {
+        if self.fare_ustunde || self.zorla_bitis.is_some() || self.gorunus.acik_kalsin || self.duzen.is_some() || self.sehir_ara.is_some() || self.pano_ara.is_some() || self.not_yaz.is_some() || self.pil_duzen.is_some() {
             return (Gorunum::Acik, ACIK_G, ACIK_Y);
         }
         let simdi = Instant::now();
@@ -772,6 +773,7 @@ impl Ada {
             self.sehir_ara = None;
             self.pano_ara = None;
             self.not_yaz = None;
+            self.pil_duzen = None;
             self.duzen_bitir();
         }
         self.gorunum = g;

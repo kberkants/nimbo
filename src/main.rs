@@ -608,6 +608,15 @@ impl Uygulama {
                     self.ada.dil_yenile();
                     // menu ve ipuclari yeni dille bastan kurulur (eski simgeler kaldirilir)
                     self.tepsi = tray::Tepsi::yeni(&self.ayar, &island::ekranlar());
+                } else if let Some(veri) = id.strip_prefix("pil_ad:") {
+                    if let Some((cid, ad)) = veri.split_once('\t') {
+                        let temiz = ad.trim();
+                        if temiz.is_empty() {
+                            a.pil_adlar.remove(cid);
+                        } else {
+                            a.pil_adlar.insert(cid.to_string(), temiz.to_string());
+                        }
+                    }
                 } else if let Some(e) = id.strip_prefix("ekran:") {
                     a.ekran = Some(e.to_string());
                     yerlestir = true;
