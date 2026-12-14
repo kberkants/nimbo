@@ -91,6 +91,7 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
   - Corsair: Void / HS70 headsets and Bragi devices (HS80, Virtuoso, Slipstream mice and keyboards).
   - Lenovo Legion M410.
 - Most of these were written from public protocol notes without the hardware at hand; if yours is missing or wrong, use "Generate battery diagnostic file" in the tray menu.
+- **Custom device names:** click any device name in the Batteries tab to rename it inline (persisted in `data\settings.json`).
 - Calm notifications at every 10% step (`90% → 20%`), low/critical alerts (`15, 10, 5, 4, 3, 2, 1%`), plus connect/full alerts and an optional post-game charging reminder.
 
 ### Clipboard, File Shelf & Local Converter
