@@ -126,7 +126,8 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 
 ## Screenshots
 
-<img src="docs/kisa.png" width="420" alt="Folded island as a mini player"><br>Folded: mini player
+| <img src="docs/kisa.png" width="380" alt="Folded island as a mini player"><br>Folded: mini player | <img src="docs/huzme.png" width="380" alt="Thin light bar pulsing with music"><br>Thin light bar (closed, pulsing with music) |
+| :---: | :---: |
 
 <details>
 <summary><b>View all screenshots</b></summary>
@@ -136,8 +137,9 @@ Right-click `setup-temperature.ps1` in the Nimbo folder > **Run with PowerShell*
 | :---: | :---: |
 | <img src="docs/muzik.png" alt="Music"><br>Music | <img src="docs/ses.png" alt="Sound"><br>Sound |
 | <img src="docs/parlaklik.png" alt="Brightness"><br>Brightness | <img src="docs/pil.png" alt="Batteries"><br>Batteries |
-| <img src="docs/pano.png" alt="Clipboard"><br>Clipboard | <img src="docs/saat.png" alt="Clock"><br>Timer, stopwatch, clock |
-| <img src="docs/hava.png" alt="Weather"><br>Weather | <img src="docs/sistem.png" alt="System"><br>System |
+| <img src="docs/pano.png" alt="Clipboard"><br>Clipboard, Shelf &amp; Converter | <img src="docs/notlar.png" alt="Notes"><br>Notes |
+| <img src="docs/sistem.png" alt="System"><br>System | <img src="docs/hizli.png" alt="Quick tools"><br>Quick tools |
+| <img src="docs/saat.png" alt="Clock"><br>Timer, stopwatch, clock | <img src="docs/hava.png" alt="Weather"><br>Weather |
 | <img src="docs/takvim.png" alt="Calendar"><br>Calendar (click the clock) | <img src="docs/pil-ayar.png" alt="Tab settings"><br>Settings inside each tab |
 | <img src="docs/gorunus.png" alt="Colors"><br>Colors and transparency | |
 
