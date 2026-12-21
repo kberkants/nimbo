@@ -2,6 +2,21 @@
 
 use super::*;
 
+/// Pil tarama animasyonunun zaman ekseni: SystemTime/UNIX_EPOCH yerine sure sayaci.
+static BASLANGIC: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Direct2D satir-vektor kurali: once `a`, sonra `b` uygulanan donusumu dondurur (a * b).
+fn matris_carp(a: Matrix3x2, b: Matrix3x2) -> Matrix3x2 {
+    Matrix3x2 {
+        m11: a.m11 * b.m11 + a.m12 * b.m21,
+        m12: a.m11 * b.m12 + a.m12 * b.m22,
+        m21: a.m21 * b.m11 + a.m22 * b.m21,
+        m22: a.m21 * b.m12 + a.m22 * b.m22,
+        m31: a.m31 * b.m11 + a.m32 * b.m21 + b.m31,
+        m32: a.m31 * b.m12 + a.m32 * b.m22 + b.m32,
+    }
+}
+
 impl Ada {
     pub(super) unsafe fn ses_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
         let d = self.ses_durum.clone();
@@ -97,9 +112,7 @@ impl Ada {
     pub(super) unsafe fn pil_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
         // baslik: cihaz sayisi + tara dugmesi
         let taraniyor = battery::TARANIYOR.load(std::sync::atomic::Ordering::Relaxed);
-        let zaman = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0.0, |d| d.as_secs_f32());
+        let zaman = BASLANGIC.get_or_init(std::time::Instant::now).elapsed().as_secs_f32();
         unsafe {
             let n = self.cihazlar.len();
             let baslik = if n == 0 { crate::i18n::m("Bağlı cihaz yok").to_string() } else { format!("{} · {n}", crate::i18n::m("Bağlı cihazlar")) };
@@ -133,7 +146,9 @@ impl Ada {
                     m31: mx - mx * cos + my * sin,
                     m32: my - mx * sin - my * cos,
                 };
-                rt.SetTransform(&m);
+                // Mevcut transformu (DPI / sekme donusumu) koruyarak birlestir
+                let birlesik = matris_carp(m, eski);
+                rt.SetTransform(&birlesik);
                 self.simge(rt, f, S_SIFIRLA, &self.b.dugme, simge_r, simge_c, a);
                 rt.SetTransform(&eski);
             } else {
@@ -209,5 +224,30 @@ impl Ada {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod testler {
+    use super::*;
+
+    #[test]
+    fn matris_carp_satir_vektor() {
+        let birim = Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: 0.0, m32: 0.0 };
+        let m = Matrix3x2 { m11: 0.0, m12: 1.0, m21: -1.0, m22: 0.0, m31: 10.0, m32: 20.0 };
+        let eski = Matrix3x2 { m11: 2.0, m12: 0.0, m21: 0.0, m22: 3.0, m31: 5.0, m32: 7.0 };
+
+        // Birim eleman: m * I = I * m = m
+        for r in [matris_carp(m, birim), matris_carp(birim, m)] {
+            assert_eq!((r.m11, r.m12, r.m21, r.m22, r.m31, r.m32), (0.0, 1.0, -1.0, 0.0, 10.0, 20.0));
+        }
+        // Once m (donus + oteleme), sonra eski (olcek + oteleme): p * m * eski
+        let r = matris_carp(m, eski);
+        assert_eq!((r.m11, r.m12, r.m21, r.m22, r.m31, r.m32), (0.0, 3.0, -2.0, 0.0, 25.0, 67.0));
+        // Iki oteleme toplanir
+        let t1 = Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: 10.0, m32: 20.0 };
+        let t2 = Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: 5.0, m32: -3.0 };
+        let t = matris_carp(t1, t2);
+        assert_eq!((t.m31, t.m32), (15.0, 17.0));
     }
 }
