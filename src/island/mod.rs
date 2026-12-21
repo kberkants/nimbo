@@ -20,7 +20,7 @@ pub mod refleks;
 pub(crate) mod renk;
 mod saat;
 
-use anim::{ANIM_SURUYOR, anim_kare_baslat, anim_kare_durdur};
+use anim::{anim_kare_baslat, anim_kare_durdur};
 use ciz::en_az_hedef;
 use renk::{hsv_rgb, renk_yuk, rgb_hsv};
 

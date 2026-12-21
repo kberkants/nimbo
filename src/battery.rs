@@ -97,9 +97,19 @@ pub fn baslat(haber: fn()) {
             let mut ilk = true;
             let mut bekleyen = false;
             loop {
+                // Elle tarama yalnizca TARANIYOR true iken baslar; en az 800 ms gosterilir.
+                let elle = TARANIYOR.load(Ordering::Relaxed);
+                let bas = std::time::Instant::now();
                 tur_yap(&mut api, ilk);
                 ilk = false;
-                if !bekleyen {
+                if elle && !bekleyen {
+                    let gecen = bas.elapsed();
+                    let en_az = Duration::from_millis(800);
+                    if gecen < en_az {
+                        std::thread::sleep(en_az - gecen);
+                    }
+                }
+                if elle && !bekleyen {
                     TARANIYOR.store(false, Ordering::Relaxed);
                 }
                 haber();

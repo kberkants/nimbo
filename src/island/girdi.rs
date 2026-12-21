@@ -980,7 +980,12 @@ impl Ada {
                 let url: Vec<u16> = "https://github.com/kberkants/nimbo".encode_utf16().chain(Some(0)).collect();
                 super::shell_ac(&url, None);
             }
-            Eylem::PilTara => self.istek = Some("tara".to_string()),
+            Eylem::PilTara => {
+                // Dugmeye tiklaninca tarama ve donme animasyonu hemen baslasin
+                battery::tara_istegi();
+                self.tarama_anim_ayarla();
+                self.ciz();
+            }
             Eylem::Adim(k, d) => self.istek = Some(format!("adim:{k}:{d}")),
             Eylem::MaviSayfa => self.mavi_sayfa = !self.mavi_sayfa,
             Eylem::Pomodoro => {

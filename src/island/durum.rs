@@ -844,6 +844,24 @@ impl Ada {
                 || (self.gorunum == Gorunum::Acik && self.sekme == Sekme::Muzik && !self.ayar_acik && !self.sekme_ayar))
     }
 
+    /// Pil sekmesi acik ve elle tarama suruyor mu? (Taraniyor dugmesinin canli donme animasyonu)
+    pub(super) fn pil_tarama_anim(&self) -> bool {
+        self.gorunum == Gorunum::Acik
+            && self.sekme == Sekme::Pil
+            && !self.ayar_acik
+            && !self.sekme_ayar
+            && battery::TARANIYOR.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Tarama animasyonu icin kare yenilemeyi ac/kapat; baska animasyon yoksa bosta calistirma.
+    pub(super) fn tarama_anim_ayarla(&mut self) {
+        if self.pil_tarama_anim() {
+            anim_kare_baslat(self.hwnd);
+        } else if !self.anim {
+            anim_kare_durdur(self.hwnd);
+        }
+    }
+
     pub(super) fn canli_ayarla(&mut self) {
         let acik = self.gorunum == Gorunum::Acik;
         let sistem_acik = acik && self.sekme == Sekme::Sistem && !self.ayar_acik && !self.sekme_ayar;
@@ -879,6 +897,7 @@ impl Ada {
                 }
             }
         }
+        self.tarama_anim_ayarla();
     }
 
     pub fn canli_adim(&mut self, ayar: &Ayarlar) {
@@ -911,7 +930,8 @@ impl Ada {
     pub(super) fn anim_durdur(&mut self) {
         if self.anim {
             self.anim = false;
-            ANIM_SURUYOR.store(false, std::sync::atomic::Ordering::Release);
+        }
+        if !self.pil_tarama_anim() {
             anim_kare_durdur(self.hwnd);
         }
     }
@@ -919,28 +939,36 @@ impl Ada {
     /// Gecis boyunca her ekran yenilemesinde (180 Hz ekranda saniyede 180 kez): boyu, gecen sureye gore yumusak bir egriyle hedefe yaklastir.
     /// Sureye bagli oldugu icin sayac gec kalsa bile hiz ayni kalir, sadece kare atlanir.
     pub fn anim_adim(&mut self) {
-        if !self.anim {
-            return; // gecis bittikten sonra kuyrukta kalan kare haberi
+        let tarama = self.pil_tarama_anim();
+        if !self.anim && !tarama {
+            // Gecis de tarama da bitti: kuyrukta kalan kare haberi, kare yenilemeyi kesin durdur
+            anim_kare_durdur(self.hwnd);
+            return;
         }
         // En fazla 60 kare/sn: ekran 180 Hz olsa da sistemi zorlamasin
         if self.son_kare.elapsed() < Duration::from_micros(12_500) {
             return;
         }
         self.son_kare = Instant::now();
-        let ((bw, bh), (hw, hh), t0) = self.anim_bas;
-        let sure = if hh >= bh { 0.32 } else { 0.20 };
-        let t = (t0.elapsed().as_secs_f32() / sure).min(1.0);
-        // yavaslayarak dur (ease-out cubic); a..b araligindaki ilerlemeye gore
-        let egri = |a: f32, b: f32| {
-            let x = ((t - a) / (b - a)).clamp(0.0, 1.0);
-            1.0 - (1.0 - x).powi(3)
-        };
-        // Acilirken once yana genisler, sonra perde gibi asagi uzar; kapanirken tersi.
-        let (ew, eh) = if hh >= bh { (egri(0.0, 0.40), egri(0.20, 1.0)) } else { (egri(0.35, 1.0), egri(0.0, 0.60)) };
-        self.boy = (bw + (hw - bw) * ew, bh + (hh - bh) * eh);
-        if t >= 1.0 {
-            self.boy = self.hedef;
-            self.anim_durdur();
+        if self.anim {
+            let ((bw, bh), (hw, hh), t0) = self.anim_bas;
+            let sure = if hh >= bh { 0.32 } else { 0.20 };
+            let t = (t0.elapsed().as_secs_f32() / sure).min(1.0);
+            // yavaslayarak dur (ease-out cubic); a..b araligindaki ilerlemeye gore
+            let egri = |a: f32, b: f32| {
+                let x = ((t - a) / (b - a)).clamp(0.0, 1.0);
+                1.0 - (1.0 - x).powi(3)
+            };
+            // Acilirken once yana genisler, sonra perde gibi asagi uzar; kapanirken tersi.
+            let (ew, eh) = if hh >= bh { (egri(0.0, 0.40), egri(0.20, 1.0)) } else { (egri(0.35, 1.0), egri(0.0, 0.60)) };
+            self.boy = (bw + (hw - bw) * ew, bh + (hh - bh) * eh);
+            if t >= 1.0 {
+                self.boy = self.hedef;
+                self.anim = false;
+            }
+        }
+        if !self.anim && !self.pil_tarama_anim() {
+            anim_kare_durdur(self.hwnd);
         }
         self.ciz();
     }

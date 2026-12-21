@@ -97,6 +97,9 @@ impl Ada {
     pub(super) unsafe fn pil_ciz(&mut self, rt: &ID2D1DCRenderTarget, f: &ID2D1SolidColorBrush, cx: f32, cg: f32, y0: f32, a: f32) {
         // baslik: cihaz sayisi + tara dugmesi
         let taraniyor = battery::TARANIYOR.load(std::sync::atomic::Ordering::Relaxed);
+        let zaman = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f32());
         unsafe {
             let n = self.cihazlar.len();
             let baslik = if n == 0 { crate::i18n::m("Bağlı cihaz yok").to_string() } else { format!("{} · {n}", crate::i18n::m("Bağlı cihazlar")) };
@@ -106,8 +109,36 @@ impl Ada {
             self.yazi(rt, f, &baslik, &self.b.minik, dikdortgen(cx, y0 - 2.0, (cg - bg - 8.0).max(120.0), 22.0), IKINCIL, a);
             let tr = dikdortgen(cx + cg - bg, y0 - 2.0, bg, 24.0);
             let ust = self.ustunde(&tr);
-            self.kutu(rt, f, tr, 8.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
-            self.simge(rt, f, S_SIFIRLA, &self.b.dugme, dikdortgen(tr.left + 2.0, tr.top, 26.0, 24.0), if ust || taraniyor { BEYAZ } else { IKINCIL }, a);
+            if taraniyor {
+                // dugme arka planinda vurgu rengiyle hafif nefes alan parlaklik (sinus)
+                let nefes = 0.5 + 0.5 * (zaman * 2.0 * std::f32::consts::PI * 0.8).sin();
+                self.kutu(rt, f, tr, 8.0, self.vurgu(), (0.12 + 0.18 * nefes) * a);
+            } else {
+                self.kutu(rt, f, tr, 8.0, BEYAZ, if ust { 0.16 } else { 0.07 } * a);
+            }
+            let simge_r = dikdortgen(tr.left + 2.0, tr.top, 26.0, 24.0);
+            let simge_c = if taraniyor { self.vurgu() } else if ust { BEYAZ } else { IKINCIL };
+            if taraniyor {
+                // S_SIFIRLA kendi merkezi etrafinda saniyede ~360 derece doner
+                let mx = (simge_r.left + simge_r.right) / 2.0;
+                let my = (simge_r.top + simge_r.bottom) / 2.0;
+                let (sin, cos) = (zaman * 2.0 * std::f32::consts::PI).sin_cos();
+                let mut eski = Matrix3x2::default();
+                rt.GetTransform(&mut eski);
+                let m = Matrix3x2 {
+                    m11: cos,
+                    m12: sin,
+                    m21: -sin,
+                    m22: cos,
+                    m31: mx - mx * cos + my * sin,
+                    m32: my - mx * sin - my * cos,
+                };
+                rt.SetTransform(&m);
+                self.simge(rt, f, S_SIFIRLA, &self.b.dugme, simge_r, simge_c, a);
+                rt.SetTransform(&eski);
+            } else {
+                self.simge(rt, f, S_SIFIRLA, &self.b.dugme, simge_r, simge_c, a);
+            }
             self.yazi(rt, f, etiket, &self.b.minik, dikdortgen(tr.left + 28.0, tr.top, yg + 4.0, 24.0), if ust || taraniyor { BEYAZ } else { IKINCIL }, a);
             self.bolgeler.push((tr, Eylem::PilTara));
         }

@@ -55,8 +55,9 @@ pub(super) fn anim_kare_baslat(hwnd: HWND) {
     }
 }
 
-/// Yedek zamanlayici (is parcacigi yoksa) calisiyorsa durdur.
+/// Yedek zamanlayici (is parcacigi yoksa) calisiyorsa durdur ve kare is parcacigini uyut.
 pub(super) fn anim_kare_durdur(hwnd: HWND) {
+    ANIM_SURUYOR.store(false, std::sync::atomic::Ordering::Release);
     if matches!(ANIM_ISCI.get(), Some(None)) {
         unsafe {
             let _ = KillTimer(Some(hwnd), ZAMAN_ANIM);
