@@ -59,7 +59,7 @@ if ($pawnio) {
     }
     if ($winget) {
         try {
-            & $winget install --id namazso.PawnIO -e --accept-package-agreements --accept-source-agreements
+            & $winget install --id namazso.PawnIO --version 2.2.0 -e --accept-package-agreements --accept-source-agreements
         } catch {}
     } else {
         Write-Host 'winget was not found in WindowsApps; skipping winget install.'
@@ -79,7 +79,7 @@ Get-Process nimbo-temperature -ErrorAction SilentlyContinue | Stop-Process -Forc
 Start-Sleep -Milliseconds 300
 # This copy is registered below to run at logon with highest privileges, so verify it first:
 # a regular file (not a reparse point), from a folder standard users cannot write to,
-# matching its .sha256 sidecar when one is present.
+# matching its mandatory .sha256 sidecar (missing, non-regular, or user-writable sidecar aborts setup).
 $src = Get-Item -LiteralPath $helper -Force
 if ($src.PSIsContainer -or $src.Length -eq 0 -or (($src.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) {
     Write-Host 'nimbo-temperature.exe is not a regular file. Setup aborted.'
@@ -114,15 +114,24 @@ if (Test-WritableByStandardUsers -Path $helper -What 'helper file') {
     if (-not $Silent) { Read-Host 'Press Enter to close' }
     exit 1
 }
-$srcHash = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash
 $hashFile = "$helper.sha256"
-if (Test-Path -LiteralPath $hashFile) {
-    $expected = (((Get-Content -LiteralPath $hashFile -Raw) -split '\s+')[0]).Trim().ToUpperInvariant()
-    if ($expected -ne $srcHash) {
-        Write-Host 'nimbo-temperature.exe does not match nimbo-temperature.exe.sha256. Setup aborted.'
-        if (-not $Silent) { Read-Host 'Press Enter to close' }
-        exit 1
-    }
+$hashItem = Get-Item -LiteralPath $hashFile -Force -ErrorAction SilentlyContinue
+if (-not $hashItem -or $hashItem.PSIsContainer -or (($hashItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)) {
+    Write-Host 'nimbo-temperature.exe.sha256 is missing or not a regular file. Setup aborted.'
+    if (-not $Silent) { Read-Host 'Press Enter to close' }
+    exit 1
+}
+if (Test-WritableByStandardUsers -Path $hashFile -What 'checksum file') {
+    Write-Host "nimbo-temperature.exe.sha256 ($hashFile) is writable by standard users. Setup aborted."
+    if (-not $Silent) { Read-Host 'Press Enter to close' }
+    exit 1
+}
+$srcHash = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash
+$expected = (((Get-Content -LiteralPath $hashFile -Raw) -split '\s+')[0]).Trim().ToUpperInvariant()
+if ($expected -ne $srcHash) {
+    Write-Host 'nimbo-temperature.exe does not match nimbo-temperature.exe.sha256. Setup aborted.'
+    if (-not $Silent) { Read-Host 'Press Enter to close' }
+    exit 1
 }
 $secureHelper = Join-Path $installDir 'nimbo-temperature.exe'
 Copy-Item -LiteralPath $helper -Destination $secureHelper -Force

@@ -254,6 +254,19 @@ pub fn tara(api: &mut HidApi) -> Vec<Bulunan> {
             crate::settings::gunluk(&format!("pil: {ad} taramasi {} ms surdu", sure.as_millis()));
         }
     }
+    for b in crate::battery_sony::tara(api) {
+        ekle(&mut sonuc, b);
+    }
+    for b in crate::battery_hyperx::tara(api) {
+        ekle(&mut sonuc, b);
+    }
+    for b in crate::battery_hid_std::tara(api) {
+        let b_ad = sade_ad(b.ad).to_lowercase();
+        if sonuc.iter().any(|x| matches!(x.durum, Durum::Okundu(_)) && sade_ad(x.ad).to_lowercase() == b_ad) {
+            continue;
+        }
+        ekle(&mut sonuc, b);
+    }
     sonuc
 }
 

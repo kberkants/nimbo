@@ -36,18 +36,23 @@ use crate::battery_hid::sabitle;
 pub fn tur_tahmin(ad: &str) -> &'static str {
     let k = ad.to_lowercase();
     let var = |l: &[&str]| l.iter().any(|x| k.contains(x));
-    if var(&["mouse", "fare", "mx ", "trackpad"]) {
+    if var(&["mouse", "fare", "mx ", "trackpad", "trackball", "stylus", "tablet"]) {
         "mouse"
-    } else if var(&["keyboard", "klavye", "keys", "kbd"]) {
+    } else if var(&["keyboard", "klavye", "keys", "kbd", "numpad"]) {
         "keyboard"
-    } else if var(&["controller", "gamepad", "xbox", "dualsense", "dualshock", "joy-con", "pro controller"]) {
+    } else if var(&["controller", "gamepad", "xbox", "dualsense", "dualshock", "joy-con", "joycon", "pro controller"]) {
         "gamepad"
-    } else if var(&["head", "hands-free", "hands free", "a2dp", "blackshark", "kraken", "arctis", "cloud", "bud", "pods", "ear", "kulak", "wh-", "wf-", "jbl", "beats", "speaker", "hoparl", "audio"]) {
+    } else if var(&["head", "hands-free", "hands free", "a2dp", "blackshark", "kraken", "arctis", "cloud", "bud", "pods", "airpods", "earbud", "earphone", "headphone", "ear", "kulak", "wh-", "wf-", "jbl", "beats", "speaker", "hoparl", "audio"]) {
         "headset"
+    } else if var(&["ups"]) {
+        "diger"
     } else {
         "diger"
     }
 }
+
+/// Bluetooth pil dugumlerini tarayan SetupDi sayici siniflari (Hands-Free dahil).
+const BT_SAYICILAR: [&str; 4] = ["BTHENUM", "BTHLE", "BTHLEDEVICE", "BTHHFENUM"];
 
 pub fn tara() -> Vec<Genel> {
     let mut liste = bluetooth();
@@ -101,7 +106,7 @@ fn bluetooth() -> Vec<Genel> {
     // kap -> herhangi bir dugumu bagli mi
     let mut baglilik: Vec<(String, bool)> = Vec::new();
     let gatt = gatt_piller();
-    for sayici in ["BTHENUM", "BTHLE", "BTHLEDEVICE"] {
+    for sayici in BT_SAYICILAR {
         unsafe {
             let Ok(h) = SetupDiGetClassDevsW(None, &HSTRING::from(sayici), None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { continue };
             let mut i = 0;
@@ -179,7 +184,7 @@ pub fn bt_ozet() -> Vec<(String, bool, bool, bool)> {
     let gatt = gatt_piller();
     // kap -> (en kisa ad, bagli, pil ozelligi)
     let mut l: Vec<(String, String, bool, bool)> = Vec::new();
-    for sayici in ["BTHENUM", "BTHLE", "BTHLEDEVICE"] {
+    for sayici in BT_SAYICILAR {
         unsafe {
             let Ok(h) = SetupDiGetClassDevsW(None, &HSTRING::from(sayici), None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { continue };
             let mut i = 0;
@@ -224,11 +229,19 @@ pub fn bt_ozet() -> Vec<(String, bool, bool, bool)> {
         .collect()
 }
 
+fn gatt_ekle(liste: &mut Vec<(String, u8)>, kap: &str, seviye: u8) {
+    if let Some(x) = liste.iter_mut().find(|x| x.0 == kap) {
+        x.1 = x.1.min(seviye);
+    } else {
+        liste.push((kap.to_string(), seviye));
+    }
+}
+
 /// BLE pil servisi (0x180F) olan cihazlarin 0x2A19 pil seviyesi, Windows'un onbelleginden. (kap, seviye)
 fn gatt_piller() -> Vec<(String, u8)> {
     use windows::Win32::Devices::Bluetooth::{
-        BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE, BTH_LE_GATT_CHARACTERISTIC, BTH_LE_GATT_CHARACTERISTIC_VALUE,
-        BluetoothGATTGetCharacteristicValue, BluetoothGATTGetCharacteristics,
+        BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE, BLUETOOTH_GATT_FLAG_NONE, BTH_LE_GATT_CHARACTERISTIC,
+        BTH_LE_GATT_CHARACTERISTIC_VALUE, BluetoothGATTGetCharacteristicValue, BluetoothGATTGetCharacteristics,
     };
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         DIGCF_DEVICEINTERFACE, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SetupDiEnumDeviceInterfaces,
@@ -264,31 +277,43 @@ fn gatt_piller() -> Vec<(String, u8)> {
                 continue;
             };
             let yol = PCWSTR(std::ptr::addr_of!((*detay).DevicePath) as *const u16);
+            let bagli = ozellik(h, &d, &BAGLI).and_then(|v| v.first().copied()).is_some_and(|b| b != 0);
             let Ok(dosya) = CreateFileW(yol, GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) else {
                 continue;
             };
-            let mut adet = 0u16;
-            let _ = BluetoothGATTGetCharacteristics(dosya, None, None, &mut adet, BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE);
-            if adet > 0 && adet < 64 {
+            let oku = |bayrak: u32| -> Vec<u8> {
+                let mut degerler = Vec::new();
+                let mut adet = 0u16;
+                let _ = BluetoothGATTGetCharacteristics(dosya, None, None, &mut adet, bayrak);
+                if adet == 0 || adet >= 64 {
+                    return degerler;
+                }
                 let mut ozler = vec![BTH_LE_GATT_CHARACTERISTIC::default(); adet as usize];
                 let mut gercek = 0u16;
-                if BluetoothGATTGetCharacteristics(dosya, None, Some(&mut ozler), &mut gercek, BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE).is_ok() {
-                    for o in ozler.iter().take(gercek as usize) {
-                        if o.CharacteristicUuid.IsShortUuid == 0 || o.CharacteristicUuid.Value.ShortUuid != 0x2A19 || o.IsReadable == 0 {
-                            continue;
-                        }
-                        let mut deger = [0u32; 8];
-                        let dp = deger.as_mut_ptr() as *mut BTH_LE_GATT_CHARACTERISTIC_VALUE;
-                        let tamam = BluetoothGATTGetCharacteristicValue(dosya, o, 32, Some(dp), None, BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE).is_ok();
-                        if tamam && (*dp).DataSize >= 1 {
-                            let s = (*dp).Data[0];
-                            if s <= 100 {
-                                liste.push((kap.clone(), s));
-                            }
-                            break;
+                if BluetoothGATTGetCharacteristics(dosya, None, Some(&mut ozler), &mut gercek, bayrak).is_err() {
+                    return degerler;
+                }
+                for o in ozler.iter().take(gercek as usize) {
+                    if o.CharacteristicUuid.IsShortUuid == 0 || o.CharacteristicUuid.Value.ShortUuid != 0x2A19 || o.IsReadable == 0 {
+                        continue;
+                    }
+                    let mut deger = [0u32; 8];
+                    let dp = deger.as_mut_ptr() as *mut BTH_LE_GATT_CHARACTERISTIC_VALUE;
+                    if BluetoothGATTGetCharacteristicValue(dosya, o, 32, Some(dp), None, bayrak).is_ok() && (*dp).DataSize >= 1 {
+                        let s = (*dp).Data[0];
+                        if s <= 100 {
+                            degerler.push(s);
                         }
                     }
                 }
+                degerler
+            };
+            let mut degerler = oku(BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE);
+            if degerler.is_empty() && bagli {
+                degerler = oku(BLUETOOTH_GATT_FLAG_NONE);
+            }
+            for s in degerler {
+                gatt_ekle(&mut liste, &kap, s);
             }
             let _ = CloseHandle(dosya);
         }
@@ -354,7 +379,16 @@ fn laptop() -> Option<Genel> {
     })
 }
 
-/// Windows'un "pil" sinifindaki HID cihazlar (standart HID pil raporu veren fare, klavye, kulaklik...).
+/// Laptopun ACPI pili disindaki tum harici pil sinifi cihazlari (USB/HID/BT/UPS) taranir.
+fn harici_pil_mi(yol: &str) -> bool {
+    !yol.to_lowercase().contains("acpi#")
+}
+
+fn pil_adi(ad: String, yedek: impl FnOnce() -> String) -> String {
+    if ad.is_empty() { yedek() } else { ad }
+}
+
+/// Windows'un "pil" sinifindaki harici cihazlar (standart pil raporu veren fare, klavye, kulaklik, UPS...).
 /// Laptopun kendi (ACPI) pili atlanir; o `laptop()` ile geliyor. Sadece okunur.
 fn hid_piller() -> Vec<Genel> {
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
@@ -381,7 +415,8 @@ fn hid_piller() -> Vec<Genel> {
             let mut tampon = vec![0u64; 256];
             let detay = tampon.as_mut_ptr() as *mut windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVICE_INTERFACE_DETAIL_DATA_W;
             (*detay).cbSize = size_of::<windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
-            if SetupDiGetDeviceInterfaceDetailW(h, &ara, Some(detay), (tampon.len() * 8) as u32, None, None).is_err() {
+            let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            if SetupDiGetDeviceInterfaceDetailW(h, &ara, Some(detay), (tampon.len() * 8) as u32, None, Some(&mut d)).is_err() {
                 continue;
             }
             let yol_ptr = std::ptr::addr_of!((*detay).DevicePath) as *const u16;
@@ -390,7 +425,7 @@ fn hid_piller() -> Vec<Genel> {
                 n += 1;
             }
             let yol = String::from_utf16_lossy(std::slice::from_raw_parts(yol_ptr, n));
-            if !yol.to_lowercase().contains("hid#") {
+            if !harici_pil_mi(&yol) {
                 continue;
             }
             let Ok(dosya) = CreateFileW(
@@ -420,6 +455,12 @@ fn hid_piller() -> Vec<Genel> {
                 let mut ad_ham = [0u8; 256];
                 let bilgi_ok = sor(0, &mut bilgi);
                 let ad = if sor(4, &mut ad_ham) { yazi(&ad_ham) } else { String::new() };
+                let ad = pil_adi(ad, || {
+                    ozellik(h, &d, &DEVPKEY_Device_FriendlyName)
+                        .or_else(|| ozellik(h, &d, &DEVPKEY_NAME))
+                        .map(|v| yazi(&v))
+                        .unwrap_or_default()
+                });
                 let mut bekle = [0u8; 20];
                 bekle[..4].copy_from_slice(&etiket.to_le_bytes());
                 let mut durum = [0u8; 16];
@@ -465,5 +506,45 @@ mod testler {
         for g in super::tara() {
             println!("{} | {} | {} | %{} sarj={}", g.id, g.ad, g.tur, g.okuma.seviye, g.okuma.sarj);
         }
+    }
+
+    #[test]
+    fn tur_tahmini_genel_kelimeler() {
+        assert_eq!(super::tur_tahmin("Logitech MX Ergo Trackball"), "mouse");
+        assert_eq!(super::tur_tahmin("USB Numpad"), "keyboard");
+        assert_eq!(super::tur_tahmin("Joycon Pair"), "gamepad");
+        assert_eq!(super::tur_tahmin("AirPods Pro"), "headset");
+        assert_eq!(super::tur_tahmin("Wireless Earbud"), "headset");
+        assert_eq!(super::tur_tahmin("Earphone"), "headset");
+        assert_eq!(super::tur_tahmin("Headphone"), "headset");
+        assert_eq!(super::tur_tahmin("Stylus Pen"), "mouse");
+        assert_eq!(super::tur_tahmin("Graphics Tablet"), "mouse");
+        assert_eq!(super::tur_tahmin("Smart UPS"), "diger");
+    }
+
+    #[test]
+    fn bluetooth_sayici_listesi() {
+        assert!(super::BT_SAYICILAR.contains(&"BTHHFENUM"));
+    }
+
+    #[test]
+    fn gatt_en_dusuk_seviye() {
+        let mut l = Vec::new();
+        super::gatt_ekle(&mut l, "kap1", 80);
+        super::gatt_ekle(&mut l, "kap1", 55);
+        super::gatt_ekle(&mut l, "kap2", 90);
+        assert_eq!(l, vec![("kap1".to_string(), 55), ("kap2".to_string(), 90)]);
+    }
+
+    #[test]
+    fn hid_harici_pil_filtresi() {
+        assert!(super::harici_pil_mi(r"\\?\hid#vid_046d&pid_c539#7&1234#{0000}"));
+        assert!(super::harici_pil_mi(r"\\?\usb#vid_1234&pid_5678#5&abc#{0000}"));
+        assert!(super::harici_pil_mi(r"\\?\bthledevice#{0000}"));
+        assert!(super::harici_pil_mi(r"\\?\bthenum#{0000}"));
+        assert!(super::harici_pil_mi(r"\\?\usb#ups#1"));
+        assert!(!super::harici_pil_mi(r"\\?\acpi#pnp0c0a#1#{0000}"));
+        assert_eq!(super::pil_adi(String::new(), || "Yedek Ad".into()), "Yedek Ad");
+        assert_eq!(super::pil_adi("Bilinen Ad".into(), || panic!("yedek cagrilmamali")), "Bilinen Ad");
     }
 }

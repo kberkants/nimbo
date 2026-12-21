@@ -290,6 +290,11 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
 /// Ornek: Bluetooth'la bagli "MX Master 3S" hem `logi:` hem `bt:` olarak gelir. Adlardan biri
 /// otekini iceriyorsa ayni cihaz sayilir (marka okuyucusu sarj bilgisini de verdigi icin o kalir).
 fn ayni_cihaz(marka: &Cihaz, genel_id: &str, genel_ad: &str) -> bool {
+    if marka.id.starts_with("sony:") && genel_id.starts_with("kol:") {
+        let b = genel_ad.trim().to_lowercase();
+        let sony = ["dualsense", "dualshock", "sony", "playstation", "ps4", "ps5"];
+        return sony.iter().any(|k| b.contains(k)) || b == "wireless controller";
+    }
     if !(genel_id.starts_with("bt:") || genel_id.starts_with("hid:")) || marka.id.starts_with("bt:") {
         return false;
     }
@@ -391,5 +396,17 @@ mod testler {
         assert!(!ayni_cihaz(&c, "bt:abc", "MX"));
         assert!(!ayni_cihaz(&c, "kol:x", "MX Master 3S"));
         assert!(!ayni_cihaz(&c, "bt:abc", "Galaxy Buds"));
+    }
+
+    #[test]
+    fn sony_kol_ikizi() {
+        let ds = Cihaz { id: "sony:ce6", ad: "Sony DualSense", tur: "gamepad", hal: Hal::Kapali { son: None } };
+        assert!(ayni_cihaz(&ds, "kol:abc", "DualSense Wireless Controller"));
+        assert!(ayni_cihaz(&ds, "kol:abc", "Wireless Controller"));
+        assert!(!ayni_cihaz(&ds, "kol:abc", "Xbox Wireless Controller"));
+        let ds4 = Cihaz { id: "sony:5c4", ad: "Sony DualShock 4", tur: "gamepad", hal: Hal::Kapali { son: None } };
+        assert!(ayni_cihaz(&ds4, "kol:abc", "Wireless Controller"));
+        assert!(!ayni_cihaz(&ds4, "kol:abc", "Xbox Wireless Controller"));
+        assert!(!ayni_cihaz(&ds, "bt:abc", "DualSense Wireless Controller"));
     }
 }
