@@ -201,7 +201,50 @@ fn uzun_suredir_yoktu(id: &'static str) -> bool {
 }
 
 fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
+    if std::env::var("NIMBO_DEMO_PIL").is_ok_and(|v| v == "1") {
+        let (sonuclar, geneller) = demo_cihazlar();
+        tur_isle(sonuclar, geneller, ilk);
+        return;
+    }
     let sonuclar = battery_hid::tara(api);
+    let geneller = crate::battery_generic::tara();
+    tur_isle(sonuclar, geneller, ilk);
+}
+
+/// Yalnizca NIMBO_DEMO_PIL=1 iken donanim yerine kullanilan ornek cihazlar.
+fn demo_cihazlar() -> (Vec<battery_hid::Bulunan>, Vec<crate::battery_generic::Genel>) {
+    use crate::battery_generic::Genel;
+    use crate::battery_hid::{Bulunan, Durum, Okuma};
+    let b = |id: &'static str, ad: &'static str, tur: &'static str, seviye: u8, sarj: bool| Bulunan {
+        id,
+        ad,
+        tur,
+        durum: Durum::Okundu(Okuma { seviye, sarj, mv: None }),
+    };
+    let g = |id: &'static str, ad: &'static str, tur: &'static str, seviye: u8, sarj: bool| Genel {
+        id,
+        ad,
+        tur,
+        okuma: Okuma { seviye, sarj, mv: None },
+    };
+    let sonuclar = vec![
+        b("logi:logitech mx master 3s", "Logitech MX Master 3S", "mouse", 85, false),
+        b("razer:razer viper v2 pro", "Razer Viper V2 Pro", "mouse", 60, false),
+        b("compx:vxe r1 pro", "VXE R1 Pro", "mouse", 45, false),
+        b("ss:steelseries arctis nova 7", "SteelSeries Arctis Nova 7", "headset", 72, false),
+        b("corsair:corsair void elite", "Corsair Void Elite", "headset", 38, true),
+        b("sony:ce6", "Sony DualSense", "gamepad", 90, false),
+        b("hyperx:5b7", "HyperX Cloud III Wireless", "headset", 55, false),
+        b("hidstd:demo-tablet", "Tablet", "mouse", 65, false),
+    ];
+    let geneller = vec![
+        g("bt:demo-airpods", "AirPods Pro", "headset", 70, false),
+        g("kol:demo-xbox", "Xbox Wireless Controller", "gamepad", 82, true),
+    ];
+    (sonuclar, geneller)
+}
+
+fn tur_isle(sonuclar: Vec<battery_hid::Bulunan>, geneller: Vec<crate::battery_generic::Genel>, ilk: bool) {
     let sinir = SINIR.load(Ordering::Relaxed);
     let mut yeni: Vec<Cihaz> = Vec::new();
     let mut olaylar: Vec<Olay> = Vec::new();
@@ -247,7 +290,7 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
             yeni.push(Cihaz { id: s.id, ad: s.ad, tur: s.tur, hal });
         }
         // Markadan bagimsiz: Bluetooth, oyun kollari, laptop pili
-        for g in crate::battery_generic::tara() {
+        for g in geneller {
             if yeni.iter().any(|c| c.id == g.id) {
                 continue;
             }
@@ -408,5 +451,148 @@ mod testler {
         assert!(ayni_cihaz(&ds4, "kol:abc", "Wireless Controller"));
         assert!(!ayni_cihaz(&ds4, "kol:abc", "Xbox Wireless Controller"));
         assert!(!ayni_cihaz(&ds, "bt:abc", "DualSense Wireless Controller"));
+    }
+
+    static TEST_KILIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn sifirla() {
+        *kilit(&CIHAZLAR) = Vec::new();
+        kilit(&OLAYLAR).clear();
+        kilit(&SON_GORULME).clear();
+        kilit(&SON_UYARI).clear();
+        kilit(&SON_DOLDU).clear();
+        SINIR.store(20, Ordering::Relaxed);
+    }
+
+    struct Izole(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+    impl Drop for Izole {
+        fn drop(&mut self) {
+            sifirla();
+        }
+    }
+
+    fn izole() -> Izole {
+        let g = TEST_KILIT.lock().unwrap_or_else(|e| e.into_inner());
+        sifirla();
+        Izole(g)
+    }
+
+    fn acik(id: &'static str, ad: &'static str, tur: &'static str, seviye: u8, sarj: bool) -> battery_hid::Bulunan {
+        battery_hid::Bulunan {
+            id,
+            ad,
+            tur,
+            durum: Durum::Okundu(battery_hid::Okuma { seviye, sarj, mv: None }),
+        }
+    }
+
+    fn genel(id: &'static str, ad: &'static str, tur: &'static str, seviye: u8, sarj: bool) -> crate::battery_generic::Genel {
+        crate::battery_generic::Genel {
+            id,
+            ad,
+            tur,
+            okuma: battery_hid::Okuma { seviye, sarj, mv: None },
+        }
+    }
+
+    #[test]
+    fn tum_markalar_tur_isle_ile_algilanir() {
+        let _t = izole();
+        let sonuclar = vec![
+            acik("logi:logitech mx master 3s", "Logitech MX Master 3S", "mouse", 85, false),
+            acik("razer:razer viper v2 pro", "Razer Viper V2 Pro", "mouse", 60, false),
+            acik("compx:vxe r1 pro", "VXE R1 Pro", "mouse", 45, false),
+            acik("ss:steelseries arctis nova 7", "SteelSeries Arctis Nova 7", "headset", 72, false),
+            acik("corsair:corsair void elite", "Corsair Void Elite", "headset", 38, true),
+            acik("sony:ce6", "Sony DualSense", "gamepad", 90, false),
+            acik("sony:5c4", "Sony DualShock 4", "gamepad", 64, false),
+            acik("hyperx:1718", "HyperX Cloud II Wireless", "headset", 50, false),
+            acik("hyperx:5b7", "HyperX Cloud III Wireless", "headset", 55, false),
+            acik("hyperx:98d", "HyperX Cloud Alpha Wireless", "headset", 77, false),
+            acik("hyperx:16c4", "HyperX Cloud Flight Wireless", "headset", 33, false),
+            acik("hidstd:demo-tablet", "Tablet", "mouse", 65, false),
+        ];
+        let geneller = vec![
+            genel("bt:demo-airpods", "AirPods Pro", "headset", 70, false),
+            genel("kol:demo-xbox", "Xbox Wireless Controller", "gamepad", 82, true),
+            genel("laptop", "Laptop", "laptop", 95, true),
+        ];
+        tur_isle(sonuclar, geneller, true);
+        let cihazlar = kilit(&CIHAZLAR).clone();
+        assert_eq!(cihazlar.len(), 15);
+        let bul = |id: &str| cihazlar.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("eksik cihaz: {id}"));
+        for (id, seviye, sarj) in [
+            ("logi:logitech mx master 3s", 85u8, false),
+            ("razer:razer viper v2 pro", 60, false),
+            ("compx:vxe r1 pro", 45, false),
+            ("ss:steelseries arctis nova 7", 72, false),
+            ("corsair:corsair void elite", 38, true),
+            ("sony:ce6", 90, false),
+            ("sony:5c4", 64, false),
+            ("hyperx:1718", 50, false),
+            ("hyperx:5b7", 55, false),
+            ("hyperx:98d", 77, false),
+            ("hyperx:16c4", 33, false),
+            ("hidstd:demo-tablet", 65, false),
+            ("bt:demo-airpods", 70, false),
+            ("kol:demo-xbox", 82, true),
+            ("laptop", 95, true),
+        ] {
+            assert_eq!(bul(id).hal, Hal::Acik { seviye, sarj }, "{id}");
+        }
+        assert_eq!(bul("sony:ce6").tur, "gamepad");
+        assert_eq!(bul("hyperx:5b7").tur, "headset");
+        assert_eq!(bul("laptop").tur, "laptop");
+        assert_eq!(bul("hidstd:demo-tablet").tur, "mouse");
+    }
+
+    #[test]
+    fn logi_bt_ve_sony_kol_cift_karti_tekillestirir() {
+        let _t = izole();
+        let sonuclar = vec![
+            acik("logi:logitech mx master 3s", "Logitech MX Master 3S", "mouse", 85, false),
+            acik("sony:ce6", "Sony DualSense", "gamepad", 70, false),
+            acik("sony:5c4", "Sony DualShock 4", "gamepad", 62, false),
+        ];
+        let geneller = vec![
+            genel("bt:mx", "MX Master 3S", "mouse", 60, false),
+            genel("kol:dualsense", "DualSense Wireless Controller", "gamepad", 75, false),
+            genel("kol:ds4", "Wireless Controller", "gamepad", 66, false),
+        ];
+        tur_isle(sonuclar, geneller, true);
+        let cihazlar = kilit(&CIHAZLAR).clone();
+        assert_eq!(cihazlar.len(), 3);
+        assert!(cihazlar.iter().any(|c| c.id == "logi:logitech mx master 3s" && c.hal == Hal::Acik { seviye: 85, sarj: false }));
+        assert!(cihazlar.iter().any(|c| c.id == "sony:ce6" && c.hal == Hal::Acik { seviye: 70, sarj: false }));
+        assert!(cihazlar.iter().any(|c| c.id == "sony:5c4" && c.hal == Hal::Acik { seviye: 62, sarj: false }));
+        assert!(!cihazlar.iter().any(|c| c.id.starts_with("bt:") || c.id.starts_with("kol:")));
+    }
+
+    #[test]
+    fn ikinci_turda_azaldi_kritik_sarj_doldu_olaylari() {
+        let _t = izole();
+        let ilk_sonuclar = vec![
+            acik("logi:azaldi", "Logitech Azaldi", "mouse", 30, false),
+            acik("logi:kritik", "Logitech Kritik", "mouse", 25, false),
+            acik("razer:sarj", "Razer Sarj", "mouse", 50, false),
+            acik("ss:doldu", "SteelSeries Doldu", "headset", 99, true),
+        ];
+        tur_isle(ilk_sonuclar, Vec::new(), true);
+        assert!(kilit(&OLAYLAR).is_empty(), "ilk turda olay beklenmiyordu");
+        let ikinci_sonuclar = vec![
+            acik("logi:azaldi", "Logitech Azaldi", "mouse", 15, false),
+            acik("logi:kritik", "Logitech Kritik", "mouse", 4, false),
+            acik("razer:sarj", "Razer Sarj", "mouse", 50, true),
+            acik("ss:doldu", "SteelSeries Doldu", "headset", 100, true),
+        ];
+        tur_isle(ikinci_sonuclar, Vec::new(), false);
+        let olaylar: Vec<Olay> = kilit(&OLAYLAR).iter().cloned().collect();
+        assert_eq!(olaylar.len(), 4);
+        let var = |tur: OlayTur, ad: &str, seviye: u8| olaylar.iter().any(|o| o.tur == tur && o.ad == ad && o.seviye == seviye);
+        assert!(var(OlayTur::Azaldi, "Logitech Azaldi", 15));
+        assert!(var(OlayTur::Kritik, "Logitech Kritik", 4));
+        assert!(var(OlayTur::SarjBasladi, "Razer Sarj", 50));
+        assert!(var(OlayTur::Doldu, "SteelSeries Doldu", 100));
     }
 }
