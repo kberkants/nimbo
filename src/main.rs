@@ -959,8 +959,19 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
+/// Demo pil modu yalnizca gelistirme/deneme derlemelerinde etkin; yayin derlemesinde kapali.
+#[cfg(any(debug_assertions, feature = "deneme"))]
+fn demo_pil_aktif() -> bool {
+    std::env::var("NIMBO_DEMO_PIL").is_ok_and(|v| v == "1")
+}
+
+#[cfg(not(any(debug_assertions, feature = "deneme")))]
+fn demo_pil_aktif() -> bool {
+    false
+}
+
 fn main() {
-    let demo_pil = std::env::var("NIMBO_DEMO_PIL").is_ok_and(|v| v == "1");
+    let demo_pil = demo_pil_aktif();
     // Windows'un "Yuklu uygulamalar" listesinden gelen kaldirma istegi
     if std::env::args().any(|a| a == "--uninstall") {
         let ayar = Ayarlar::ac();

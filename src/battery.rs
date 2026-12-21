@@ -210,8 +210,15 @@ fn uzun_suredir_yoktu(id: &'static str) -> bool {
     }
 }
 
+/// Demo pil modu yalnizca gelistirme/deneme derlemelerinde etkin; yayin derlemesinde kapali.
+#[cfg(any(debug_assertions, feature = "deneme"))]
+fn demo_pil() -> bool {
+    std::env::var("NIMBO_DEMO_PIL").is_ok_and(|v| v == "1")
+}
+
 fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
-    if std::env::var("NIMBO_DEMO_PIL").is_ok_and(|v| v == "1") {
+    #[cfg(any(debug_assertions, feature = "deneme"))]
+    if demo_pil() {
         let (sonuclar, geneller) = demo_cihazlar();
         tur_isle(sonuclar, geneller, ilk);
         return;
@@ -222,6 +229,7 @@ fn tur_yap(api: &mut hidapi::HidApi, ilk: bool) {
 }
 
 /// Yalnizca NIMBO_DEMO_PIL=1 iken donanim yerine kullanilan ornek cihazlar.
+#[cfg(any(debug_assertions, feature = "deneme"))]
 fn demo_cihazlar() -> (Vec<battery_hid::Bulunan>, Vec<crate::battery_generic::Genel>) {
     use crate::battery_generic::Genel;
     use crate::battery_hid::{Bulunan, Durum, Okuma};

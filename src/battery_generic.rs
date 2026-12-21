@@ -9,11 +9,11 @@
 
 use crate::battery_hid::Okuma;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    DIGCF_ALLCLASSES, DIGCF_PRESENT, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
+    DIGCF_ALLCLASSES, DIGCF_PRESENT, HDEVINFO, SP_DEVINFO_DATA, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo,
     SetupDiGetClassDevsW, SetupDiGetDevicePropertyW,
 };
 use windows::Win32::Devices::Properties::{DEVPKEY_Device_ContainerId, DEVPKEY_Device_FriendlyName, DEVPKEY_NAME, DEVPROPTYPE};
-use windows::Win32::Foundation::DEVPROPKEY;
+use windows::Win32::Foundation::{CloseHandle, DEVPROPKEY, HANDLE};
 use windows::core::{GUID, HSTRING};
 
 /// Windows'un Bluetooth pil seviyesi ozelligi (0-100, tek bayt).
@@ -98,6 +98,28 @@ fn yazi(v: &[u8]) -> String {
     String::from_utf16_lossy(&u).trim().to_string()
 }
 
+/// SetupDi cihaz bilgi kumesi: kapsamdan cikinca (her dalda) serbest birakilir.
+struct SetupDiKaynak(HDEVINFO);
+
+impl Drop for SetupDiKaynak {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = SetupDiDestroyDeviceInfoList(self.0);
+        }
+    }
+}
+
+/// Acik cihaz dosyasi: kapsamdan cikinca (her dalda) kapatilir.
+struct DosyaKaynak(HANDLE);
+
+impl Drop for DosyaKaynak {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
 /// Bluetooth cihazlar. Bir cihazin birden cok dugumu olabilir (or. kulaklikta ses ve arama servisleri);
 /// ayni kaptakiler (container) tek cihaz sayilir, adi en kisa olan alinir.
 fn bluetooth() -> Vec<Genel> {
@@ -107,61 +129,60 @@ fn bluetooth() -> Vec<Genel> {
     let mut baglilik: Vec<(String, bool)> = Vec::new();
     let gatt = gatt_piller();
     for sayici in BT_SAYICILAR {
-        unsafe {
-            let Ok(h) = SetupDiGetClassDevsW(None, &HSTRING::from(sayici), None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { continue };
-            let mut i = 0;
-            loop {
-                let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-                if SetupDiEnumDeviceInfo(h, i, &mut d).is_err() {
-                    break;
-                }
-                i += 1;
-                let kap = ozellik(h, &d, &DEVPKEY_Device_ContainerId)
-                    .filter(|v| v.len() >= 16)
-                    .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>());
-                if let (Some(k), Some(b)) = (&kap, ozellik(h, &d, &BAGLI).and_then(|v| v.first().copied())) {
-                    // DEVPROP_BOOLEAN: 0 yanlis, 0xFF dogru
-                    match baglilik.iter_mut().find(|x| &x.0 == k) {
-                        Some(x) => x.1 |= b != 0,
-                        None => baglilik.push((k.clone(), b != 0)),
-                    }
-                }
-                let seviye = match ozellik(h, &d, &BT_PIL).and_then(|p| p.first().copied()) {
-                    Some(s) => s,
-                    // sadece cihaz dugumu (BTHLE): servis dugumlerinin adlari "Generic Attribute..." gibi
-                    None if sayici == "BTHLE" => match kap.as_ref().and_then(|k| gatt.iter().find(|g| &g.0 == k)) {
-                        Some(g) => g.1,
-                        None => continue,
-                    },
-                    None => continue,
-                };
-                if seviye > 100 {
-                    continue;
-                }
-                let ad = ozellik(h, &d, &DEVPKEY_Device_FriendlyName)
-                    .or_else(|| ozellik(h, &d, &DEVPKEY_NAME))
-                    .map(|v| yazi(&v))
-                    .unwrap_or_default();
-                // tur ham addan ("... Hands-Free AG" kulaklik demek), gosterilen ad eksiz
-                let tur = tur_tahmin(&ad);
-                let ad = sade_ad(&ad);
-                let kap = kap.unwrap_or_else(|| ad.clone());
-                if ad.is_empty() {
-                    continue;
-                }
-                match bulunan.iter_mut().find(|b| b.0 == kap) {
-                    Some(b) => {
-                        if ad.chars().count() < b.1.chars().count() {
-                            b.1 = ad;
-                        }
-                        if b.3 == "diger" {
-                            b.3 = tur;
-                        }
-                    }
-                    None => bulunan.push((kap, ad, seviye, tur)),
+        let genis = HSTRING::from(sayici);
+        let Ok(h) = (unsafe { SetupDiGetClassDevsW(None, &genis, None, DIGCF_ALLCLASSES | DIGCF_PRESENT) }) else { continue };
+        let h = SetupDiKaynak(h);
+        let mut i = 0;
+        loop {
+            let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            if unsafe { SetupDiEnumDeviceInfo(h.0, i, &mut d) }.is_err() {
+                break;
+            }
+            i += 1;
+            let kap = ozellik(h.0, &d, &DEVPKEY_Device_ContainerId)
+                .filter(|v| v.len() >= 16)
+                .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>());
+            if let (Some(k), Some(b)) = (&kap, ozellik(h.0, &d, &BAGLI).and_then(|v| v.first().copied())) {
+                // DEVPROP_BOOLEAN: 0 yanlis, 0xFF dogru
+                match baglilik.iter_mut().find(|x| &x.0 == k) {
+                    Some(x) => x.1 |= b != 0,
+                    None => baglilik.push((k.clone(), b != 0)),
                 }
             }
-            let _ = SetupDiDestroyDeviceInfoList(h);
+            let seviye = match ozellik(h.0, &d, &BT_PIL).and_then(|p| p.first().copied()) {
+                Some(s) => s,
+                // sadece cihaz dugumu (BTHLE): servis dugumlerinin adlari "Generic Attribute..." gibi
+                None if sayici == "BTHLE" => match kap.as_ref().and_then(|k| gatt.iter().find(|g| &g.0 == k)) {
+                    Some(g) => g.1,
+                    None => continue,
+                },
+                None => continue,
+            };
+            if seviye > 100 {
+                continue;
+            }
+            let ad = ozellik(h.0, &d, &DEVPKEY_Device_FriendlyName)
+                .or_else(|| ozellik(h.0, &d, &DEVPKEY_NAME))
+                .map(|v| yazi(&v))
+                .unwrap_or_default();
+            // tur ham addan ("... Hands-Free AG" kulaklik demek), gosterilen ad eksiz
+            let tur = tur_tahmin(&ad);
+            let ad = sade_ad(&ad);
+            let kap = kap.unwrap_or_else(|| ad.clone());
+            if ad.is_empty() {
+                continue;
+            }
+            match bulunan.iter_mut().find(|b| b.0 == kap) {
+                Some(b) => {
+                    if ad.chars().count() < b.1.chars().count() {
+                        b.1 = ad;
+                    }
+                    if b.3 == "diger" {
+                        b.3 = tur;
+                    }
+                }
+                None => bulunan.push((kap, ad, seviye, tur)),
+            }
         }
     }
     bulunan
@@ -185,39 +206,38 @@ pub fn bt_ozet() -> Vec<(String, bool, bool, bool)> {
     // kap -> (en kisa ad, bagli, pil ozelligi)
     let mut l: Vec<(String, String, bool, bool)> = Vec::new();
     for sayici in BT_SAYICILAR {
-        unsafe {
-            let Ok(h) = SetupDiGetClassDevsW(None, &HSTRING::from(sayici), None, DIGCF_ALLCLASSES | DIGCF_PRESENT) else { continue };
-            let mut i = 0;
-            loop {
-                let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-                if SetupDiEnumDeviceInfo(h, i, &mut d).is_err() {
-                    break;
-                }
-                i += 1;
-                let Some(kap) = ozellik(h, &d, &DEVPKEY_Device_ContainerId)
-                    .filter(|v| v.len() >= 16)
-                    .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
-                else {
-                    continue;
-                };
-                let ad = ozellik(h, &d, &DEVPKEY_Device_FriendlyName)
-                    .or_else(|| ozellik(h, &d, &DEVPKEY_NAME))
-                    .map(|v| sade_ad(&yazi(&v)))
-                    .unwrap_or_default();
-                let bagli = ozellik(h, &d, &BAGLI).and_then(|v| v.first().copied()).is_some_and(|b| b != 0);
-                let pil = ozellik(h, &d, &BT_PIL).and_then(|v| v.first().copied()).is_some_and(|b| b <= 100);
-                match l.iter_mut().find(|x| x.0 == kap) {
-                    Some(x) => {
-                        if !ad.is_empty() && (x.1.is_empty() || ad.chars().count() < x.1.chars().count()) {
-                            x.1 = ad;
-                        }
-                        x.2 |= bagli;
-                        x.3 |= pil;
-                    }
-                    None => l.push((kap, ad, bagli, pil)),
-                }
+        let genis = HSTRING::from(sayici);
+        let Ok(h) = (unsafe { SetupDiGetClassDevsW(None, &genis, None, DIGCF_ALLCLASSES | DIGCF_PRESENT) }) else { continue };
+        let h = SetupDiKaynak(h);
+        let mut i = 0;
+        loop {
+            let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            if unsafe { SetupDiEnumDeviceInfo(h.0, i, &mut d) }.is_err() {
+                break;
             }
-            let _ = SetupDiDestroyDeviceInfoList(h);
+            i += 1;
+            let Some(kap) = ozellik(h.0, &d, &DEVPKEY_Device_ContainerId)
+                .filter(|v| v.len() >= 16)
+                .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
+            else {
+                continue;
+            };
+            let ad = ozellik(h.0, &d, &DEVPKEY_Device_FriendlyName)
+                .or_else(|| ozellik(h.0, &d, &DEVPKEY_NAME))
+                .map(|v| sade_ad(&yazi(&v)))
+                .unwrap_or_default();
+            let bagli = ozellik(h.0, &d, &BAGLI).and_then(|v| v.first().copied()).is_some_and(|b| b != 0);
+            let pil = ozellik(h.0, &d, &BT_PIL).and_then(|v| v.first().copied()).is_some_and(|b| b <= 100);
+            match l.iter_mut().find(|x| x.0 == kap) {
+                Some(x) => {
+                    if !ad.is_empty() && (x.1.is_empty() || ad.chars().count() < x.1.chars().count()) {
+                        x.1 = ad;
+                    }
+                    x.2 |= bagli;
+                    x.3 |= pil;
+                }
+                None => l.push((kap, ad, bagli, pil)),
+            }
         }
     }
     l.into_iter()
@@ -247,77 +267,99 @@ fn gatt_piller() -> Vec<(String, u8)> {
         DIGCF_DEVICEINTERFACE, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W, SetupDiEnumDeviceInterfaces,
         SetupDiGetDeviceInterfaceDetailW,
     };
-    use windows::Win32::Foundation::{CloseHandle, GENERIC_READ};
+    use windows::Win32::Foundation::GENERIC_READ;
     use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
     use windows::core::PCWSTR;
     const PIL_SERVISI: GUID = GUID::from_u128(0x0000180F_0000_1000_8000_00805F9B34FB);
     let mut liste = Vec::new();
-    unsafe {
-        let Ok(h) = SetupDiGetClassDevsW(Some(&PIL_SERVISI), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else {
-            return liste;
-        };
-        let mut i = 0;
-        loop {
-            let mut ara = SP_DEVICE_INTERFACE_DATA { cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
-            if SetupDiEnumDeviceInterfaces(h, None, &PIL_SERVISI, i, &mut ara).is_err() {
-                break;
-            }
-            i += 1;
-            let mut tampon = vec![0u64; 256];
-            let detay = tampon.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+    let Ok(h) = (unsafe {
+        SetupDiGetClassDevsW(Some(&PIL_SERVISI), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)
+    }) else {
+        return liste;
+    };
+    let h = SetupDiKaynak(h);
+    let mut i = 0;
+    loop {
+        let mut ara = SP_DEVICE_INTERFACE_DATA { cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+        if unsafe { SetupDiEnumDeviceInterfaces(h.0, None, &PIL_SERVISI, i, &mut ara) }.is_err() {
+            break;
+        }
+        i += 1;
+        let mut tampon = vec![0u64; 256];
+        let detay = tampon.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+        unsafe {
             (*detay).cbSize = size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
-            let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-            if SetupDiGetDeviceInterfaceDetailW(h, &ara, Some(detay), (tampon.len() * 8) as u32, None, Some(&mut d)).is_err() {
-                continue;
+        }
+        let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+        if unsafe {
+            SetupDiGetDeviceInterfaceDetailW(h.0, &ara, Some(detay), (tampon.len() * 8) as u32, None, Some(&mut d))
+        }
+        .is_err()
+        {
+            continue;
+        }
+        let Some(kap) = ozellik(h.0, &d, &DEVPKEY_Device_ContainerId)
+            .filter(|v| v.len() >= 16)
+            .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
+        else {
+            continue;
+        };
+        let yol = unsafe { PCWSTR(std::ptr::addr_of!((*detay).DevicePath) as *const u16) };
+        let bagli = ozellik(h.0, &d, &BAGLI).and_then(|v| v.first().copied()).is_some_and(|b| b != 0);
+        let Ok(dosya) = (unsafe {
+            CreateFileW(
+                yol,
+                GENERIC_READ.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                None,
+            )
+        }) else {
+            continue;
+        };
+        let dosya = DosyaKaynak(dosya);
+        let dosya_h = dosya.0;
+        let oku = |bayrak: u32| -> Vec<u8> {
+            let mut degerler = Vec::new();
+            let mut adet = 0u16;
+            let _ = unsafe { BluetoothGATTGetCharacteristics(dosya_h, None, None, &mut adet, bayrak) };
+            if adet == 0 || adet >= 64 {
+                return degerler;
             }
-            let Some(kap) = ozellik(h, &d, &DEVPKEY_Device_ContainerId)
-                .filter(|v| v.len() >= 16)
-                .map(|v| v[..16].iter().map(|b| format!("{b:02x}")).collect::<String>())
-            else {
-                continue;
-            };
-            let yol = PCWSTR(std::ptr::addr_of!((*detay).DevicePath) as *const u16);
-            let bagli = ozellik(h, &d, &BAGLI).and_then(|v| v.first().copied()).is_some_and(|b| b != 0);
-            let Ok(dosya) = CreateFileW(yol, GENERIC_READ.0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) else {
-                continue;
-            };
-            let oku = |bayrak: u32| -> Vec<u8> {
-                let mut degerler = Vec::new();
-                let mut adet = 0u16;
-                let _ = BluetoothGATTGetCharacteristics(dosya, None, None, &mut adet, bayrak);
-                if adet == 0 || adet >= 64 {
-                    return degerler;
+            let mut ozler = vec![BTH_LE_GATT_CHARACTERISTIC::default(); adet as usize];
+            let mut gercek = 0u16;
+            if unsafe { BluetoothGATTGetCharacteristics(dosya_h, None, Some(&mut ozler), &mut gercek, bayrak) }.is_err() {
+                return degerler;
+            }
+            for o in ozler.iter().take(gercek as usize) {
+                let uuid_ok = o.CharacteristicUuid.IsShortUuid != 0 && unsafe { o.CharacteristicUuid.Value.ShortUuid } == 0x2A19;
+                if !uuid_ok || o.IsReadable == 0 {
+                    continue;
                 }
-                let mut ozler = vec![BTH_LE_GATT_CHARACTERISTIC::default(); adet as usize];
-                let mut gercek = 0u16;
-                if BluetoothGATTGetCharacteristics(dosya, None, Some(&mut ozler), &mut gercek, bayrak).is_err() {
-                    return degerler;
-                }
-                for o in ozler.iter().take(gercek as usize) {
-                    if o.CharacteristicUuid.IsShortUuid == 0 || o.CharacteristicUuid.Value.ShortUuid != 0x2A19 || o.IsReadable == 0 {
-                        continue;
-                    }
-                    let mut deger = [0u32; 8];
-                    let dp = deger.as_mut_ptr() as *mut BTH_LE_GATT_CHARACTERISTIC_VALUE;
-                    if BluetoothGATTGetCharacteristicValue(dosya, o, 32, Some(dp), None, bayrak).is_ok() && (*dp).DataSize >= 1 {
-                        let s = (*dp).Data[0];
+                let mut deger = [0u32; 8];
+                let dp = deger.as_mut_ptr() as *mut BTH_LE_GATT_CHARACTERISTIC_VALUE;
+                let ok = unsafe { BluetoothGATTGetCharacteristicValue(dosya_h, o, 32, Some(dp), None, bayrak) }.is_ok();
+                if ok {
+                    let boy = unsafe { (*dp).DataSize };
+                    if boy >= 1 {
+                        let s = unsafe { (*dp).Data[0] };
                         if s <= 100 {
                             degerler.push(s);
                         }
                     }
                 }
-                degerler
-            };
-            let mut degerler = oku(BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE);
-            if degerler.is_empty() && bagli {
-                degerler = oku(BLUETOOTH_GATT_FLAG_NONE);
             }
-            for s in degerler {
-                gatt_ekle(&mut liste, &kap, s);
-            }
-            let _ = CloseHandle(dosya);
+            degerler
+        };
+        let mut degerler = oku(BLUETOOTH_GATT_FLAG_FORCE_READ_FROM_CACHE);
+        if degerler.is_empty() && bagli {
+            degerler = oku(BLUETOOTH_GATT_FLAG_NONE);
         }
-        let _ = SetupDiDestroyDeviceInfoList(h);
+        for s in degerler {
+            gatt_ekle(&mut liste, &kap, s);
+        }
     }
     liste
 }
@@ -395,106 +437,155 @@ fn hid_piller() -> Vec<Genel> {
         DIGCF_DEVICEINTERFACE, GUID_DEVCLASS_BATTERY, SP_DEVICE_INTERFACE_DATA, SetupDiEnumDeviceInterfaces,
         SetupDiGetDeviceInterfaceDetailW,
     };
-    use windows::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE};
+    use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
     use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
     use windows::Win32::System::IO::DeviceIoControl;
     use windows::core::PCWSTR;
     let mut liste = Vec::new();
-    unsafe {
-        let Ok(h) = SetupDiGetClassDevsW(Some(&GUID_DEVCLASS_BATTERY), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE) else {
-            return liste;
-        };
-        let mut i = 0;
-        loop {
-            let mut ara = SP_DEVICE_INTERFACE_DATA { cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
-            if SetupDiEnumDeviceInterfaces(h, None, &GUID_DEVCLASS_BATTERY, i, &mut ara).is_err() {
-                break;
-            }
-            i += 1;
-            // ayrinti: cbSize (4/8) + yol (UTF-16)
-            let mut tampon = vec![0u64; 256];
-            let detay = tampon.as_mut_ptr() as *mut windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+    let Ok(h) = (unsafe {
+        SetupDiGetClassDevsW(Some(&GUID_DEVCLASS_BATTERY), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)
+    }) else {
+        return liste;
+    };
+    let h = SetupDiKaynak(h);
+    let mut i = 0;
+    loop {
+        let mut ara = SP_DEVICE_INTERFACE_DATA { cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
+        if unsafe { SetupDiEnumDeviceInterfaces(h.0, None, &GUID_DEVCLASS_BATTERY, i, &mut ara) }.is_err() {
+            break;
+        }
+        i += 1;
+        // ayrinti: cbSize (4/8) + yol (UTF-16)
+        let mut tampon = vec![0u64; 256];
+        let detay = tampon.as_mut_ptr() as *mut windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+        unsafe {
             (*detay).cbSize = size_of::<windows::Win32::Devices::DeviceAndDriverInstallation::SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
-            let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-            if SetupDiGetDeviceInterfaceDetailW(h, &ara, Some(detay), (tampon.len() * 8) as u32, None, Some(&mut d)).is_err() {
-                continue;
-            }
-            let yol_ptr = std::ptr::addr_of!((*detay).DevicePath) as *const u16;
+        }
+        let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+        if unsafe {
+            SetupDiGetDeviceInterfaceDetailW(h.0, &ara, Some(detay), (tampon.len() * 8) as u32, None, Some(&mut d))
+        }
+        .is_err()
+        {
+            continue;
+        }
+        let (yol_ptr, n) = unsafe {
+            let p = std::ptr::addr_of!((*detay).DevicePath) as *const u16;
             let mut n = 0;
-            while *yol_ptr.add(n) != 0 && n < 900 {
+            while *p.add(n) != 0 && n < 900 {
                 n += 1;
             }
-            let yol = String::from_utf16_lossy(std::slice::from_raw_parts(yol_ptr, n));
-            if !harici_pil_mi(&yol) {
-                continue;
-            }
-            let Ok(dosya) = CreateFileW(
-                PCWSTR(HSTRING::from(yol.as_str()).as_ptr()),
+            (p, n)
+        };
+        let yol = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(yol_ptr, n) });
+        if !harici_pil_mi(&yol) {
+            continue;
+        }
+        let genis = HSTRING::from(yol.as_str());
+        let Ok(dosya) = (unsafe {
+            CreateFileW(
+                PCWSTR(genis.as_ptr()),
                 GENERIC_READ.0 | GENERIC_WRITE.0,
                 FILE_SHARE_READ | FILE_SHARE_WRITE,
                 None,
                 OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL,
                 None,
-            ) else {
-                continue;
+            )
+        }) else {
+            continue;
+        };
+        let dosya = DosyaKaynak(dosya);
+        let dosya_h = dosya.0;
+        let mut dondu = 0u32;
+        let mut etiket = 0u32;
+        let bekle = 0u32;
+        let ok = unsafe {
+            DeviceIoControl(
+                dosya_h,
+                0x294040,
+                Some(&bekle as *const u32 as *const _),
+                4,
+                Some(&mut etiket as *mut u32 as *mut _),
+                4,
+                Some(&mut dondu),
+                None,
+            )
+        }
+        .is_ok();
+        if ok && etiket != 0 {
+            let sor = |seviye: u32, cikti: &mut [u8]| -> bool {
+                let mut girdi = [0u8; 12];
+                girdi[..4].copy_from_slice(&etiket.to_le_bytes());
+                girdi[4..8].copy_from_slice(&seviye.to_le_bytes());
+                let mut donen = 0u32;
+                unsafe {
+                    DeviceIoControl(
+                        dosya_h,
+                        0x294044,
+                        Some(girdi.as_ptr() as *const _),
+                        12,
+                        Some(cikti.as_mut_ptr() as *mut _),
+                        cikti.len() as u32,
+                        Some(&mut donen),
+                        None,
+                    )
+                }
+                .is_ok()
             };
-            let mut dondu = 0u32;
-            let mut etiket = 0u32;
-            let bekle = 0u32;
-            let ok = DeviceIoControl(dosya, 0x294040, Some(&bekle as *const u32 as *const _), 4, Some(&mut etiket as *mut u32 as *mut _), 4, Some(&mut dondu), None).is_ok();
-            if ok && etiket != 0 {
-                let sor = |seviye: u32, cikti: &mut [u8]| -> bool {
-                    let mut girdi = [0u8; 12];
-                    girdi[..4].copy_from_slice(&etiket.to_le_bytes());
-                    girdi[4..8].copy_from_slice(&seviye.to_le_bytes());
-                    let mut d = 0u32;
-                    DeviceIoControl(dosya, 0x294044, Some(girdi.as_ptr() as *const _), 12, Some(cikti.as_mut_ptr() as *mut _), cikti.len() as u32, Some(&mut d), None).is_ok()
+            let mut bilgi = [0u8; 36];
+            let mut ad_ham = [0u8; 256];
+            let bilgi_ok = sor(0, &mut bilgi);
+            let ad = if sor(4, &mut ad_ham) { yazi(&ad_ham) } else { String::new() };
+            let ad = pil_adi(ad, || {
+                ozellik(h.0, &d, &DEVPKEY_Device_FriendlyName)
+                    .or_else(|| ozellik(h.0, &d, &DEVPKEY_NAME))
+                    .map(|v| yazi(&v))
+                    .unwrap_or_default()
+            });
+            let mut bekle = [0u8; 20];
+            bekle[..4].copy_from_slice(&etiket.to_le_bytes());
+            let mut durum = [0u8; 16];
+            let mut donen = 0u32;
+            let durum_ok = unsafe {
+                DeviceIoControl(
+                    dosya_h,
+                    0x29404C,
+                    Some(bekle.as_ptr() as *const _),
+                    20,
+                    Some(durum.as_mut_ptr() as *mut _),
+                    16,
+                    Some(&mut donen),
+                    None,
+                )
+            }
+            .is_ok();
+            if bilgi_ok && durum_ok {
+                let u = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+                let (_yetenek, tam) = (u(&bilgi, 0), u(&bilgi, 16));
+                let (guc, kap) = (u(&durum, 0), u(&durum, 4));
+                let seviye = if tam > 0 && tam != 0xFFFF_FFFF {
+                    (kap as u64 * 100 / tam as u64).min(100) as u32
+                } else {
+                    kap.min(100)
                 };
-                let mut bilgi = [0u8; 36];
-                let mut ad_ham = [0u8; 256];
-                let bilgi_ok = sor(0, &mut bilgi);
-                let ad = if sor(4, &mut ad_ham) { yazi(&ad_ham) } else { String::new() };
-                let ad = pil_adi(ad, || {
-                    ozellik(h, &d, &DEVPKEY_Device_FriendlyName)
-                        .or_else(|| ozellik(h, &d, &DEVPKEY_NAME))
-                        .map(|v| yazi(&v))
-                        .unwrap_or_default()
-                });
-                let mut bekle = [0u8; 20];
-                bekle[..4].copy_from_slice(&etiket.to_le_bytes());
-                let mut durum = [0u8; 16];
-                let mut d = 0u32;
-                let durum_ok = DeviceIoControl(dosya, 0x29404C, Some(bekle.as_ptr() as *const _), 20, Some(durum.as_mut_ptr() as *mut _), 16, Some(&mut d), None).is_ok();
-                if bilgi_ok && durum_ok {
-                    let u = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-                    let (_yetenek, tam) = (u(&bilgi, 0), u(&bilgi, 16));
-                    let (guc, kap) = (u(&durum, 0), u(&durum, 4));
-                    let seviye = if tam > 0 && tam != 0xFFFF_FFFF {
-                        (kap as u64 * 100 / tam as u64).min(100) as u32
+                if kap != 0xFFFF_FFFF {
+                    let ad = if ad.is_empty() { "HID".to_string() } else { ad };
+                    let id = if ad == "HID" {
+                        let h = yol.bytes().fold(0xcbf29ce484222325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100000001b3));
+                        format!("hid:{h:x}")
                     } else {
-                        kap.min(100)
+                        format!("hid:{ad}")
                     };
-                    if kap != 0xFFFF_FFFF {
-                        let ad = if ad.is_empty() { "HID".to_string() } else { ad };
-                        let id = if ad == "HID" {
-                            let h = yol.bytes().fold(0xcbf29ce484222325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100000001b3));
-                            format!("hid:{h:x}")
-                        } else {
-                            format!("hid:{ad}")
-                        };
-                        liste.push(Genel {
-                            id: sabitle(id),
-                            tur: tur_tahmin(&ad),
-                            ad: sabitle(ad),
-                            okuma: Okuma { seviye: seviye as u8, sarj: guc & 4 != 0, mv: None },
-                        });
-                    }
+                    liste.push(Genel {
+                        id: sabitle(id),
+                        tur: tur_tahmin(&ad),
+                        ad: sabitle(ad),
+                        okuma: Okuma { seviye: seviye as u8, sarj: guc & 4 != 0, mv: None },
+                    });
                 }
             }
-            let _ = CloseHandle(dosya);
         }
-        let _ = SetupDiDestroyDeviceInfoList(h);
     }
     liste
 }
