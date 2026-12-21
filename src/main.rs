@@ -960,6 +960,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
 }
 
 fn main() {
+    let demo_pil = std::env::var("NIMBO_DEMO_PIL").is_ok_and(|v| v == "1");
     // Windows'un "Yuklu uygulamalar" listesinden gelen kaldirma istegi
     if std::env::args().any(|a| a == "--uninstall") {
         let ayar = Ayarlar::ac();
@@ -973,11 +974,11 @@ fn main() {
     }
     unsafe {
         // Tek kopya
-        // deneme surumu kendi kilidini kullanir: kullanicinin gercek Nimbo'su acikken de denenebilsin
+        // deneme/demo surumu kendi kilidini kullanir: kullanicinin gercek Nimbo'su acikken de calisabilsin
         #[cfg(feature = "deneme")]
-        let _kilit = CreateMutexW(None, true, w!("Local\\AdaTekKopyaDeneme"));
+        let _kilit = CreateMutexW(None, true, if demo_pil { w!("Local\\AdaTekKopyaDemo") } else { w!("Local\\AdaTekKopyaDeneme") });
         #[cfg(not(feature = "deneme"))]
-        let _kilit = CreateMutexW(None, true, w!("Local\\AdaTekKopya"));
+        let _kilit = CreateMutexW(None, true, if demo_pil { w!("Local\\AdaTekKopyaDemo") } else { w!("Local\\AdaTekKopya") });
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return;
         }
@@ -993,7 +994,7 @@ fn main() {
             ayar.hava_konum = ayar.hava_sehir.take().and_then(|a| weather::eski_sehir(&a));
         }
         // Ilk acilis: kucuk kurulum penceresi (masaustu kisayolu, Windows ile baslama, Baslat menusu)
-        if ayar.masaustu_sorulsun {
+        if !demo_pil && ayar.masaustu_sorulsun {
             ayar.masaustu_sorulsun = false;
             let Some(s) = setup::goster(setup::Secim { masaustu: ayar.masaustu_kisayol, baslangic: ayar.baslangicta, baslat: ayar.uygulama_listesi }) else {
                 // kurulum iptal edildi: hicbir sey yazilmadan kapan (bir sonraki acilista yine sorulur)
@@ -1007,11 +1008,13 @@ fn main() {
             uninstall::masaustu_kisayolu(ayar.masaustu_kisayol);
         }
         // Baslangic kaydi elle silinmis ya da exe tasinmis olabilir: ayara uydur
-        if ayar.baslangicta != settings::baslangicta_mi() {
+        if !demo_pil && ayar.baslangicta != settings::baslangicta_mi() {
             settings::baslangic_ayarla(ayar.baslangicta);
         }
         // Windows uygulama listesi kaydi (yol ve surum guncel kalsin)
-        uninstall::liste_kaydi(ayar.uygulama_listesi);
+        if !demo_pil {
+            uninstall::liste_kaydi(ayar.uygulama_listesi);
+        }
 
         let ornek = GetModuleHandleW(None).unwrap_or_default();
         let sinif = WNDCLASSW {
