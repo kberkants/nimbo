@@ -59,12 +59,14 @@ pub fn ayarla(cihaz: &str, seviye: u8) {
 
 pub fn baslat(haber: fn()) {
     let (tx, rx) = mpsc::channel::<Is>();
-    *crate::battery::kilit(&KANAL) = Some(tx);
-    std::thread::Builder::new()
+    match std::thread::Builder::new()
         .name("parlaklik".into())
         .stack_size(256 * 1024)
         .spawn(move || dongu(rx, haber))
-        .ok();
+    {
+        Ok(_) => *crate::battery::kilit(&KANAL) = Some(tx),
+        Err(e) => crate::settings::gunluk(&format!("parlaklik baslatilamadi: {e}")),
+    }
 }
 
 struct Tutamak {

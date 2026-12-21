@@ -51,10 +51,12 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
             }
         }
         if okumalar.is_empty() {
-            if !void {
+            if void {
+                okumalar.push((0, Durum::Sessiz));
+            } else {
                 battery_hid::basarisiz(&anahtar);
+                continue;
             }
-            continue;
         }
         if !void {
             battery_hid::basarili(&anahtar);

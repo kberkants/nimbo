@@ -188,7 +188,7 @@ pub fn tara(api: &HidApi) -> Vec<Bulunan> {
         'kol: for k in &koleksiyonlar {
             let Ok(dev) = k.open_device(api) else { continue };
             for &islem in islemler {
-                let Some(c) = sor(&dev, islem, 0x80) else { continue 'kol };
+                let Some(c) = sor(&dev, islem, 0x80) else { continue };
                 rapor_var = true;
                 match c {
                     Cevap::Tamam(ham) => {

@@ -33,6 +33,8 @@ pub struct Resim {
     /// KUCUK_G x KUCUK_Y, BGRA
     pub kucuk: Vec<u8>,
     pub(crate) hash: u64,
+    /// Sabitlenmis resim dosyasi uygulama kapaninca silinmez
+    pub(crate) kalici: bool,
 }
 
 impl Resim {
@@ -48,7 +50,9 @@ impl Resim {
 
 impl Drop for Resim {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.dosya);
+        if !self.kalici {
+            let _ = std::fs::remove_file(&self.dosya);
+        }
     }
 }
 
@@ -63,25 +67,56 @@ pub struct Pano {
     son_resim: Option<u64>,
     /// En fazla kac resim tutulur (0 = resimler kapali)
     pub resim_siniri: usize,
+    yazma_koruma: bool,
 }
 
 impl Pano {
     pub fn ac() -> Pano {
+        let yol = veri_klasoru().join("clipboard.json");
+        let mut yazma_koruma = false;
         let mut ogeler = Vec::new();
-        if let Ok(m) = std::fs::read_to_string(veri_klasoru().join("clipboard.json")) {
-            if let Ok(liste) = serde_json::from_str::<Vec<String>>(m.trim_start_matches('\u{feff}')) {
-                for metin in liste {
-                    ogeler.push(Oge { metin, sabit: true, zaman: Instant::now(), resim: None });
+        let mut korunacak = Vec::new();
+        let klasor = resim_klasoru();
+        match std::fs::read_to_string(&yol) {
+            Ok(m) => match serde_json::from_str::<Vec<String>>(m.trim_start_matches('\u{feff}')) {
+                Ok(liste) => {
+                    for metin in liste {
+                        let p = std::path::PathBuf::from(&metin);
+                        if p.parent() == Some(klasor.as_path()) {
+                            if p.exists() {
+                                if let Some(o) = resim_yukle(p.clone()) {
+                                    korunacak.push(p);
+                                    ogeler.push(o);
+                                }
+                            }
+                        } else {
+                            ogeler.push(Oge { metin, sabit: true, zaman: Instant::now(), resim: None });
+                        }
+                    }
+                }
+                Err(e) => {
+                    gunluk(&format!("clipboard.json bozuk, varsayilanlar kullaniliyor: {e}"));
+                    if std::fs::copy(&yol, yol.with_extension("json.bozuk")).is_err() {
+                        yazma_koruma = true;
+                    }
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                gunluk(&format!("clipboard.json okunamadi, uzerine yazilmayacak: {e}"));
+                yazma_koruma = true;
+            }
+        }
+        // onceki oturumdan kalan, sabitlenmemis resim dosyalari
+        if let Ok(d) = std::fs::read_dir(&klasor) {
+            for e in d.flatten() {
+                let p = e.path();
+                if !korunacak.contains(&p) {
+                    let _ = std::fs::remove_file(p);
                 }
             }
         }
-        // onceki oturumdan kalan resim dosyalari
-        if let Ok(d) = std::fs::read_dir(resim_klasoru()) {
-            for e in d.flatten() {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-        Pano { ogeler, son_koydugumuz: None, son_resim: None, resim_siniri: 5 }
+        Pano { ogeler, son_koydugumuz: None, son_resim: None, resim_siniri: 5, yazma_koruma }
     }
 
     /// Sabitlenmemis ogelerden `dk` dakikadan eski olanlari sil (resimlerin dosyasi da silinir). Bir sey silindiyse true.
@@ -96,7 +131,15 @@ impl Pano {
     }
 
     fn kaydet(&self) {
-        let liste: Vec<&String> = self.ogeler.iter().filter(|o| o.sabit && o.resim.is_none()).map(|o| &o.metin).collect();
+        if self.yazma_koruma {
+            return;
+        }
+        let liste: Vec<String> = self
+            .ogeler
+            .iter()
+            .filter(|o| o.sabit)
+            .map(|o| o.resim.as_ref().map_or_else(|| o.metin.clone(), |r| r.dosya.to_string_lossy().into_owned()))
+            .collect();
         if let Ok(m) = serde_json::to_string_pretty(&liste) {
             let gecici = veri_klasoru().join("clipboard.json.yeni");
             if std::fs::write(&gecici, m).is_ok() {
@@ -161,7 +204,7 @@ impl Pano {
         }
         let Some(dib) = resim_oku(hwnd) else { return false };
         let Some((en, boy, kucuk)) = dib_kucult(&dib) else { return false };
-        let hash = dib.iter().step_by((dib.len() / 4096).max(1)).fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3)) ^ dib.len() as u64;
+        let hash = resim_hash(&dib);
         if self.son_resim.take() == Some(hash) {
             return false;
         }
@@ -189,7 +232,7 @@ impl Pano {
         let yer = self.sabit_sayisi();
         self.ogeler.insert(
             yer,
-            Oge { metin: crate::i18n::f("Resim {en}×{boy}", &[("en", &en.to_string()), ("boy", &boy.to_string())]), sabit: false, zaman: Instant::now(), resim: Some(Resim { dosya, kucuk, hash }) },
+            Oge { metin: crate::i18n::f("Resim {en}×{boy}", &[("en", &en.to_string()), ("boy", &boy.to_string())]), sabit: false, zaman: Instant::now(), resim: Some(Resim { dosya, kucuk, hash, kalici: false }) },
         );
         // sabit olmayan resimler sinirda kalsin (en eskiler gider)
         let mut say = 0;
@@ -236,7 +279,10 @@ impl Pano {
     /// Tek bir ogeyi siler.
     pub fn sil(&mut self, i: usize) {
         if i < self.ogeler.len() {
-            let o = self.ogeler.remove(i);
+            let mut o = self.ogeler.remove(i);
+            if let Some(r) = o.resim.as_mut() {
+                r.kalici = false;
+            }
             if o.sabit {
                 self.kaydet();
             }
@@ -254,6 +300,9 @@ impl Pano {
         }
         let mut o = self.ogeler.remove(i);
         o.sabit = !o.sabit;
+        if let Some(r) = o.resim.as_mut() {
+            r.kalici = o.sabit;
+        }
         let yer = self.sabit_sayisi();
         self.ogeler.insert(yer, o);
         self.kaydet();
@@ -280,6 +329,11 @@ impl Pano {
     /// Hepsini siler, sabitlenenler dahil.
     pub fn sifirla(&mut self) {
         let sabit_vardi = self.ogeler.iter().any(|o| o.sabit);
+        for o in &mut self.ogeler {
+            if let Some(r) = o.resim.as_mut() {
+                r.kalici = false;
+            }
+        }
         self.ogeler.clear();
         if sabit_vardi {
             self.kaydet();
@@ -300,6 +354,25 @@ pub fn ne_zaman(z: Instant) -> String {
     } else {
         crate::i18n::f("{n} gün", &[("n", &(s.as_secs() / 86400).to_string())])
     }
+}
+
+fn resim_hash(dib: &[u8]) -> u64 {
+    dib.iter().step_by((dib.len() / 4096).max(1)).fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3)) ^ dib.len() as u64
+}
+
+fn resim_yukle(dosya: std::path::PathBuf) -> Option<Oge> {
+    let b = std::fs::read(&dosya).ok()?;
+    if b.len() <= 14 {
+        return None;
+    }
+    let dib = &b[14..];
+    let (en, boy, kucuk) = dib_kucult(dib)?;
+    Some(Oge {
+        metin: crate::i18n::f("Resim {en}×{boy}", &[("en", &en.to_string()), ("boy", &boy.to_string())]),
+        sabit: true,
+        zaman: Instant::now(),
+        resim: Some(Resim { dosya, kucuk, hash: resim_hash(dib), kalici: true }),
+    })
 }
 
 fn pano_ac(hwnd: HWND) -> bool {

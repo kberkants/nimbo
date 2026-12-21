@@ -38,7 +38,7 @@ pub fn uygula(surum: String, haber: fn()) {
             Err(d) => simdi = d,
         }
     }
-    std::thread::Builder::new()
+    let _ = std::thread::Builder::new()
         .name("guncelle".into())
         .stack_size(256 * 1024)
         .spawn(move || {
@@ -52,7 +52,7 @@ pub fn uygula(surum: String, haber: fn()) {
             }
             haber();
         })
-        .ok();
+        .map_err(|_| DURUM.store(0, Ordering::Relaxed));
 }
 
 fn indir_ve_hazirla(surum: &str) -> Result<(), String> {
@@ -88,6 +88,10 @@ fn indir_ve_hazirla(surum: &str) -> Result<(), String> {
             "$ErrorActionPreference='Stop'\r\n\
 try {{ Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
 $k = '{k}'\r\n\
+Add-Type -AssemblyName System.IO.Compression.FileSystem\r\n\
+$z = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $k 'nimbo.zip'))\r\n\
+if (@($z.Entries | Where-Object {{ $_.FullName.Split([char[]]'\\/') -contains '..' -or $_.FullName.StartsWith('/') -or $_.FullName.StartsWith('\\') -or $_.FullName.Contains(':') }}).Count -gt 0) {{ $z.Dispose(); throw 'guncelleme: arsivde dizin gecisi var' }}\r\n\
+$z.Dispose()\r\n\
 Expand-Archive -LiteralPath (Join-Path $k 'nimbo.zip') -DestinationPath (Join-Path $k 'ac') -Force\r\n\
 $yeni = Get-ChildItem -LiteralPath (Join-Path $k 'ac') -Recurse -Filter 'nimbo.exe' | Select-Object -First 1\r\n\
 $kl = Split-Path -Parent '{h}'\r\n\
@@ -95,7 +99,7 @@ $ok = $false\r\n\
 if ($yeni) {{ for ($i = 0; $i -lt 10; $i++) {{ try {{ Copy-Item -LiteralPath $yeni.FullName -Destination '{h}' -Force; $ok = $true; break }} catch {{ Start-Sleep -Milliseconds 700 }} }}}}\r\n\
 if (-not $ok) {{ try {{ Add-Content -LiteralPath (Join-Path $kl 'data\\nimbo.log') -Value 'guncelleme: nimbo.exe kopyalanamadi' -ErrorAction SilentlyContinue }} catch {{}} }}\r\n\
 foreach ($ad in 'nimbo-temperature.exe','setup-temperature.ps1') {{ $y = Get-ChildItem -LiteralPath (Join-Path $k 'ac') -Recurse -Filter $ad | Select-Object -First 1; $e = Join-Path $kl $ad; if ($y -and (Test-Path -LiteralPath $e)) {{ try {{ Copy-Item -LiteralPath $y.FullName -Destination $e -Force -ErrorAction Stop }} catch {{}} }} }}\r\n\
-Start-Process explorer.exe -ArgumentList '\"{h}\"'\r\n\
+Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList '\"{h}\"'\r\n\
 Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue\r\n",
             k = crate::uninstall::ps_kac(&klasor.display().to_string()),
             h = crate::uninstall::ps_kac(&hedef.display().to_string()),
@@ -103,8 +107,14 @@ Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue\r\n",
         std::fs::write(&betik, format!("\u{feff}{icerik}")).map_err(|e| e.to_string())?;
         use std::os::windows::process::CommandExt;
         // PATH'te onde duran sahte bir powershell.exe calismasin: tam yol
-        let ps = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
-            .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+        let mut win = [0u16; 260];
+        let win_uzunluk = unsafe { windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW(Some(&mut win)) } as usize;
+        let win_koku = if win_uzunluk == 0 || win_uzunluk >= win.len() {
+            std::path::PathBuf::from("C:\\Windows")
+        } else {
+            std::path::PathBuf::from(String::from_utf16_lossy(&win[..win_uzunluk]))
+        };
+        let ps = win_koku.join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
         std::process::Command::new(ps)
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
             .arg(&betik)

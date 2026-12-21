@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Foundation::{AsyncActionProgressHandler, AsyncActionWithProgressCompletedHandler, AsyncStatus};
 use windows::Media::MediaProperties::{AudioEncodingQuality, MediaEncodingProfile, VideoEncodingQuality};
@@ -16,6 +16,7 @@ use crate::i18n::m;
 use crate::settings::gunluk;
 
 const LOOK: Duration = Duration::from_millis(100);
+const LIMIT: Duration = Duration::from_secs(10 * 60);
 const SMALL_SIDE: f64 = 720.0;
 
 fn profile(to: To) -> Result<MediaEncodingProfile> {
@@ -103,6 +104,7 @@ fn run(from: &Path, to_file: &Path, to: To, stop: &AtomicBool, progress: &(dyn F
         Ok(())
     }))?;
     let mut stopping = false;
+    let began = Instant::now();
     loop {
         match hear.recv_timeout(LOOK) {
             Ok(Word::Part(p)) => progress((p / 100.0).clamp(0.0, 1.0) as f32),
@@ -112,7 +114,13 @@ fn run(from: &Path, to_file: &Path, to: To, stop: &AtomicBool, progress: &(dyn F
                 job.GetResults()?;
                 return Ok(Err(m("Bu dosya dönüştürülemedi").into()));
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if began.elapsed() >= LIMIT {
+                    let _ = job.Cancel();
+                    gunluk("donustur: zaman asimi");
+                    return Ok(Err(m("Bu dosya dönüştürülemedi").into()));
+                }
+            }
         }
         if !stopping && stop.load(Ordering::Relaxed) {
             stopping = true;

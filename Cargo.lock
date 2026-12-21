@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "nimbo"
-version = "1.4.3"
+version = "1.4.4"
 dependencies = [
  "hidapi",
  "serde",

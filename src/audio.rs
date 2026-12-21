@@ -104,6 +104,10 @@ impl Ses {
         Ses { sayici, uyg_onbellek: std::cell::RefCell::new(None) }
     }
 
+    pub fn onbellek_temizle(&self) {
+        *self.uyg_onbellek.borrow_mut() = None;
+    }
+
     fn varsayilan(&self, yon: EDataFlow) -> Option<IMMDevice> {
         unsafe { self.sayici.as_ref()?.GetDefaultAudioEndpoint(yon, eConsole).ok() }
     }
@@ -155,9 +159,6 @@ impl Ses {
         if let Some(h) = self.hacim(eRender) {
             unsafe {
                 let _ = h.SetMasterVolumeLevelScalar(s.clamp(0.0, 1.0), std::ptr::null());
-                if s > 0.0 {
-                    let _ = h.SetMute(false, std::ptr::null());
-                }
             }
         }
     }
@@ -299,14 +300,15 @@ impl Ses {
         let mut liste: Vec<Uygulama> = Vec::new();
         for (exe, h, aktif) in self.oturumlar() {
             let anahtar = exe.to_lowercase();
-            let (seviye, sessiz) = unsafe { (h.GetMasterVolume().unwrap_or(1.0), h.GetMute().map(|b| b.as_bool()).unwrap_or(false)) };
+            let Ok(seviye) = (unsafe { h.GetMasterVolume() }) else { continue };
+            let sessiz = unsafe { h.GetMute().map(|b| b.as_bool()).unwrap_or(false) };
             match liste.iter_mut().find(|u| u.anahtar == anahtar) {
                 Some(u) => {
-                    u.aktif |= aktif;
                     if aktif {
-                        u.seviye = seviye;
+                        u.seviye = if u.aktif { u.seviye.max(seviye) } else { seviye };
                         u.sessiz = sessiz;
                     }
+                    u.aktif |= aktif;
                 }
                 None => liste.push(Uygulama { ad: guzel_ad(&exe), anahtar, seviye, sessiz, aktif }),
             }
@@ -318,8 +320,8 @@ impl Ses {
     /// Bir programin butun oturumlarinin sesini ayarla.
     pub fn uygulama_seviye(&self, anahtar: &str, s: f32) {
         let mut onbellek = self.uyg_onbellek.borrow_mut();
-        // ayni program ve 2 sn'den taze ise onceki taramanin kulplari kullanilir; yeni ses oturumu acildiysa en gec 2 sn sonra yakalanir
-        let gecerli = matches!(&*onbellek, Some((a, t, _)) if a == anahtar && t.elapsed() < std::time::Duration::from_secs(2));
+        // ayni program ve 250 ms'den taze ise onceki taramanin kulplari kullanilir; yeni ses oturumu acildiysa en gec 250 ms sonra yakalanir
+        let gecerli = matches!(&*onbellek, Some((a, t, _)) if a == anahtar && t.elapsed() < std::time::Duration::from_millis(250));
         if !gecerli {
             let aranan = anahtar.to_lowercase();
             let kulplar: Vec<_> = self.oturumlar().into_iter().filter(|(e, _, _)| e.to_lowercase() == aranan).map(|(_, h, _)| h).collect();
@@ -329,9 +331,6 @@ impl Ses {
             for h in kulplar {
                 unsafe {
                     let _ = h.SetMasterVolume(s.clamp(0.0, 1.0), std::ptr::null());
-                    if s > 0.0 {
-                        let _ = h.SetMute(false, std::ptr::null());
-                    }
                 }
             }
         }

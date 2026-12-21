@@ -327,11 +327,11 @@ fn olay_bul(onceki: Option<Hal>, simdi: Hal, sinir: u8, ilk: bool, yeni_gelen: b
         }
         return Some(OlayTur::Baglandi);
     }
-    if sarj && !eski_sarj && eski_acik {
-        return Some(OlayTur::SarjBasladi);
-    }
     if sarj && seviye >= 100 && eski_seviye.is_some_and(|e| e < 100) {
         return Some(OlayTur::Doldu);
+    }
+    if sarj && !eski_sarj && eski_acik {
+        return Some(OlayTur::SarjBasladi);
     }
     if !sarj {
         if let Some((esik, tur)) = pil_esigi(seviye, sinir) {
@@ -362,6 +362,8 @@ mod testler {
         assert_eq!(olay_bul(Some(Hal::Kapali { son: Some(50) }), a(50, false), 20, false, false), None);
         assert_eq!(olay_bul(Some(a(50, false)), a(50, true), 20, false, true), Some(OlayTur::SarjBasladi));
         assert_eq!(olay_bul(Some(a(99, true)), a(100, true), 20, false, true), Some(OlayTur::Doldu));
+        // sarja takilirken ayni turda %100'e gecmisse Doldu kacmasin
+        assert_eq!(olay_bul(Some(a(99, false)), a(100, true), 20, false, true), Some(OlayTur::Doldu));
         // 100 -> 20 arasi her %10 dususte: 90, 80, ..., 30, 20
         assert_eq!(olay_bul(Some(a(100, false)), a(99, false), 20, false, true), None);
         assert_eq!(olay_bul(Some(a(91, false)), a(90, false), 20, false, true), Some(OlayTur::Seviye));

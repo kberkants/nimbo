@@ -59,10 +59,10 @@ pub fn baslat() {
                 d.adim();
                 std::thread::sleep(Duration::from_millis(30));
             }
-        })
-        .ok();
-    if let Some(t) = tutamac {
-        *crate::battery::kilit(&ISCI) = Some(t.thread().clone());
+        });
+    match tutamac {
+        Ok(t) => *crate::battery::kilit(&ISCI) = Some(t.thread().clone()),
+        Err(e) => crate::settings::gunluk(&format!("dalga baslatilamadi: {e}")),
     }
 }
 

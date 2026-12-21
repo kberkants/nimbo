@@ -147,9 +147,20 @@ pub fn sor_ve_baslat() -> bool {
     baslat(ayarlari_sil)
 }
 
+fn windows_klasoru() -> std::path::PathBuf {
+    let mut win = [0u16; 260];
+    let n = unsafe { windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW(Some(&mut win)) } as usize;
+    if n == 0 || n >= win.len() {
+        std::path::PathBuf::from("C:\\Windows")
+    } else {
+        std::path::PathBuf::from(String::from_utf16_lossy(&win[..n]))
+    }
+}
+
 fn baslat(ayarlari_sil: bool) -> bool {
     let exe = exe_yolu();
     let Some(klasor) = exe.parent() else { return false };
+    let ps_yolu = windows_klasoru().join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
     let betik = format!(
         r#"$ErrorActionPreference = 'SilentlyContinue'
 $exe = {exe}
@@ -162,9 +173,9 @@ Get-Process nimbo | Where-Object {{ $_.Path -eq $exe }} | Stop-Process -Force
 if (Get-ScheduledTask -TaskName 'Nimbo Temperature') {{
     # yonetici yetkisiyle diskteki bir dosyayi degil, sabit komutu calistir
     # tek tirnak: $false ve $env:ProgramFiles burada degil, yonetici penceresinde acilsin
-    $c = 'Stop-ScheduledTask -TaskName ''Nimbo Temperature'' -EA SilentlyContinue; Unregister-ScheduledTask -TaskName ''Nimbo Temperature'' -Confirm:$false -EA SilentlyContinue; Get-Process nimbo-temperature -EA SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath (Join-Path $env:ProgramFiles ''Nimbo'') -Recurse -Force -EA SilentlyContinue'
+    $c = 'Stop-ScheduledTask -TaskName ''Nimbo Temperature'' -EA SilentlyContinue; Unregister-ScheduledTask -TaskName ''Nimbo Temperature'' -Confirm:$false -EA SilentlyContinue; Get-Process nimbo-temperature -EA SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 500; $pf = Join-Path $env:ProgramFiles ''Nimbo''; foreach ($f in ''nimbo.exe'',''nimbo-temperature.exe'',''nimbo-sicaklik.exe'',''setup-temperature.ps1'',''LICENSE.txt'',''THIRD_PARTY_NOTICES.txt'',''LICENSE-PawnIO-module.txt'',''INTEL-TEST.txt'',''temperature.txt'',''temperature.txt.yeni'',''temperature.log'') {{ Remove-Item -LiteralPath (Join-Path $pf $f) -Force -EA SilentlyContinue }}; try {{ [IO.Directory]::Delete($pf) }} catch {{ }}'
     $e = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c))
-    Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand',$e
+    Start-Process {ps} -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand',$e
 }}
 Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) '{lnk}') -Force
 Start-Sleep -Milliseconds 800
@@ -175,7 +186,7 @@ if ({sil}) {{
     # klasorun tamamini degil, sadece Nimbo'nun kendi dosyalarini sil; baska bir sey varsa klasor kalir
     foreach ($d in 'data','veri') {{
         $p = Join-Path $dir $d
-        foreach ($f in 'settings.json','settings.json.yeni','settings.json.bozuk','clipboard.json','clipboard.json.yeni','shelf.json','shelf.json.yeni','nimbo.log','temperature.txt','temperature.log','hid-devices.json','nimbo-destek.txt','deneme') {{
+        foreach ($f in 'settings.json','settings.json.yeni','settings.json.bozuk','settings.json.bak','notes.json','notes.json.yeni','notes.json.bak','clipboard.json','clipboard.json.yeni','clipboard.json.bak','shelf.json','shelf.json.yeni','shelf.json.bak','nimbo.log','temperature.txt','temperature.log','hid-devices.json','nimbo-destek.txt','ogrenen-cihazlar.json.bak','deneme') {{
             Remove-Item -LiteralPath (Join-Path $p $f) -Force
         }}
         foreach ($s in 'clipboard-images','update') {{
@@ -190,6 +201,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force
         exe = ps_tirnak(&exe.display().to_string()),
         dir = ps_tirnak(&klasor.display().to_string()),
         pid = std::process::id(),
+        ps = ps_tirnak(&ps_yolu.display().to_string()),
         lnk = if cfg!(feature = "deneme") { "Nimbo (deneme).lnk" } else { "Nimbo.lnk" },
         sil = if ayarlari_sil { "$true" } else { "$false" },
     );
@@ -207,10 +219,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force
         settings::gunluk("kaldirma betigi yazilamadi");
         return false;
     }
-    let r = std::process::Command::new(
-        std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
-            .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
-    )
+    let r = std::process::Command::new(&ps_yolu)
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
         .arg(&yol)
         .creation_flags(CREATE_NO_WINDOW)

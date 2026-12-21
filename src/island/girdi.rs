@@ -62,8 +62,13 @@ impl Ada {
             let y = self.fare.1;
             if tasindi || (y - bas_y).abs() > 5.0 {
                 let ust = 48.0 + 26.0;
-                let bas = self.pano_kaydir.min(self.pano.ogeler.len().saturating_sub(5));
-                let hedef = (((y - ust) / 26.0).floor().max(0.0) as usize) + bas;
+                let gorunen = self.pano_gorunen();
+                let bas = self.pano_kaydir.min(gorunen.len().saturating_sub(5));
+                let satir = ((y - ust) / 26.0).floor().max(0.0) as usize;
+                let hedef = gorunen
+                    .get((bas + satir).min(gorunen.len().saturating_sub(1)))
+                    .copied()
+                    .unwrap_or(i);
                 let yeni = self.pano.tasi(i, hedef);
                 self.pano_surukle = Some((yeni, bas_y, true));
                 self.pano_kopyalanan = None;
@@ -73,7 +78,7 @@ impl Ada {
             }
             return;
         }
-        if let Some((r, e)) = self.surukle {
+        if let Some((r, e)) = self.surukle.clone() {
             self.kaydirici(r, e, self.fare.0, self.fare.1);
             if !self.anim {
                 self.ciz();
@@ -248,7 +253,11 @@ impl Ada {
                 27 => return self.guncelle(ayar),
                 13 => {
                     // Enter: ilk sonucu sec
-                    if let Some(b) = battery::kilit(&weather::ARAMA).1.first().cloned() {
+                    let secilen = {
+                        let a = battery::kilit(&weather::ARAMA);
+                        if a.0 == sorgu.trim() { a.1.first().cloned() } else { None }
+                    };
+                    if let Some(b) = secilen {
                         self.hava_sehir = Some(b.konum.ad.clone());
                         self.hava = None;
                         self.secilen_konum = Some(b.konum);
@@ -415,7 +424,8 @@ impl Ada {
                 self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::ZamanTeker(_)))
             {
                 let yon = if delta > 0 { 1 } else { -1 };
-                self.zaman_ayarla(yon * [3600, 60, 5][dakika as usize]);
+                let Some(&adim) = [3600, 60, 5].get(dakika as usize) else { return };
+                self.zaman_ayarla(yon * adim);
                 if !self.anim {
                     self.ciz();
                 }
@@ -451,12 +461,12 @@ impl Ada {
                 }
                 return;
             }
-            let bulunan = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::UygSes(_) | Eylem::UygSessiz(_))).map(|&(_, e)| e);
+            let bulunan = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::UygSes(_) | Eylem::UygSessiz(_))).map(|(_, e)| e.clone());
             match bulunan {
-                Some(Eylem::UygSes(i)) => {
-                    if let Some(u) = self.ses_durum.uygulamalar.get_mut(i) {
+                Some(Eylem::UygSes(anahtar)) => {
+                    if let Some(u) = self.ses_durum.uygulamalar.iter_mut().find(|u| u.anahtar == anahtar) {
                         u.seviye = ((u.seviye + yon as f32 * 0.05) * 20.0).round().clamp(0.0, 20.0) / 20.0;
-                        self.ses.uygulama_seviye(&u.anahtar, u.seviye);
+                        self.ses.uygulama_seviye(&anahtar, u.seviye);
                     }
                 }
                 Some(_) => {}
@@ -500,7 +510,14 @@ impl Ada {
         let dikey = ((y - r.top) / (r.bottom - r.top).max(1.0)).clamp(0.0, 1.0);
         match e {
             Eylem::AdaBoyut => self.gorunus.boyut = ((75.0 + oran * 75.0) / 5.0).round() as u8 * 5,
-            Eylem::ZeminSaydam => self.gorunus.zemin_saydam = (30.0 + oran * 70.0).round() as u8,
+            Eylem::ZeminSaydam => {
+                let v = (30.0 + oran * 70.0).round() as u8;
+                if self.hedef_renk == 1 {
+                    self.gorunus.yazi_saydam = v;
+                } else {
+                    self.gorunus.zemin_saydam = v;
+                }
+            }
             Eylem::Sv => self.renk_koy(hsv_rgb(self.ton, oran, 1.0 - dikey)),
             Eylem::Ton => {
                 self.ton = dikey * 360.0;
@@ -518,14 +535,14 @@ impl Ada {
                 }
             }
             Eylem::MuzikSesCubugu => self.muzik_ses_ayarla(oran),
-            Eylem::UygSes(i) => self.uyg_ses(i, oran),
+            Eylem::UygSes(anahtar) => self.uyg_ses(&anahtar, oran),
             Eylem::Parlaklik(i) => self.parlaklik_ayarla(i, oran),
             _ => {}
         }
     }
 
-    pub(super) fn uyg_ses(&mut self, i: usize, oran: f32) {
-        if let Some(u) = self.ses_durum.uygulamalar.get_mut(i) {
+    pub(super) fn uyg_ses(&mut self, anahtar: &str, oran: f32) {
+        if let Some(u) = self.ses_durum.uygulamalar.iter_mut().find(|u| u.anahtar == anahtar) {
             u.seviye = (oran * 100.0).round() / 100.0;
             if u.seviye > 0.0 {
                 u.sessiz = false;
@@ -613,8 +630,8 @@ impl Ada {
             }
             return;
         }
-        if let Some(&(r, e)) = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::Sv | Eylem::Ton | Eylem::Ilerleme | Eylem::SesCubugu | Eylem::MuzikSesCubugu | Eylem::UygSes(_) | Eylem::Parlaklik(_))) {
-            self.surukle = Some((r, e));
+        if let Some((r, e)) = self.bolgeler.iter().find(|(r, e)| icinde(r, x, y) && matches!(e, Eylem::AdaBoyut | Eylem::ZeminSaydam | Eylem::Sv | Eylem::Ton | Eylem::Ilerleme | Eylem::SesCubugu | Eylem::MuzikSesCubugu | Eylem::UygSes(_) | Eylem::Parlaklik(_))).map(|(r, e)| (*r, e.clone())) {
+            self.surukle = Some((r, e.clone()));
             self.kaydirici(r, e, x, y);
             unsafe {
                 windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(self.hwnd);
@@ -788,7 +805,7 @@ impl Ada {
         if !matches!(self.gorunum, Gorunum::Acik | Gorunum::Cip) {
             return;
         }
-        let Some(&(r, e)) = self.bolgeler.iter().find(|(r, _)| icinde(r, x, y)) else {
+        let Some((r, e)) = self.bolgeler.iter().find(|(r, _)| icinde(r, x, y)).map(|(r, e)| (*r, e.clone())) else {
             // bos bir yere tiklandi: elle sure yaziliyorsa bitir
             if self.duzen.is_some() {
                 self.duzen_bitir();
@@ -827,10 +844,10 @@ impl Ada {
             Eylem::MuzikSesCubugu => self.muzik_ses_ayarla(oran),
             Eylem::MuzikSesAdim(d) => self.muzik_ses_adim(d as i32),
             Eylem::MuzikSessiz => self.muzik_sessiz_degistir(),
-            Eylem::UygSes(i) => self.uyg_ses(i, oran),
-            Eylem::UygSessiz(i) => {
-                if let Some(u) = self.ses_durum.uygulamalar.get_mut(i) {
-                    self.ses.uygulama_sessiz(&u.anahtar);
+            Eylem::UygSes(anahtar) => self.uyg_ses(&anahtar, oran),
+            Eylem::UygSessiz(anahtar) => {
+                self.ses.uygulama_sessiz(&anahtar);
+                if let Some(u) = self.ses_durum.uygulamalar.iter_mut().find(|u| u.anahtar == anahtar) {
                     u.sessiz = !u.sessiz;
                 }
             }
@@ -896,21 +913,12 @@ impl Ada {
             }
             Eylem::RafSatir(i) => {
                 if let Some(p) = self.raf.dosyalar.get(i) {
-                    // calistirilabilir dosyalar tek tikla calismasin: klasorde secili gosterilir
-                    let calisir = p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                        const UZANTILAR: [&str; 22] = [
-                            "exe", "com", "scr", "pif", "msi", "msp", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "url", "reg", "cpl", "jar",
-                        ];
-                        UZANTILAR.iter().any(|u| e.eq_ignore_ascii_case(u))
-                    });
-                    let w: Vec<u16> = p.to_string_lossy().encode_utf16().chain(Some(0)).collect();
-                    unsafe {
-                        if calisir {
-                            let arg: Vec<u16> = format!("/select,\"{}\"", p.to_string_lossy()).encode_utf16().chain(Some(0)).collect();
-                            windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), w!("explorer.exe"), windows::core::PCWSTR(arg.as_ptr()), None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
-                        } else {
-                            windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), windows::core::PCWSTR(w.as_ptr()), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
-                        }
+                    // yalnizca guvenli uzantilar tek tikla acilir; digerleri klasorde secili gosterilir
+                    if raf_dogrudan_acilabilir(p) {
+                        let w: Vec<u16> = p.to_string_lossy().encode_utf16().chain(Some(0)).collect();
+                        super::shell_ac(&w, None);
+                    } else {
+                        super::klasorde_goster(&p.to_string_lossy());
                     }
                 }
             }
@@ -968,9 +976,10 @@ impl Ada {
             }
             Eylem::Guncelle => self.istek = Some("guncelle".to_string()),
             Eylem::Denetle => self.istek = Some("denetle".to_string()),
-            Eylem::GithubAc => unsafe {
-                windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), w!("https://github.com/kberkants/nimbo"), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
-            },
+            Eylem::GithubAc => {
+                let url: Vec<u16> = "https://github.com/kberkants/nimbo".encode_utf16().chain(Some(0)).collect();
+                super::shell_ac(&url, None);
+            }
             Eylem::PilTara => self.istek = Some("tara".to_string()),
             Eylem::Adim(k, d) => self.istek = Some(format!("adim:{k}:{d}")),
             Eylem::MaviSayfa => self.mavi_sayfa = !self.mavi_sayfa,
@@ -1067,8 +1076,9 @@ impl Ada {
             }
             Eylem::NotKopyala(i) => {
                 if let Some(metin) = self.notlar.ogeler.get(i).map(|n| n.metin.clone()) {
-                    self.pano.metin_kopyala(self.hwnd, &metin);
-                    self.bildirim_ekle(Bildirim::yeni(S_NOT, self.vurgu(), crate::i18n::m("Kopyalandı").to_string(), String::new()));
+                    if self.pano.metin_kopyala(self.hwnd, &metin) {
+                        self.bildirim_ekle(Bildirim::yeni(S_NOT, self.vurgu(), crate::i18n::m("Kopyalandı").to_string(), String::new()));
+                    }
                 }
             }
             Eylem::NotYeniRenk(c) => self.not_yeni_renk = c,
@@ -1090,6 +1100,7 @@ impl Ada {
                 self.gorev_kaydir = 0;
                 self.gorev_zorla = None;
                 if g {
+                    self.sistem.dinlen();
                     self.gorevler = crate::system::gorevler_listele();
                 } else {
                     self.sistem.olc();
@@ -1143,12 +1154,6 @@ impl Ada {
             if s > 0.0 {
                 self.ses_durum.uygulamalar[i].sessiz = false;
             }
-        } else {
-            self.ses.seviye_ayarla(s);
-            self.ses_durum.seviye = s;
-            if s > 0.0 {
-                self.ses_durum.sessiz = false;
-            }
         }
     }
 
@@ -1156,11 +1161,8 @@ impl Ada {
         if self.muzik_uyg_bul().is_none() {
             self.ses_durum.uygulamalar = self.ses.uygulamalar();
         }
-        let mevcut = self
-            .muzik_uyg_bul()
-            .and_then(|i| self.ses_durum.uygulamalar.get(i))
-            .map(|u| u.seviye)
-            .unwrap_or(self.ses_durum.seviye);
+        let Some(i) = self.muzik_uyg_bul() else { return };
+        let mevcut = self.ses_durum.uygulamalar.get(i).map(|u| u.seviye).unwrap_or(self.ses_durum.seviye);
         let yeni = ((mevcut * 100.0).round() as i32 + d).clamp(0, 100) as f32 / 100.0;
         self.muzik_ses_ayarla(yeni);
     }
@@ -1173,9 +1175,6 @@ impl Ada {
             let anahtar = self.ses_durum.uygulamalar[i].anahtar.clone();
             self.ses.uygulama_sessiz(&anahtar);
             self.ses_durum.uygulamalar[i].sessiz = !self.ses_durum.uygulamalar[i].sessiz;
-        } else {
-            self.ses.sessiz_degistir();
-            self.ses_durum = self.ses.durum();
         }
     }
 
@@ -1206,6 +1205,9 @@ impl Ada {
         let vardi = mavi_vardi || self.surukle.is_some() || self.tasima.is_some() || self.kaynak_kay.is_some() || self.pano_surukle.is_some() || self.raf_tut.is_some() || self.cip_tut.is_some() || self.cark.acik;
         if !vardi {
             return;
+        }
+        if matches!(self.surukle, Some((_, Eylem::AdaBoyut | Eylem::ZeminSaydam))) {
+            self.gorunus_degisti = true;
         }
         self.surukle = None;
         self.tasima = None;
@@ -1378,19 +1380,28 @@ fn uygulama_eslestir(kaynak: &str, liste: &[crate::audio::Uygulama]) -> Option<u
     liste
         .iter()
         .position(|u| u.ad.to_lowercase() == k || u.anahtar == k)
-        .or_else(|| {
-            liste
-                .iter()
-                .enumerate()
-                .filter(|(_, u)| u.ad.to_lowercase().contains(&k) || k.contains(&u.anahtar))
-                .max_by_key(|(_, u)| u.aktif)
-                .map(|(i, _)| i)
-        })
+}
+
+/// Raf satirinda tek tikla dogrudan acilabilen guvenli uzantilar.
+fn raf_dogrudan_acilabilir(yol: &std::path::Path) -> bool {
+    const UZANTILAR: [&str; 42] = [
+        "txt", "md", "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "mp3", "wav", "flac", "ogg", "m4a", "mp4", "mkv", "mov", "avi", "webm", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "csv", "json", "xml", "yaml", "yml", "toml", "log", "zip", "7z", "rar", "tar", "gz",
+    ];
+    yol.extension().and_then(|e| e.to_str()).is_some_and(|e| UZANTILAR.iter().any(|u| e.eq_ignore_ascii_case(u)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raf_yalnizca_guvenli_uzantilari_dogrudan_acar() {
+        assert!(raf_dogrudan_acilabilir(std::path::Path::new("not.txt")));
+        assert!(raf_dogrudan_acilabilir(std::path::Path::new("resim.PDF")));
+        assert!(!raf_dogrudan_acilabilir(std::path::Path::new("program.exe")));
+        assert!(!raf_dogrudan_acilabilir(std::path::Path::new("betik.ps1")));
+        assert!(!raf_dogrudan_acilabilir(std::path::Path::new("uzantisiz")));
+    }
 
     #[test]
     fn muzik_kaynagi_ses_oturumuyla_eslesir() {
@@ -1413,5 +1424,8 @@ mod tests {
         assert_eq!(uygulama_eslestir("Edge", &liste), Some(3));
         assert_eq!(uygulama_eslestir("ytm-rs", &liste), Some(4));
         assert_eq!(uygulama_eslestir("VLC", &liste), None);
+        assert_eq!(uygulama_eslestir("Chrome Remote Desktop", &liste), None);
+        let steam = vec![u("steamwebhelper", "SteamWebHelper", true)];
+        assert_eq!(uygulama_eslestir("Steam", &steam), None);
     }
 }

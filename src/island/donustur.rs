@@ -245,17 +245,7 @@ impl Ada {
     pub(super) fn donustur_klasor(&self) {
         if let Is::Bitti(o) = &self.donustur.is {
             if let Some(p) = o.made.first() {
-                let arg: Vec<u16> = format!("/select,\"{}\"", p).encode_utf16().chain(Some(0)).collect();
-                unsafe {
-                    windows::Win32::UI::Shell::ShellExecuteW(
-                        None,
-                        windows::core::w!("open"),
-                        windows::core::w!("explorer.exe"),
-                        windows::core::PCWSTR(arg.as_ptr()),
-                        None,
-                        windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-                    );
-                }
+                super::klasorde_goster(p);
             }
         }
     }

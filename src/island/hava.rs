@@ -17,7 +17,9 @@ impl Ada {
             self.kutu(rt, f, xr, 8.0, BEYAZ, if ust { 0.16 } else { 0.06 } * a);
             self.simge(rt, f, '\u{E711}', &self.b.dugme, xr, if ust { BEYAZ } else { IKINCIL }, a);
             self.bolgeler.push((xr, Eylem::SehirKapat));
-            let liste = battery::kilit(&weather::ARAMA).1.clone();
+            let arama = battery::kilit(&weather::ARAMA);
+            let liste = if arama.0 == sorgu.trim() { arama.1.clone() } else { Vec::new() };
+            drop(arama);
             for (i, b) in liste.iter().take(4).enumerate() {
                 let y = y0 + 36.0 + i as f32 * 28.0;
                 let satir = dikdortgen(cx, y, cg, 26.0);

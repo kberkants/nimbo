@@ -299,7 +299,7 @@ impl Bildirim {
 }
 
 /// Tiklanabilir bolgeler
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Eylem {
     Denetle,
     GithubAc,
@@ -371,9 +371,9 @@ enum Eylem {
     Secenek(&'static str),
     /// Dusuk pil siniri sec
     Sinir(u8),
-    /// Program sesi kaydiricisi / sessiz dugmesi (ses_durum.uygulamalar sirasi)
-    UygSes(usize),
-    UygSessiz(usize),
+    /// Program sesi kaydiricisi / sessiz dugmesi (program anahtari)
+    UygSes(String),
+    UygSessiz(String),
     /// Disli sayfasinda gorunum / genel secimi
     GenelSayfa(bool),
     /// Muzik kaynagi: bir onceki / sonraki, ya da dogrudan bu sira
@@ -977,8 +977,8 @@ impl Ada {
                 kapak: None,
                 logo: None,
             };
-            ada.ayar_uygula(ayar);
             ada.sekme = Sekme::bul(&ayar.son_sekme).unwrap_or(Sekme::Muzik);
+            ada.ayar_uygula(ayar);
             Ok(ada)
         }
     }
@@ -1014,7 +1014,7 @@ impl Ada {
             zemin_renk: ayar.zemin_renk,
             zemin_saydam: ayar.saydamlik.clamp(30, 100),
             yazi_renk: ayar.yazi_renk,
-            yazi_saydam: 100,
+            yazi_saydam: ayar.yazi_saydamlik.clamp(30, 100),
             vurgu: ayar.vurgu,
             acik_kalsin: ayar.acik_kalsin,
             boyut: ayar.ada_boyut.clamp(75, 150),
@@ -1209,6 +1209,62 @@ fn sistem_anim_acik() -> bool {
     true
 }
 
+/// Windows klasoru: SystemRoot ortam degiskenine guvenmeden sistemden okunur.
+fn windows_klasoru() -> std::path::PathBuf {
+    let mut win = [0u16; 260];
+    let n = unsafe { windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW(Some(&mut win)) } as usize;
+    if n == 0 || n >= win.len() {
+        std::path::PathBuf::from("C:\\Windows")
+    } else {
+        std::path::PathBuf::from(String::from_utf16_lossy(&win[..n]))
+    }
+}
+
+/// explorer.exe tam yolu, NUL sonlandirilmis UTF-16 (kisa ad arama yolundan explorer kapmayi onler).
+pub(super) fn explorer_sec() -> Vec<u16> {
+    windows_klasoru().join("explorer.exe").to_string_lossy().encode_utf16().chain(Some(0)).collect()
+}
+
+/// /select,\"...\" argumanina konacak yol guvenli mi: cift tirnak veya kontrol karakteri yasak.
+fn sec_yolu_guvenli(yol: &str) -> bool {
+    !yol.chars().any(|c| c == '"' || c.is_control())
+}
+
+/// ShellExecuteW cagrisi; basarisizsa gunluge yazar ve false doner.
+pub(super) fn shell_ac(dosya: &[u16], parametre: Option<&[u16]>) -> bool {
+    if dosya.last() != Some(&0) || parametre.is_some_and(|p| p.last() != Some(&0)) {
+        gunluk("shell_ac: NUL sonlandirmasiz tampon reddedildi");
+        return false;
+    }
+    let ret = unsafe {
+        windows::Win32::UI::Shell::ShellExecuteW(
+            None,
+            w!("open"),
+            windows::core::PCWSTR(dosya.as_ptr()),
+            parametre.map_or(windows::core::PCWSTR::null(), |p| windows::core::PCWSTR(p.as_ptr())),
+            None,
+            windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+        )
+    };
+    if (ret.0 as isize) > 32 {
+        true
+    } else {
+        gunluk(&format!("ShellExecuteW basarisiz: kod {}", ret.0 as isize));
+        false
+    }
+}
+
+/// Explorer'da verilen dosyayi secili gosterir; gecersiz yolu reddeder.
+pub(super) fn klasorde_goster(yol: &str) -> bool {
+    if !sec_yolu_guvenli(yol) {
+        gunluk("klasorde_goster: cift tirnak veya kontrol karakteri iceren yol reddedildi");
+        return false;
+    }
+    let arg: Vec<u16> = format!("/select,\"{yol}\"").encode_utf16().chain(Some(0)).collect();
+    let explorer = explorer_sec();
+    shell_ac(&explorer, Some(&arg))
+}
+
 /// Farenin ekrandaki yeri (piksel).
 fn imlec() -> POINT {
     let mut p = POINT::default();
@@ -1229,5 +1285,33 @@ fn isik_ek(isik: (bool, bool)) -> f32 {
         (true, true) => 30.0,
         (false, false) => 0.0,
         _ => 18.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sec_yolu_tehlikeli_karakterleri_reddeder() {
+        assert!(sec_yolu_guvenli("C:\\Users\\user\\belge.txt"));
+        assert!(sec_yolu_guvenli("C:\\Users\\user\\a b\\belge (1).txt"));
+        assert!(!sec_yolu_guvenli("C:\\a\"b.txt"));
+        assert!(!sec_yolu_guvenli("C:\\a\nb.txt"));
+        assert!(!sec_yolu_guvenli("C:\\a\0b.txt"));
+    }
+
+    #[test]
+    fn shell_ac_nul_sonlandirmasiz_tamponu_reddeder() {
+        assert!(!shell_ac(&[b'a' as u16], None));
+        assert!(!shell_ac(&[b'a' as u16, 0], Some(&[b'b' as u16])));
+    }
+
+    #[test]
+    fn explorer_yolu_explorer_exe_ile_biter() {
+        let e = explorer_sec();
+        assert_eq!(*e.last().unwrap(), 0);
+        let s = String::from_utf16_lossy(&e[..e.len() - 1]);
+        assert!(s.to_ascii_lowercase().ends_with("\\explorer.exe"), "{s}");
     }
 }

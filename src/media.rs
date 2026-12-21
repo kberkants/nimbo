@@ -234,6 +234,7 @@ pub fn baslat(haber: fn()) {
             let mut kapak_anahtar = String::new();
             let mut kapak: Option<Arc<Kapak>> = None;
             let mut kapak_deneme = 0u8;
+            let mut kapak_son_deneme: Option<Instant> = None;
             // bu turda calan bir kaynak var mi (yoksa daha seyrek bakilir)
             let mut biri_caliyor = false;
             // secili kaynak ne zamandan beri calmiyor
@@ -251,10 +252,22 @@ pub fn baslat(haber: fn()) {
                         let calan: Vec<bool> = liste.iter().map(|(_, o)| caliyor_mu(o)).collect();
                         biri_caliyor = calan.iter().any(|c| *c);
                         let onceki = kilit(&KAYNAKLAR).clone();
-                        // sabitlenen kaynak kapandiysa sabitleme kalkar
+                        // sabitlenen kaynak kapandiysa: ayni uygulamanin tek kalan oturumu varsa sabitlemeyi ona tasi
                         let sec = kilit(&SECILI).clone();
                         if SABIT.load(Ordering::Relaxed) && !sec.as_ref().is_some_and(|s| liste.iter().any(|(i, _)| i == s)) {
-                            SABIT.store(false, Ordering::Relaxed);
+                            let yeni = sec.as_deref().and_then(|s| {
+                                let uygulama = s.rsplit_once('#').map(|x| x.0).unwrap_or(s);
+                                let mut ayni = liste.iter().filter(|(i, _)| i.rsplit_once('#').map(|x| x.0).unwrap_or(i.as_str()) == uygulama);
+                                match (ayni.next(), ayni.next()) {
+                                    (Some((id, _)), None) => Some(id.clone()),
+                                    _ => None,
+                                }
+                            });
+                            if let Some(id) = yeni {
+                                *kilit(&SECILI) = Some(id);
+                            } else {
+                                SABIT.store(false, Ordering::Relaxed);
+                            }
                         }
                         let sabit = SABIT.load(Ordering::Relaxed);
                         if !sabit {
@@ -264,7 +277,7 @@ pub fn baslat(haber: fn()) {
                                 }
                             }
                             // gosterilen kaynak durdu/kapandi: baska calan varsa 2 sn sonra ona,
-                            // hic calan yoksa 10 sn sonra (ya da kaynak kapandiysa hemen) oncekine don
+                            // hic calan yoksa yalnizca kaynak kapandiysa hemen oncekine don; durakladiysa yerinde kal
                             let sec = kilit(&SECILI).clone();
                             if let Some(sec) = sec {
                                 let sira = liste.iter().position(|(i, _)| *i == sec);
@@ -285,7 +298,7 @@ pub fn baslat(haber: fn()) {
                                     let hedef = if !calan_baska.is_empty() && gecen >= Duration::from_secs(2) {
                                         // calanlardan en son gosterileni, yoksa ilki
                                         oncekiler.iter().rev().find(|o| calan_baska.contains(o)).cloned().or_else(|| calan_baska.first().cloned())
-                                    } else if calan_baska.is_empty() && (sira.is_none() || gecen >= Duration::from_secs(10)) {
+                                    } else if calan_baska.is_empty() && sira.is_none() {
                                         oncekiler.iter().rev().find(|o| liste.iter().any(|(i, _)| i == *o)).cloned()
                                     } else {
                                         None
@@ -339,10 +352,17 @@ pub fn baslat(haber: fn()) {
                             kapak_anahtar = anahtar;
                             kapak = None;
                             kapak_deneme = 0;
+                            kapak_son_deneme = None;
                         }
-                        // kapak bazen sarki adindan biraz sonra gelir: birkac kez dene
-                        if kapak.is_none() && kapak_deneme < 4 {
+                        // kapak bazen sarki adindan biraz sonra gelir: birkac kez dene, olmazsa sogumadan sonra yine dene
+                        if kapak.is_none()
+                            && (kapak_deneme < 4 || kapak_son_deneme.is_some_and(|t| t.elapsed() >= Duration::from_secs(30)))
+                        {
+                            if kapak_deneme >= 4 {
+                                kapak_deneme = 0;
+                            }
                             kapak_deneme += 1;
+                            kapak_son_deneme = Some(Instant::now());
                             kapak = wic.as_ref().zip(ozellik.as_ref()).and_then(|(w, p)| kapak_oku(p, w)).map(Arc::new);
                         }
                         s.kapak = kapak.clone();

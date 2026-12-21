@@ -48,14 +48,17 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, IDC_ARROW, KillTimer, LoadCursorW, MA_NOACTIVATE,
-    MSG, PBT_APMRESUMEAUTOMATIC, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer, TranslateMessage,
-    WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    MSG, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PostMessageW, PostQuitMessage, RegisterClassW, SetTimer,
+    TranslateMessage, WM_APP, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WTS_SESSION_UNLOCK,
 };
 use windows::core::w;
 
@@ -174,6 +177,8 @@ struct Uygulama {
     ayar: Ayarlar,
     ada: Ada,
     tepsi: Tepsi,
+    mavi_deneme: u8,
+    mavi_sayac: u8,
 }
 
 thread_local! {
@@ -281,14 +286,22 @@ impl Uygulama {
         if !zorla && onceki == oto {
             return;
         }
-        let mut h = self.ayar.mavi.clone();
-        if oto {
-            for e in brightness::EKRANLAR.lock().map(|l| l.clone()).unwrap_or_default() {
-                let v = h.get(&e.cihaz).copied().unwrap_or(0).max(self.ayar.mavi_oto_guc.clamp(1, 100));
-                h.insert(e.cihaz, v);
-            }
+        if self.mavi_deneme >= 5 {
+            return;
         }
-        blue_light::uygula(&h);
+        let taban = if oto { self.ayar.mavi_oto_guc.clamp(1, 100) } else { 0 };
+        let bos = std::collections::BTreeMap::new();
+        let ok = if self.ayar.mavi_oto != 0 {
+            blue_light::uygula_oto(&bos, taban)
+        } else {
+            blue_light::uygula_oto(&self.ayar.mavi, 0)
+        };
+        if ok {
+            self.mavi_deneme = 0;
+        } else {
+            self.mavi_deneme += 1;
+        }
+        MAVI_OTO.store((oto && ok) as u8, Ordering::Relaxed);
     }
 
     /// Ada icinden degisen gorunus ayarlarini kaydet.
@@ -543,7 +556,7 @@ impl Uygulama {
                 } else if let Some(k) = id.strip_prefix("sekme:") {
                     if a.gizli_sekmeler.iter().any(|g| g == k) {
                         a.gizli_sekmeler.retain(|g| g != k);
-                    } else if island::Sekme::bul(k).is_some() && a.gizli_sekmeler.len() + 1 < island::Sekme::HEPSI.len() {
+                    } else if island::Sekme::bul(k).is_some() && a.gizli_sekmeler.len() + 1 < island::Sekme::ANA.len() {
                         // en az bir sekme acik kalmali
                         a.gizli_sekmeler.push(k.to_string());
                     }
@@ -663,6 +676,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_MOUSELEAVE => ile(|u| u.ada.fare_cikti()),
         0x0215 /* WM_CAPTURECHANGED */ => ile(|u| {
             u.ada.yakalama_gitti(&u.ayar);
+            u.gorunus_kaydet();
             if let Some(i) = u.ada.istek.take() {
                 u.menu_secildi(&i);
                 u.ada.ciz();
@@ -727,6 +741,9 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_HAVA => ile(|u| {
             u.ada.guncelle(&u.ayar);
             u.konum_kaydet();
+            if u.ayar.mavi_oto != 0 {
+                u.mavi_uygula(false);
+            }
         }),
         WM_GUNCELLEME => ile(|u| {
             if updater::DURUM.load(std::sync::atomic::Ordering::Relaxed) == 3 {
@@ -757,7 +774,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                     s.yenile();
                 }
             });
-            Some(())
+            ile(|u| u.ada.ses_cihazi_degisti())
         }
         WM_GIZLILIK => ile(|u| {
             u.ada.gizlilik_degisti(&u.ayar);
@@ -787,6 +804,13 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                 u.ada.saniye(&u.ayar);
                 if u.ayar.mavi_oto != 0 {
                     u.mavi_uygula(false);
+                }
+                u.mavi_sayac = (u.mavi_sayac + 1) % 60;
+                if u.mavi_sayac == 0
+                    && (MAVI_OTO.load(Ordering::Relaxed) == 1
+                        || (u.ayar.mavi_oto == 0 && !u.ayar.mavi.is_empty()))
+                {
+                    u.mavi_uygula(true);
                 }
                 if u.ayar.kilit_gostergesi {
                     if let Some((caps, acik)) = kilit_degisimi() {
@@ -827,13 +851,16 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_RENK => ile(|u| u.ada.renk_secildi(&u.ayar)),
         WM_TELSIZ => ile(|u| {
             u.ayar.rahatsiz = radio::DND_ACIK.load(Ordering::Acquire);
+            if u.ayar.rahatsiz {
+                u.ada.bildirimleri_temizle();
+            }
+            u.tepsi.isaretleri_esitle(&u.ayar, &island::ekranlar());
             u.ada.guncelle(&u.ayar);
         }),
         WM_DISPLAYCHANGE | WM_DPICHANGED => ile(|u| {
             let liste = island::ekranlar();
-            if u.ayar.mavi_oto != 0 {
-                brightness::tara();
-            }
+            brightness::tara();
+            u.mavi_deneme = 0;
             u.mavi_uygula(true);
             u.tepsi.ekranlari_kur(&u.ayar, &liste);
             u.ada.yerlestir(&u.ayar);
@@ -848,12 +875,25 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
                 u.ada.ciz();
             }
         }),
+        WM_WTSSESSION_CHANGE => {
+            if wp.0 as u32 == WTS_SESSION_UNLOCK {
+                ile(|u| {
+                    u.mavi_deneme = 0;
+                    u.mavi_uygula(true);
+                });
+            }
+            None
+        }
         WM_POWERBROADCAST => {
-            if wp.0 as u32 == PBT_APMRESUMEAUTOMATIC {
+            if matches!(wp.0 as u32, PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND) {
                 gunluk("uykudan uyandi");
                 let _ = kilit_degisimi();
                 network::uyandi();
-                ile(|u| u.mavi_uygula(true));
+                ile(|u| {
+                    brightness::tara();
+                    u.mavi_deneme = 0;
+                    u.mavi_uygula(true);
+                });
                 battery::simdi_oku();
                 media::komut(media::Komut::Yenile);
             }
@@ -902,6 +942,7 @@ unsafe extern "system" fn pencere_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_DESTROY => {
             convert::end();
             blue_light::sifirla();
+            let _ = unsafe { WTSUnRegisterSessionNotification(hwnd) };
             unsafe { PostQuitMessage(0) };
             None
         }
@@ -999,6 +1040,9 @@ fn main() {
             }
         };
         PENCERE.store(hwnd.0 as isize, Ordering::Relaxed);
+        if let Err(e) = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) {
+            gunluk(&format!("oturum bildirimi dinlenemiyor: {e}"));
+        }
 
         let mut ada = match Ada::yeni(hwnd, &ayar) {
             Ok(a) => a,
@@ -1010,7 +1054,7 @@ fn main() {
         let liste = island::ekranlar();
         let tepsi = Tepsi::yeni(&ayar, &liste);
         ada.yerlestir(&ayar);
-        let mut u = Uygulama { ayar: std::mem::take(&mut ayar), ada, tepsi };
+        let mut u = Uygulama { ayar: std::mem::take(&mut ayar), ada, tepsi, mavi_deneme: 0, mavi_sayac: 0 };
         u.ayarlari_uygula();
         u.simgeleri_guncelle();
         u.ada.guncelle(&u.ayar);
@@ -1027,9 +1071,9 @@ fn main() {
         ile(|u| {
             if u.ayar.mavi_oto != 0 {
                 brightness::tara();
-        radio::yenile(telsiz_haber);
             }
         });
+        radio::yenile(telsiz_haber);
         SES_IZLE.with(|s| *s.borrow_mut() = Some(audio::SesIzleyici::baslat(|| haber(WM_SES), || haber(WM_SES_CIHAZ))));
         privacy::baslat(|| haber(WM_GIZLILIK));
         network::baslat(|| haber(WM_AG));

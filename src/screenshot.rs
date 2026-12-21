@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{GlobalFree, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_GRADIENT_STOP,
     D2D1_PIXEL_FORMAT,
@@ -201,6 +201,12 @@ pub fn eksen_hizala(bas: (f32, f32), son: (f32, f32), cizgi_mi: bool) -> (f32, f
 static ADA_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 static SON_YAKALAMA: std::sync::Mutex<Option<(u32, u32, Vec<u8>)>> = std::sync::Mutex::new(None);
 
+fn birincil_ekran_bolgesi(vx: i32, vy: i32, sw: i32, sh: i32) -> (u32, u32, u32, u32) {
+    let px = 0i32.saturating_sub(vx).max(0) as u32;
+    let py = 0i32.saturating_sub(vy).max(0) as u32;
+    (px, py, sw.max(1) as u32, sh.max(1) as u32)
+}
+
 fn bgra_panoya_kopyala(w: u32, h: u32, px: &[u8]) -> bool {
     unsafe {
         let hdr_sz = size_of::<BITMAPINFOHEADER>();
@@ -209,6 +215,7 @@ fn bgra_panoya_kopyala(w: u32, h: u32, px: &[u8]) -> bool {
         let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, toplam) else { return false };
         let ptr = GlobalLock(hmem) as *mut u8;
         if ptr.is_null() {
+            let _ = GlobalFree(Some(hmem));
             return false;
         }
         let hdr = BITMAPINFOHEADER {
@@ -233,6 +240,9 @@ fn bgra_panoya_kopyala(w: u32, h: u32, px: &[u8]) -> bool {
             let _ = EmptyClipboard();
             ok = SetClipboardData(8 /* CF_DIB */, Some(windows::Win32::Foundation::HANDLE(hmem.0))).is_ok();
             let _ = CloseClipboard();
+        }
+        if !ok {
+            let _ = GlobalFree(Some(hmem));
         }
         ok
     }
@@ -441,10 +451,12 @@ unsafe extern "system" fn secim_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 if wp.0 == 0x1B /* VK_ESCAPE */ {
                     let _ = DestroyWindow(hwnd);
                 } else if wp.0 == 0x0D /* VK_RETURN */ {
-                    let pw = GetSystemMetrics(SM_CXSCREEN).max(1) as u32;
-                    let ph = GetSystemMetrics(SM_CYSCREEN).max(1) as u32;
-                    let px = (-d.yak.vx).max(0) as u32;
-                    let py = (-d.yak.vy).max(0) as u32;
+                    let (px, py, pw, ph) = birincil_ekran_bolgesi(
+                        d.yak.vx,
+                        d.yak.vy,
+                        GetSystemMetrics(SM_CXSCREEN),
+                        GetSystemMetrics(SM_CYSCREEN),
+                    );
                     d.sonuc = kirp(&d.yak.bgra, d.yak.w, d.yak.h, px, py, pw, ph);
                     let _ = DestroyWindow(hwnd);
                 }
@@ -1367,6 +1379,14 @@ unsafe extern "system" fn duzen_islemi(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn birincil_ekran_sanal_ekran_ofsetiyle_bulunur() {
+        assert_eq!(birincil_ekran_bolgesi(0, 0, 1920, 1080), (0, 0, 1920, 1080));
+        assert_eq!(birincil_ekran_bolgesi(-1920, -1080, 2560, 1440), (1920, 1080, 2560, 1440));
+        assert_eq!(birincil_ekran_bolgesi(-3840, -120, 1920, 1080), (3840, 120, 1920, 1080));
+        assert_eq!(birincil_ekran_bolgesi(10, 20, 0, -5), (0, 0, 1, 1));
+    }
 
     #[test]
     fn kirpma_dogru_pikselleri_alir() {

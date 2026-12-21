@@ -241,7 +241,14 @@ fn picture_bytes(files: &[String], to: To, stop: &AtomicBool, progress: &dyn Fn(
         Ok(Page { jpeg, size: (w, h) })
     };
     if to != To::Pdf {
-        return files.first().ok_or_else(|| m(UNREADABLE).to_string()).and_then(encode).map(|p| p.jpeg);
+        if stop.load(Ordering::Relaxed) {
+            return Err(String::new());
+        }
+        let page = files.first().ok_or_else(|| m(UNREADABLE).to_string()).and_then(encode)?;
+        if stop.load(Ordering::Relaxed) {
+            return Err(String::new());
+        }
+        return Ok(page.jpeg);
     }
     let mut pages = Vec::new();
     for (i, f) in files.iter().enumerate() {
@@ -251,6 +258,9 @@ fn picture_bytes(files: &[String], to: To, stop: &AtomicBool, progress: &dyn Fn(
         let named = |why: String| format!("{why}: {}", Path::new(f).file_name().unwrap_or_default().to_string_lossy());
         pages.push(encode(f).map_err(|e| if files.len() > 1 { named(e) } else { e })?);
         progress((i + 1) as f32 / files.len() as f32);
+    }
+    if stop.load(Ordering::Relaxed) {
+        return Err(String::new());
     }
     Ok(pdf::write(&pages))
 }
@@ -315,10 +325,22 @@ fn make(files: &[String], kind: Kind, to: To, stop: &AtomicBool, progress: &(dyn
         let placed = place(&made, dir, &stem, to.ending(), stop).map(|p| p.to_string_lossy().into_owned());
         return placed.map_err(|e| if e.kind() == ErrorKind::Interrupted { String::new() } else { cannot(NO_ROOM, e) });
     }
+    if stop.load(Ordering::Relaxed) {
+        return Err(String::new());
+    }
     let part = Unfinished::begin(dir, &format!("{stem}.{}", to.ending())).map_err(|e| cannot(NO_ROOM, e))?;
     match kind {
-        Kind::Picture => std::fs::write(&part.0, picture_bytes(files, to, stop, progress)?).map_err(|e| cannot(NO_ROOM, e))?,
+        Kind::Picture => {
+            let bytes = picture_bytes(files, to, stop, progress)?;
+            if stop.load(Ordering::Relaxed) {
+                return Err(String::new());
+            }
+            std::fs::write(&part.0, bytes).map_err(|e| cannot(NO_ROOM, e))?;
+        }
         _ => media::convert(first, &part.0, to, stop, progress)?,
+    }
+    if stop.load(Ordering::Relaxed) {
+        return Err(String::new());
     }
     let done = part.finish(dir, &stem, to.ending()).map_err(|e| cannot(NO_ROOM, e))?;
     Ok(done.to_string_lossy().into_owned())
@@ -393,7 +415,7 @@ pub fn start(job: u64, files: Vec<String>, kind: Kind, to: To, haber: fn()) -> A
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     *running() = Some(stop.clone());
-    let _ = std::thread::Builder::new().name("donustur".into()).stack_size(1024 * 1024).spawn(move || {
+    let spawned = std::thread::Builder::new().name("donustur".into()).stack_size(1024 * 1024).spawn(move || {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
@@ -412,6 +434,14 @@ pub fn start(job: u64, files: Vec<String>, kind: Kind, to: To, haber: fn()) -> A
         kilit(&OLAYLAR).push(Olay::Bitti { is: job, sonuc });
         haber();
     });
+    if let Err(e) = spawned {
+        *running() = None;
+        kilit(&OLAYLAR).push(Olay::Bitti {
+            is: job,
+            sonuc: Outcome { why: format!("donusturme baslatilamadi: {e}"), ..Default::default() },
+        });
+        haber();
+    }
     stop
 }
 

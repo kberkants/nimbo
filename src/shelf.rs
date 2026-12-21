@@ -24,22 +24,39 @@ pub static SURUKLE_X: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI3
 
 pub struct Raf {
     pub dosyalar: Vec<PathBuf>,
+    yazma_koruma: bool,
 }
 
 impl Raf {
     pub fn ac() -> Raf {
+        let yol = veri_klasoru().join("shelf.json");
+        let mut yazma_koruma = false;
         let mut dosyalar = Vec::new();
-        if let Ok(m) = std::fs::read_to_string(veri_klasoru().join("shelf.json")) {
-            if let Ok(liste) = serde_json::from_str::<Vec<PathBuf>>(m.trim_start_matches('\u{feff}')) {
-                dosyalar = liste;
+        match std::fs::read_to_string(&yol) {
+            Ok(m) => match serde_json::from_str::<Vec<PathBuf>>(m.trim_start_matches('\u{feff}')) {
+                Ok(liste) => dosyalar = liste,
+                Err(e) => {
+                    gunluk(&format!("shelf.json bozuk, varsayilanlar kullaniliyor: {e}"));
+                    if std::fs::copy(&yol, yol.with_extension("json.bozuk")).is_err() {
+                        yazma_koruma = true;
+                    }
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                gunluk(&format!("shelf.json okunamadi, uzerine yazilmayacak: {e}"));
+                yazma_koruma = true;
             }
         }
-        let mut r = Raf { dosyalar };
+        let mut r = Raf { dosyalar, yazma_koruma };
         r.olmayanlari_at();
         r
     }
 
     fn kaydet(&self) {
+        if self.yazma_koruma {
+            return;
+        }
         if let Ok(m) = serde_json::to_string_pretty(&self.dosyalar) {
             let gecici = veri_klasoru().join("shelf.json.yeni");
             if std::fs::write(&gecici, m).is_ok() {
@@ -48,10 +65,16 @@ impl Raf {
         }
     }
 
-    /// Silinmis ya da tasinmis dosyalar raftan duser.
+    /// Silinmis ya da tasinmis dosyalar raftan duser; koku (cikarilmis USB/ag surucusu) yoksa kayit kalir.
     pub fn olmayanlari_at(&mut self) {
         let once = self.dosyalar.len();
-        self.dosyalar.retain(|p| p.exists());
+        self.dosyalar.retain(|p| {
+            if p.exists() {
+                return true;
+            }
+            let Some(kok) = p.ancestors().last() else { return true };
+            kok.as_os_str().is_empty() || !kok.exists()
+        });
         if self.dosyalar.len() != once {
             self.kaydet();
         }

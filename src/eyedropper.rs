@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, GlobalFree, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, COLORONCOLOR, CreateCompatibleBitmap, CreateCompatibleDC,
     CreateDIBSection, CreateFontW, CreatePen, CreateSolidBrush, DIB_RGB_COLORS, DT_LEFT, DT_SINGLELINE,
@@ -17,7 +17,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GWLP_USERDATA, IDC_CROSS, LoadCursorW,
+    GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GWLP_USERDATA, IDC_CROSS, IsWindowVisible, LoadCursorW,
     MSG, PostQuitMessage, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SetForegroundWindow, SetWindowLongPtrW,
     ShowWindow, TranslateMessage, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE,
@@ -79,13 +79,16 @@ pub fn baslat(ada_hwnd: isize, haber: fn()) {
     }
     let spawned = std::thread::Builder::new().name("renk-secici".into()).stack_size(256 * 1024).spawn(move || {
         let ada = HWND(ada_hwnd as *mut _);
+        let gorunurdu = unsafe { IsWindowVisible(ada).as_bool() };
         unsafe {
             let _ = ShowWindow(ada, SW_HIDE);
         }
         std::thread::sleep(Duration::from_millis(70));
         pencere_ac(haber);
-        unsafe {
-            let _ = ShowWindow(ada, SW_SHOWNOACTIVATE);
+        if gorunurdu {
+            unsafe {
+                let _ = ShowWindow(ada, SW_SHOWNOACTIVATE);
+            }
         }
         ACIK.store(false, Ordering::Release);
     });
@@ -94,22 +97,35 @@ pub fn baslat(ada_hwnd: isize, haber: fn()) {
     }
 }
 
-fn panoya_kopyala(metin: &str) {
+fn panoya_kopyala(metin: &str) -> bool {
     let u16: Vec<u16> = metin.encode_utf16().chain(Some(0)).collect();
     let bayt = u16.len() * 2;
     unsafe {
-        if OpenClipboard(None).is_ok() {
-            let _ = EmptyClipboard();
-            if let Ok(h) = GlobalAlloc(GMEM_MOVEABLE, bayt) {
+        if OpenClipboard(None).is_err() {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        let ok = match GlobalAlloc(GMEM_MOVEABLE, bayt) {
+            Ok(h) => {
                 let p = GlobalLock(h) as *mut u16;
-                if !p.is_null() {
+                if p.is_null() {
+                    let _ = GlobalFree(Some(h));
+                    false
+                } else {
                     std::ptr::copy_nonoverlapping(u16.as_ptr(), p, u16.len());
                     let _ = GlobalUnlock(h);
-                    let _ = SetClipboardData(13 /* CF_UNICODETEXT */, Some(windows::Win32::Foundation::HANDLE(h.0)));
+                    if SetClipboardData(13 /* CF_UNICODETEXT */, Some(windows::Win32::Foundation::HANDLE(h.0))).is_ok() {
+                        true
+                    } else {
+                        let _ = GlobalFree(Some(h));
+                        false
+                    }
                 }
             }
-            let _ = CloseClipboard();
-        }
+            Err(_) => false,
+        };
+        let _ = CloseClipboard();
+        ok
     }
 }
 
@@ -238,9 +254,10 @@ unsafe extern "system" fn isle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_LBUTTONDOWN => {
                 if let Some((r, g, b)) = piksel_oku(&d.bgra, d.w as u32, d.h as u32, d.fare.0, d.fare.1) {
-                    panoya_kopyala(&hex_bicim(r, g, b));
-                    SON_RENK.store(((r as u32) << 16) | ((g as u32) << 8) | (b as u32), Ordering::Release);
-                    (d.haber)();
+                    if panoya_kopyala(&hex_bicim(r, g, b)) {
+                        SON_RENK.store(((r as u32) << 16) | ((g as u32) << 8) | (b as u32), Ordering::Release);
+                        (d.haber)();
+                    }
                 }
                 let _ = DestroyWindow(hwnd);
                 LRESULT(0)

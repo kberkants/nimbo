@@ -19,6 +19,7 @@ pub struct Not {
 
 pub struct Notlar {
     pub ogeler: Vec<Not>,
+    yazma_koruma: bool,
 }
 
 fn simdi_epok() -> u64 {
@@ -44,7 +45,7 @@ pub fn hatirlatma_ayristir(girdi: &str, simdi: u64, simdi_saat_dk: (u16, u16)) -
                 let simdi_dk = simdi_saat_dk.0 as i64 * 60 + simdi_saat_dk.1 as i64;
                 let hedef_dk = h as i64 * 60 + m as i64;
                 let fark_dk = if hedef_dk > simdi_dk { hedef_dk - simdi_dk } else { hedef_dk + 24 * 60 - simdi_dk };
-                zaman = Some(simdi + (fark_dk as u64) * 60);
+                zaman = Some((simdi - simdi % 60) + (fark_dk as u64) * 60);
                 continue;
             }
         }
@@ -81,14 +82,32 @@ fn saat_coz(tok: &str) -> Option<(u16, u16)> {
 impl Notlar {
     pub fn ac() -> Self {
         let yol = veri_klasoru().join("notes.json");
-        let ogeler = std::fs::read_to_string(&yol)
-            .ok()
-            .and_then(|m| serde_json::from_str::<Vec<Not>>(m.trim_start_matches('\u{feff}')).ok())
-            .unwrap_or_default();
-        Notlar { ogeler }
+        let mut yazma_koruma = false;
+        let ogeler = match std::fs::read_to_string(&yol) {
+            Ok(m) => match serde_json::from_str::<Vec<Not>>(m.trim_start_matches('\u{feff}')) {
+                Ok(liste) => liste,
+                Err(e) => {
+                    crate::settings::gunluk(&format!("notes.json bozuk, varsayilanlar kullaniliyor: {e}"));
+                    if std::fs::copy(&yol, yol.with_extension("json.bozuk")).is_err() {
+                        yazma_koruma = true;
+                    }
+                    Vec::new()
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => {
+                crate::settings::gunluk(&format!("notes.json okunamadi, uzerine yazilmayacak: {e}"));
+                yazma_koruma = true;
+                Vec::new()
+            }
+        };
+        Notlar { ogeler, yazma_koruma }
     }
 
     pub fn kaydet(&self) {
+        if self.yazma_koruma {
+            return;
+        }
         if let Ok(m) = serde_json::to_string_pretty(&self.ogeler) {
             let gecici = veri_klasoru().join("notes.json.yeni");
             if std::fs::write(&gecici, m).is_ok() {
@@ -150,8 +169,10 @@ mod tests {
     fn hatirlatma_goreli_ve_saat() {
         assert_eq!(hatirlatma_ayristir("30dk mola", 1000, (12, 0)), ("mola".into(), Some(2800)));
         assert_eq!(hatirlatma_ayristir("toplanti 2sa", 1000, (12, 0)), ("toplanti".into(), Some(8200)));
-        assert_eq!(hatirlatma_ayristir("18:30 ara", 10_000, (18, 0)), ("ara".into(), Some(10_000 + 30 * 60)));
-        assert_eq!(hatirlatma_ayristir("18:30 ara", 10_000, (19, 0)), ("ara".into(), Some(10_000 + (23 * 60 + 30) * 60)));
+        assert_eq!(hatirlatma_ayristir("18:30 ara", 10_000, (18, 0)), ("ara".into(), Some(11_760)));
+        assert_eq!(hatirlatma_ayristir("18:30 ara", 10_000, (19, 0)), ("ara".into(), Some(94_560)));
+        // saniye artigi atilir: 18:30:00'da tetiklenir
+        assert_eq!(hatirlatma_ayristir("18:30 ara", 10_030, (18, 0)), ("ara".into(), Some(11_820)));
         assert_eq!(hatirlatma_ayristir("duz not", 1000, (12, 0)), ("duz not".into(), None));
     }
 }

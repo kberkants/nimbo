@@ -101,6 +101,9 @@ fn locked(file: &Path) -> bool {
     if !matches!(ending_of(&file.to_string_lossy()).as_str(), "docx" | "docm" | "dotx" | "xlsx" | "xlsm" | "xlsb" | "pptx" | "pptm" | "ppsx") {
         return false;
     }
+    if std::fs::metadata(file).map_or(true, |m| m.len() > 64 * 1024 * 1024) {
+        return false;
+    }
     let mut start = [0u8; 4];
     let head = std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut start));
     if head.is_err() || start != OLD_STYLE {

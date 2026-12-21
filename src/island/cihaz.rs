@@ -48,14 +48,14 @@ impl Ada {
                     self.kutu(rt, f, sr, 6.0, BEYAZ, 0.12 * a);
                 }
                 self.simge(rt, f, if u.sessiz { S_SESSIZ } else { S_SES }, &self.b.dugme, sr, if u.sessiz { KIRMIZI } else { IKINCIL }, a);
-                self.bolgeler.push((sr, Eylem::UygSessiz(i)));
+                self.bolgeler.push((sr, Eylem::UygSessiz(u.anahtar.clone())));
                 let kx = cx + 136.0;
                 let kg = sol_g - 136.0 - 46.0;
                 self.cubuk(rt, f, kx, ry + 13.0, kg, 4.0, u.seviye, if u.sessiz { IKINCIL } else { self.vurgu() }, a);
                 let alan = dikdortgen(kx, ry + 2.0, kg, 26.0);
-                let buyuk = matches!(self.surukle, Some((_, Eylem::UygSes(j))) if j == i) || self.ustunde(&alan);
+                let buyuk = matches!(&self.surukle, Some((_, Eylem::UygSes(a))) if a == &u.anahtar) || self.ustunde(&alan);
                 self.tutamak(rt, f, kx + kg * u.seviye.clamp(0.0, 1.0), ry + 15.0, buyuk, a);
-                self.bolgeler.push((alan, Eylem::UygSes(i)));
+                self.bolgeler.push((alan, Eylem::UygSes(u.anahtar.clone())));
                 self.yazi(rt, f, &crate::i18n::yuzde((u.seviye * 100.0).round()), &self.b.minik_sag, dikdortgen(cx + sol_g - 44.0, ry, 38.0, 30.0), IKINCIL, a);
             }
             if n > gorunen {

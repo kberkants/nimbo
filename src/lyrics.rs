@@ -5,6 +5,7 @@ use crate::battery::kilit;
 use crate::settings::gunluk;
 use serde_json::Value;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SozSatir {
@@ -18,6 +19,8 @@ pub struct SozDurum {
     pub satirlar: Vec<SozSatir>,
     pub yukleniyor: bool,
 }
+
+static NESIL: AtomicU64 = AtomicU64::new(0);
 
 pub static SOZLER: Mutex<SozDurum> = Mutex::new(SozDurum {
     anahtar: (String::new(), String::new()),
@@ -63,7 +66,7 @@ fn damga_coz(t: &str) -> Option<u32> {
         2 => frac.parse::<u32>().ok()? * 10,
         _ => frac[..3].parse::<u32>().ok()?,
     };
-    Some((mm * 60 + ss) * 1000 + frac_ms)
+    mm.checked_mul(60_000)?.checked_add(ss.checked_mul(1_000)?)?.checked_add(frac_ms)
 }
 
 /// Verilen konumda soylenen satir (baslamis en son satir).
@@ -132,8 +135,16 @@ fn ara(baslik: &str, sanatci: &str, sure_ms: u64) -> Option<Vec<SozSatir>> {
     let metin = crate::weather::https_al("lrclib.net", &yol).ok()?;
     let Value::Array(sonuclar) = serde_json::from_str::<Value>(&metin).ok()? else { return None };
     let yakin = |h: &&Value| {
+        if sure_ms == 0 {
+            let esit = |alan: &str, beklenen: &str| {
+                h.get(alan)
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| s.trim().to_lowercase() == beklenen.trim().to_lowercase())
+            };
+            return esit("trackName", baslik) && esit("artistName", sanatci);
+        }
         let d = h.get("duration").and_then(|d| d.as_f64()).unwrap_or(0.0) * 1000.0;
-        sure_ms == 0 || (d - sure_ms as f64).abs() <= SURE_TOLERANS_MS as f64
+        (d - sure_ms as f64).abs() <= SURE_TOLERANS_MS as f64
     };
     sonuclar.iter().filter(yakin).find_map(senkron_ayikla)
 }
@@ -181,23 +192,35 @@ pub fn iste(baslik: String, sanatci: String, album: String, sure_ms: u64, haber:
         d.yukleniyor = true;
     }
     haber();
-    let _ = std::thread::Builder::new()
+    let anahtar_kapat = anahtar.clone();
+    let nesil = NESIL.fetch_add(1, Ordering::AcqRel) + 1;
+    if let Err(e) = std::thread::Builder::new()
         .name("sozler".into())
         .stack_size(512 * 1024)
         .spawn(move || {
             let satirlar = getir(&baslik, &sanatci, &album, sure_ms);
             gunluk(&format!("sozler: {} - {} -> {} satir", sanatci, baslik, satirlar.len()));
             let mut d = kilit(&SOZLER);
-            if d.anahtar == anahtar {
+            if d.anahtar == anahtar_kapat && NESIL.load(Ordering::Acquire) == nesil {
                 d.satirlar = satirlar;
                 d.yukleniyor = false;
             }
             drop(d);
             haber();
-        });
+        })
+    {
+        let mut d = kilit(&SOZLER);
+        if d.anahtar == anahtar && NESIL.load(Ordering::Acquire) == nesil {
+            d.yukleniyor = false;
+        }
+        drop(d);
+        gunluk(&format!("sozler: iplik baslatilamadi: {e}"));
+        haber();
+    }
 }
 
 pub fn temizle() {
+    NESIL.fetch_add(1, Ordering::AcqRel);
     let mut d = kilit(&SOZLER);
     d.anahtar = (String::new(), String::new());
     d.satirlar.clear();
@@ -224,6 +247,13 @@ mod tests {
     fn coklu_zaman_damgasi_ve_etiket_ayiklama() {
         let v = parse_lrc("[ar:Someone]\n[ti:Song]\n[00:12.50][01:02]Chorus\n[00:05.1] Verse one \n[00:01.250]Hi\nno stamp");
         assert_eq!(v, [s(1_250, "Hi"), s(5_100, "Verse one"), s(12_500, "Chorus"), s(62_000, "Chorus")]);
+    }
+
+    #[test]
+    fn zaman_damgasi_tasmasi_none_doner() {
+        assert_eq!(damga_coz("71582:47.295"), Some(u32::MAX));
+        assert_eq!(damga_coz("71582:47.296"), None);
+        assert_eq!(damga_coz("71583:00"), None);
     }
 
     #[test]

@@ -464,7 +464,7 @@ mod tests {
             metin: m.to_string(),
             zaman: std::time::Instant::now(),
             sabit: false,
-            resim: if r { Some(crate::clipboard::Resim { dosya: std::path::PathBuf::new(), kucuk: Vec::new(), hash: 1 }) } else { None },
+            resim: if r { Some(crate::clipboard::Resim { dosya: std::path::PathBuf::new(), kucuk: Vec::new(), hash: 1, kalici: false }) } else { None },
         };
         assert_eq!(pano_oge_turu(&o("merhaba", false)), 1);
         assert_eq!(pano_oge_turu(&o("", true)), 2);

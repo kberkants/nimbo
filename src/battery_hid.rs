@@ -12,8 +12,9 @@
 //! gondermiyor. VIA ozel kanalinda (wls.h via_custom_defined_id) pil sorusu yok.
 
 use hidapi::{HidApi, HidDevice};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Okuma {
@@ -302,19 +303,24 @@ pub fn basarili(anahtar: &str) {
     BASARISIZ.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != anahtar);
 }
 
-/// Pil ozelligi olmadigi anlasilan cihazlar (anahtar: marka modulu verir). Her turda yeniden sorulmasin
-/// diye tutulur; elle taramada temizlenir.
-static PILSIZ: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Pil ozelligi olmadigi anlasilan cihazlar 10 dakika yeniden sorulmaz; sure dolunca tekrar taranir.
+/// Elle taramada temizlenir.
+const PILSIZ_SOGUMA: Duration = Duration::from_secs(10 * 60);
+static PILSIZ: std::sync::Mutex<BTreeMap<String, Instant>> = std::sync::Mutex::new(BTreeMap::new());
+
+fn pilsiz_soguma_bitti(islendi: Instant, simdi: Instant) -> bool {
+    simdi.saturating_duration_since(islendi) >= PILSIZ_SOGUMA
+}
 
 pub fn pilsiz_mi(anahtar: &str) -> bool {
-    PILSIZ.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|x| x == anahtar)
+    let mut l = PILSIZ.lock().unwrap_or_else(|e| e.into_inner());
+    let simdi = Instant::now();
+    l.retain(|_, t| !pilsiz_soguma_bitti(*t, simdi));
+    l.contains_key(anahtar)
 }
 
 pub fn pilsiz_isaretle(anahtar: String) {
-    let mut l = PILSIZ.lock().unwrap_or_else(|e| e.into_inner());
-    if !l.contains(&anahtar) {
-        l.push(anahtar);
-    }
+    PILSIZ.lock().unwrap_or_else(|e| e.into_inner()).insert(anahtar, Instant::now());
 }
 
 pub fn onbellek_temizle() {
@@ -484,6 +490,13 @@ mod testler {
         assert_eq!(legion_coz(&r, LEGION_ALICI), Some(77));
         assert_eq!(legion_coz(&r, LEGION_KABLO), None);
         assert_eq!(legion_coz(&[0x04, 0x32, 0, 0, 0, 0, 0, 0, 200], LEGION_ALICI), None);
+    }
+
+    #[test]
+    fn pilsiz_soguma_suresi() {
+        let t = Instant::now();
+        assert!(!pilsiz_soguma_bitti(t, t + Duration::from_secs(599)));
+        assert!(pilsiz_soguma_bitti(t, t + Duration::from_secs(600)));
     }
 
     /// Elle: `cargo test --release canli_tara -- --ignored --nocapture`. Bagli cihazlara pil sorusu gider.

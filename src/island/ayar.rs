@@ -447,7 +447,7 @@ impl Ada {
             // --- sol: hangi renk ---
             let hedefler = [
                 (crate::i18n::m("Zemin"), g.zemin_renk, Some(g.zemin_saydam)),
-                (crate::i18n::m("Yazı"), g.yazi_renk, None),
+                (crate::i18n::m("Yazı"), g.yazi_renk, Some(g.yazi_saydam)),
                 (if g.vurgu.is_none() { crate::i18n::m("Vurgu (kapaktan)") } else { crate::i18n::m("Vurgu") }, self.vurgu(), None),
             ];
             for (i, (ad, c, yuzde)) in hedefler.into_iter().enumerate() {
@@ -466,7 +466,7 @@ impl Ada {
                     r,
                     match i {
                         0 => "Ada arka plan rengini ve saydamlığını ayarla",
-                        1 => "Ada yazı rengini ayarla",
+                        1 => "Ada yazı rengini ve saydamlığını ayarla",
                         _ => "Etkin düğme ve vurgu rengini ayarla",
                     },
                 );
@@ -534,9 +534,14 @@ impl Ada {
             match self.hedef_renk {
                 0 | 1 => {
                     self.yazi(rt, f, crate::i18n::m("Saydamlık"), &self.b.minik, dikdortgen(ix, y0 + 64.0, iw, 18.0), IKINCIL, a);
-                    let oran = (g.zemin_saydam as f32 - 30.0) / 70.0;
-                    self.kaydirici_ciz(rt, f, ix + 6.0, y0 + 84.0, iw - 58.0, oran, g.zemin_saydam, a, Eylem::ZeminSaydam);
-                    self.ipucu_ekle(dikdortgen(ix, y0 + 64.0, iw, 46.0), "Tüm adanın genel saydamlığını ayarla");
+                    let (deger, ipucu) = if self.hedef_renk == 1 {
+                        (g.yazi_saydam, "Yazıların saydamlığını ayarla")
+                    } else {
+                        (g.zemin_saydam, "Tüm adanın genel saydamlığını ayarla")
+                    };
+                    let oran = (deger as f32 - 30.0) / 70.0;
+                    self.kaydirici_ciz(rt, f, ix + 6.0, y0 + 84.0, iw - 58.0, oran, deger, a, Eylem::ZeminSaydam);
+                    self.ipucu_ekle(dikdortgen(ix, y0 + 64.0, iw, 46.0), ipucu);
                 }
                 _ => {
                     let kr = dikdortgen(ix, y0 + 70.0, 110.0, 28.0);

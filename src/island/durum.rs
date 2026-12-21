@@ -47,6 +47,11 @@ impl Ada {
         }
     }
 
+    /// Cikis cihazi degisti: program sesi onbellegini bosalt.
+    pub fn ses_cihazi_degisti(&mut self) {
+        self.ses.onbellek_temizle();
+    }
+
     /// Windows sesi degisti (klavye tusu, baska program, tekerlek...).
     pub fn ses_degisti(&mut self, ayar: &Ayarlar) {
         let d = crate::audio::SON_SES.load(std::sync::atomic::Ordering::Relaxed);
@@ -101,7 +106,7 @@ impl Ada {
         let kalan = [self.osd_bitis, self.kilit_bitis, self.ses_goster_bitis].into_iter().flatten().filter(|b| *b > simdi).min();
         match kalan {
             Some(b) => unsafe {
-                SetTimer(Some(self.hwnd), ZAMAN_OSD, (b - simdi).as_millis() as u32 + 20, None);
+                SetTimer(Some(self.hwnd), ZAMAN_OSD, u32::try_from((b - simdi).as_millis()).unwrap_or(u32::MAX).saturating_add(20), None);
             },
             None => {
                 self.osd_bitis = None;
@@ -146,9 +151,7 @@ impl Ada {
         let Some(s) = battery::kilit(&media::SARKI).clone() else { return };
         // ayni sarki zaten kuyrukta bekliyorsa ekleme
         self.bildirimler.retain(|b| b.simge != S_MUZIK);
-        if self.bildirimler.is_empty() {
-            self.bildirim_bitis = None;
-        }
+        self.bildirim_bitis = self.bildirimler.front().map(|b| Instant::now() + b.sure);
         self.bildirim_ekle(Bildirim::yeni(S_MUZIK, self.vurgu(), s.baslik, s.sanatci));
     }
 
@@ -219,22 +222,15 @@ impl Ada {
     pub fn hid_tani_yaz(&mut self, ayar: &Ayarlar) {
         let b = match crate::battery_hid::destek_yaz() {
             Some((yol, n)) => {
-                let arg: Vec<u16> = format!("/select,\"{}\"", yol.to_string_lossy()).encode_utf16().chain(Some(0)).collect();
-                unsafe {
-                    windows::Win32::UI::Shell::ShellExecuteW(
-                        None,
-                        windows::core::w!("open"),
-                        windows::core::w!("explorer.exe"),
-                        windows::core::PCWSTR(arg.as_ptr()),
-                        None,
-                        windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-                    );
+                let mut aciklama = crate::i18n::f("{n} cihaz · nimbo-destek.txt dosyasını gönder", &[("n", &n.to_string())]);
+                if !super::klasorde_goster(yol.to_string_lossy().as_ref()) {
+                    aciklama.push_str(" · klasör açılamadı");
                 }
                 Bildirim::yeni(
                     S_PIL_DOLU,
                     self.vurgu(),
                     crate::i18n::m("Destek dosyası hazır").to_string(),
-                    crate::i18n::f("{n} cihaz · nimbo-destek.txt dosyasını gönder", &[("n", &n.to_string())]),
+                    aciklama,
                 )
             }
             None => Bildirim::yeni(S_AG_YOK, KIRMIZI, crate::i18n::m("Cihaz listesi yazılamadı").to_string(), String::new()),
@@ -291,6 +287,9 @@ impl Ada {
         if self.sekme != Sekme::Saat {
             self.takvim = None;
         }
+        if self.sekme != Sekme::Sistem || self.sistem_gorevler {
+            self.sistem.dinlen();
+        }
         match self.sekme {
             Sekme::Muzik | Sekme::Ses => self.ses_durum = self.ses.durum(),
             Sekme::Hizli => {
@@ -335,7 +334,14 @@ impl Ada {
             degisti = true;
         }
         // fare cikis mesaji kacmis olabilir: imlec gercekten adanin ustunde mi bak
-        if self.fare_ustunde && self.surukle.is_none() && self.tasima.is_none() {
+        if self.fare_ustunde
+            && self.surukle.is_none()
+            && self.tasima.is_none()
+            && self.pano_surukle.is_none()
+            && self.raf_tut.is_none()
+            && self.cip_tut.is_none()
+            && self.kaynak_kay.is_none()
+        {
             let p = imlec();
             let mut r = RECT::default();
             // pencere 640x280 saydam kutu; sadece gorunen ada seridine bak (alttaki bos alan sayilmaz)
@@ -359,9 +365,7 @@ impl Ada {
             if oyunda {
                 self.oyun_basladi = Some(simdi);
                 self.bildirimler.retain(|b| b.oyunda_da);
-                if self.bildirimler.is_empty() {
-                    self.bildirim_bitis = None;
-                }
+                self.bildirim_bitis = self.bildirimler.front().map(|b| simdi + b.sure);
             } else {
                 let uzun = self.oyun_basladi.take().is_some_and(|b| b.elapsed() >= Duration::from_secs(600));
                 if uzun && ayar.sarj_hatirlat && !ayar.rahatsiz {
@@ -376,6 +380,9 @@ impl Ada {
             degisti = true;
         }
         for metin in self.notlar.vadesi_gelenler() {
+            if ayar.rahatsiz {
+                continue;
+            }
             self.bildirim_ekle(Bildirim::yeni(S_SAAT, self.vurgu(), metin, String::new()));
             if ayar.zaman_ses && !ayar.rahatsiz {
                 crate::sounds::cal(crate::sounds::Ses::SureDoldu);
@@ -459,14 +466,16 @@ impl Ada {
                 ),
                 None => (crate::i18n::m("Süre doldu").to_string(), clock::sure_yazi(onceki)),
             };
-            let mut b = Bildirim::yeni(S_KRONO, self.vurgu(), baslik, govde);
-            b.oyunda_da = ayar.zaman_oyunda;
-            b.sure = Duration::from_secs(8);
-            // en one al
-            self.bildirimler.push_front(b);
-            self.bildirim_bitis = Some(Instant::now() + Duration::from_secs(8));
-            if ayar.zaman_ses {
-                crate::sounds::cal(crate::sounds::Ses::SureDoldu);
+            if !ayar.rahatsiz {
+                let mut b = Bildirim::yeni(S_KRONO, self.vurgu(), baslik, govde);
+                b.oyunda_da = ayar.zaman_oyunda;
+                b.sure = Duration::from_secs(8);
+                // en one al
+                self.bildirimler.push_front(b);
+                self.bildirim_bitis = Some(Instant::now() + Duration::from_secs(8));
+                if ayar.zaman_ses {
+                    crate::sounds::cal(crate::sounds::Ses::SureDoldu);
+                }
             }
         }
     }
@@ -481,7 +490,9 @@ impl Ada {
             if let Some(b) = bildirim.filter(|b| b.oyunda_da) {
                 return (Gorunum::Bildirim, self.bildirim_gen(b), 40.0);
             }
-            return (Gorunum::Gizli, 0.0, 0.0);
+            if !self.zorla_bitis.is_some_and(|b| b > Instant::now()) {
+                return (Gorunum::Gizli, 0.0, 0.0);
+            }
         }
         if self.cark.acik {
             let g = if self.gorunum == Gorunum::Gizli { Gorunum::Bos } else { self.gorunum };
@@ -658,8 +669,8 @@ impl Ada {
         // ada ekranin ustundeyse sadece en ust kenara dayaninca acilir (Chrome'un sekme tuslari gibi
         // seridin altindaki seylere nisan alirken acilmasin); aşağıdaysa seridin ustunde beklemek yeter
         let mut r = RECT::default();
-        unsafe {
-            let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r);
+        if unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r) }.is_err() {
+            return;
         }
         let ekran_ust = match self.ekran_ust_onb {
             Some((ust, t)) if t.elapsed() < Duration::from_secs(5) => ust,
@@ -724,8 +735,8 @@ impl Ada {
                 let _ = KillTimer(Some(self.hwnd), ZAMAN_GECIS);
             }
             let mut r = RECT::default();
-            unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r);
+            if unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(self.hwnd, &mut r) }.is_err() {
+                return;
             }
             self.fare_hareket(p.x - r.left, p.y - r.top, ayar);
         }
@@ -830,7 +841,7 @@ impl Ada {
             && self.sarki.as_ref().is_some_and(|s| s.caliyor)
             && (self.gorunum == Gorunum::MuzikKisa
                 || self.gorunum == Gorunum::Huzme
-                || (self.gorunum == Gorunum::Acik && self.sekme == Sekme::Muzik && !self.ayar_acik))
+                || (self.gorunum == Gorunum::Acik && self.sekme == Sekme::Muzik && !self.ayar_acik && !self.sekme_ayar))
     }
 
     pub(super) fn canli_ayarla(&mut self) {

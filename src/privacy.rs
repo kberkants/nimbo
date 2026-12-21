@@ -6,7 +6,7 @@
 
 use crate::battery::kilit;
 use std::sync::Mutex;
-use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME, RegCloseKey,
     RegEnumKeyExW, RegNotifyChangeKeyValue, RegOpenKeyExW, RegQueryValueExW,
@@ -61,7 +61,7 @@ fn konusma_izle(haber: fn()) {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let mut sayac: Option<IAudioMeterInformation> = None;
             let mut son_ses: Option<Instant> = None;
-            let mut son_acik = Instant::now();
+            let mut son_deneme: Option<Instant> = None;
             loop {
                 #[cfg(feature = "deneme")]
                 if DENEME_MOD.load(Ordering::Relaxed) & 2 != 0 {
@@ -82,8 +82,8 @@ fn konusma_izle(haber: fn()) {
                 }
                 {
                     // cihaz degisebilir: ara sira yeniden bul
-                    if sayac.is_none() || son_acik.elapsed() > Duration::from_secs(30) {
-                        son_acik = Instant::now();
+                    if son_deneme.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
+                        son_deneme = Some(Instant::now());
                         sayac = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
                             .ok()
                             .and_then(|e| e.GetDefaultAudioEndpoint(eCapture, eConsole).ok())
@@ -156,12 +156,6 @@ pub fn baslat(haber: fn()) {
                         }
                     }
                     _ => std::thread::sleep(std::time::Duration::from_secs(5)),
-                }
-            }
-            #[allow(unreachable_code)]
-            {
-                if let Some(o) = olay {
-                    let _ = CloseHandle(o);
                 }
             }
         })

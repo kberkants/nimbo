@@ -247,8 +247,8 @@ pub fn ara(sorgu: &str, dil: &str) {
     {
         let mut a = kilit(&ARAMA);
         a.0 = sorgu.clone();
+        a.1.clear();
         if sorgu.chars().count() < 2 {
-            a.1.clear();
             return;
         }
     }
@@ -318,7 +318,14 @@ pub static KONUM_SONUC: Mutex<Option<Result<Konum, String>>> = Mutex::new(None);
 /// Ad icin enlem/boylam BigDataCloud'un ucretsiz, anahtarsiz servisine gonderilir.
 pub fn konum_bul(dil: &str) {
     let dil = dil.to_string();
-    let _ = std::thread::Builder::new().name("konum".into()).stack_size(1024 * 1024).spawn(move || {
+    let spawned = std::thread::Builder::new().name("konum".into()).stack_size(1024 * 1024).spawn(move || {
+        let com = unsafe {
+            windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_MULTITHREADED,
+            )
+            .is_ok()
+        };
         let sonuc = (|| -> Result<Konum, String> {
             use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator};
             let izin = Geolocator::RequestAccessAsync().and_then(|a| a.join()).map_err(|e| e.to_string())?;
@@ -350,7 +357,20 @@ pub fn konum_bul(dil: &str) {
         if let Some(h) = *kilit(&HABER) {
             h();
         }
+        if com {
+            unsafe {
+                windows::Win32::System::Com::CoUninitialize();
+            }
+        }
     });
+    if let Err(e) = spawned {
+        let mesaj = format!("konum aranamadi: {e}");
+        gunluk(&mesaj);
+        *kilit(&KONUM_SONUC) = Some(Err(mesaj));
+        if let Some(h) = *kilit(&HABER) {
+            h();
+        }
+    }
 }
 
 pub fn sehir_sec(sehir: Option<Konum>) {
@@ -401,12 +421,12 @@ pub fn baslat(ilk_sehir: Option<Konum>, haber: fn()) {
                 let bekle = if hatali > 0 && hatali < 5 { 120 } else { 900 };
                 match rx.recv_timeout(Duration::from_secs(bekle)) {
                     Ok(yeni) => {
-                        sehir = yeni;
-                        hatali = 0;
-                        if sehir.is_none() {
+                        if yeni != sehir {
                             *kilit(&HAVA) = None;
                             haber();
                         }
+                        sehir = yeni;
+                        hatali = 0;
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return,

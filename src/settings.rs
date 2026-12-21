@@ -6,6 +6,7 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW,
     RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
@@ -253,6 +254,8 @@ fn eski_veriyi_tasi(ana: &std::path::Path, yeni: &std::path::Path) {
     }
 }
 
+static YAZMA_KORUMA: AtomicBool = AtomicBool::new(false);
+
 impl Ayarlar {
     pub fn ac() -> Ayarlar {
         let yol = veri_klasoru().join("settings.json");
@@ -264,14 +267,18 @@ impl Ayarlar {
                         Err(e) => {
                             gunluk(&format!("settings.json bozuk, varsayilanlar kullaniliyor: {e}"));
                             // sonraki kayit bozuk dosyanin ustune yazmasin
-                            let _ = fs::copy(&yol, yol.with_extension("json.bozuk"));
+                            if fs::copy(&yol, yol.with_extension("json.bozuk")).is_err() {
+                                gunluk("settings.json bozuk, yedek yazilamadi; uzerine yazilmayacak");
+                                YAZMA_KORUMA.store(true, Ordering::Relaxed);
+                            }
                             Ayarlar::default()
                         }
                     };
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ayarlar::default(),
                 Err(e) if deneme == 3 => {
-                    gunluk(&format!("settings.json okunamadi, varsayilanlar kullaniliyor: {e}"));
+                    gunluk(&format!("settings.json okunamadi, uzerine yazilmayacak: {e}"));
+                    YAZMA_KORUMA.store(true, Ordering::Relaxed);
                     return Ayarlar::default();
                 }
                 Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
@@ -281,10 +288,16 @@ impl Ayarlar {
     }
 
     pub fn kaydet(&self) {
+        if YAZMA_KORUMA.load(Ordering::Relaxed) {
+            gunluk("settings.json yazma korumasi acik, kaydedilmedi");
+            return;
+        }
         let yol = veri_klasoru().join("settings.json");
         let gecici = veri_klasoru().join("settings.json.yeni");
         if let Ok(m) = serde_json::to_string_pretty(self) {
-            if fs::write(&gecici, m).is_ok() {
+            if let Err(e) = fs::write(&gecici, m) {
+                gunluk(&format!("settings.json yazilamadi ({}): {e}", gecici.display()));
+            } else {
                 yer_degistir(&gecici, &yol);
             }
         }

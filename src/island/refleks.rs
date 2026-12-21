@@ -21,6 +21,11 @@ pub fn cip_gonder_duzen(ada_hwnd: isize, yol: PathBuf, gecici: bool, duzenlenebi
         return;
     }
     if let Ok(mut g) = BEKLEYEN_CIP.lock() {
+        if let Some((eski, eski_gecici, _)) = g.as_ref() {
+            if *eski_gecici && eski != &yol {
+                let _ = std::fs::remove_file(eski);
+            }
+        }
         *g = Some((yol, gecici, duzenlenebilir));
     }
     unsafe {

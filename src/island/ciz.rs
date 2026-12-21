@@ -604,7 +604,7 @@ impl Ada {
                 }
                 let c = if acik && e == Eylem::AcikKalsin { self.vurgu() } else if acik || ust { BEYAZ } else { IKINCIL };
                 self.simge(rt, f, s, &self.b.simge, r, c, a);
-                self.bolgeler.push((r, e));
+                self.bolgeler.push((r, e.clone()));
                 let ipucu = match e {
                     Eylem::SekmeAyar => Some(match self.sekme {
                         Sekme::Muzik => "Müzik ayarları",

@@ -60,10 +60,9 @@ fn degistir_ic(bt: bool) -> Result<(), String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
-    if let Ok(op) = Radio::RequestAccessAsync() {
-        if op.join().ok() != Some(RadioAccessStatus::Allowed) {
-            return Err("telsiz izni yok".into());
-        }
+    let op = Radio::RequestAccessAsync().map_err(|e| e.to_string())?;
+    if op.join().ok() != Some(RadioAccessStatus::Allowed) {
+        return Err("telsiz izni yok".into());
     }
     let hedef = if bt { RadioKind::Bluetooth } else { RadioKind::WiFi };
     let liste = Radio::GetRadiosAsync().map_err(|e| e.to_string())?.join().map_err(|e| e.to_string())?;
